@@ -1,5 +1,6 @@
 export * from "@/schema/auth"
 export * from "@/schema/clipper"
 export * from "@/schema/console"
+export * from "@/schema/instagram"
 export * from "@/schema/waitlist"
 export * from "@/schema/youtube"
