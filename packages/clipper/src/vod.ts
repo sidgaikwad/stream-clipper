@@ -112,10 +112,21 @@ export const pickBest = (spikes: Spike[], max: number) =>
     .slice(0, max)
     .sort((a, b) => a.at - b.at)
 
+// yt-dlp downloads a section through an ffmpeg child, which a kill of yt-dlp alone leaves running to the end of the download.
+export const killTree = (pid: number) => {
+  const children = Bun.spawnSync(["pgrep", "-P", String(pid)]).stdout.toString()
+  for (const child of children.split("\n").filter(Boolean)) killTree(Number(child))
+  try {
+    process.kill(pid)
+  } catch {
+    return
+  }
+}
+
 const run = async (args: string[], quiet = true, signal?: AbortSignal) => {
   signal?.throwIfAborted()
   const proc = Bun.spawn(args, { stderr: "pipe", stdout: quiet ? "pipe" : "inherit" })
-  const kill = () => proc.kill()
+  const kill = () => killTree(proc.pid)
   signal?.addEventListener("abort", kill, { once: true })
   const stdout = quiet ? await new Response(proc.stdout as ReadableStream).text() : ""
   const code = await proc.exited
@@ -186,7 +197,7 @@ export const processVod = async (options: VodOptions) => {
     if (source.platform === "youtube") {
       log("downloading chat replay...")
       progress("Downloading the chat replay")
-      chat = (await downloadYoutubeChatReplay(source.url, work))
+      chat = (await downloadYoutubeChatReplay(source.url, work, signal))
         .map((m) => ({ ...m, at: m.at - startMs }))
         .filter((m) => m.at >= 0 && m.at <= durationMs)
     }

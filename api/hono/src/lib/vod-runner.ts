@@ -1,4 +1,7 @@
-import { processVod } from "@packages/clipper"
+import { rmSync } from "node:fs"
+import { join } from "node:path"
+
+import { processVod, sourceSlug, type VodSource } from "@packages/clipper"
 import { channel, clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { eq } from "drizzle-orm"
@@ -35,6 +38,13 @@ const finish = (job: VodJob, status: "canceled" | "done" | "failed", error: stri
   for (const expired of expiredJobs(jobs.values(), job.userId)) jobs.delete(expired.id)
 }
 
+const sourceOf = (job: VodJob): VodSource => ({
+  id: job.vodId,
+  kind: "vod",
+  platform: job.platform,
+  url: job.sourceUrl,
+})
+
 const run = async (job: VodJob, out: string) => {
   const abort = new AbortController()
   aborts.set(job.id, abort)
@@ -65,7 +75,7 @@ const run = async (job: VodJob, out: string) => {
       out,
       section: vodSection(job.sectionStart ?? undefined, job.sectionEnd ?? undefined) ?? undefined,
       signal: abort.signal,
-      source: { id: job.vodId, kind: "vod", platform: job.platform, url: job.sourceUrl },
+      source: sourceOf(job),
     })
     finish(job, "done", null)
   } catch (error) {
@@ -80,9 +90,17 @@ const pump = () => {
   void run(job, env.CLIPS_DIR).finally(pump)
 }
 
-// A running job owns a yt-dlp or ffmpeg child, which would outlive a plain kill of this process.
+// A running job owns a yt-dlp or ffmpeg child, which would outlive a plain kill of this process. Its downloaded source is removed here as well, synchronously: the job's own cleanup is async and the process exits before it runs.
 const abortAll = () => {
-  for (const abort of aborts.values()) abort.abort()
+  for (const [id, abort] of aborts) {
+    abort.abort()
+    const job = jobs.get(id)
+    if (!job || !env.CLIPS_DIR) continue
+    rmSync(join(env.CLIPS_DIR, sourceSlug(sourceOf(job)), ".work"), {
+      force: true,
+      recursive: true,
+    })
+  }
 }
 
 export const enqueueJob = (job: VodJob) => {
