@@ -28,7 +28,7 @@ export const spikeStrength = (spike: Spike) =>
     ? spike.value - spike.baseline
     : spike.value / Math.max(spike.baseline, 1))
 
-// threshold is the main dial: how many times the chat's own normal swing a window must rise above its normal pace. multiplier and minMessages are floors under it, so a tiny chat cannot spike on three messages and a steady one cannot spike on a rounding error.
+// threshold is the main dial: how strongly a window must stand out from the chat's normal pace, in standard deviations (see chatDeviation). multiplier and minMessages are floors under it, so a steady chat cannot spike on a rounding error and a silent one cannot spike on a few lines.
 export const defaultDetectorOptions: DetectorOptions = {
   baselineMs: 5 * 60_000,
   cooldownMs: 90_000,
@@ -42,18 +42,26 @@ export const defaultDetectorOptions: DetectorOptions = {
 // Scales the median absolute deviation to a standard deviation for normally spread data.
 const MAD_TO_SIGMA = 1.4826
 
-// The normal pace of a chat and how much it normally swings, from the message counts of the windows before this one. Median and median deviation rather than mean and standard deviation, so an earlier burst inside the baseline does not make the next one look ordinary. The swing never reads below what pure chance gives at that pace (the square root of the count), or a perfectly even chat would spike on one extra message.
+// The normal pace of a chat and how much it normally swings, from the message counts of the windows before this one. Median and median deviation rather than mean and standard deviation, so an earlier burst inside the baseline does not make the next one look ordinary.
 export const chatNorm = (counts: number[]) => {
-  if (!counts.length) return { baseline: 0, spread: 1 }
+  if (!counts.length) return { baseline: 0, swing: 0 }
   const baseline = median(counts)
-  const deviation = median(counts.map((count) => Math.abs(count - baseline))) * MAD_TO_SIGMA
-  return { baseline, spread: Math.max(deviation, Math.sqrt(baseline), 1) }
+  return {
+    baseline,
+    swing: median(counts.map((count) => Math.abs(count - baseline))) * MAD_TO_SIGMA,
+  }
 }
 
-// How many normal swings above its normal pace a window of chat is. The one number both the live detector and the VOD scan judge by, which is what lets one threshold work for a chat of 2 messages a window and one of 200.
+// How far above chance a count is when messages arrive at random around a pace, in standard deviations. Square roots (the Anscombe transform) rather than a plain difference over the root of the pace: at a few messages a window the plain form calls 5 against 1 a four-sigma event, when random chat does that about once an hour.
+export const aboveChance = (messages: number, baseline: number) =>
+  2 * (Math.sqrt(messages + 3 / 8) - Math.sqrt(baseline + 3 / 8))
+
+// How strongly a window of chat stands out: the lesser of how far it is above chance and how many of the chat's own swings it is above its pace. A steady chat is held to the first and a jumpy one to the second, which is what lets one threshold work for a chat of 2 messages a window and one of 200.
 export const chatDeviation = (messages: number, counts: number[]) => {
-  const { baseline, spread } = chatNorm(counts)
-  return { baseline, strength: (messages - baseline) / spread }
+  const { baseline, swing } = chatNorm(counts)
+  const byChance = aboveChance(messages, baseline)
+  const bySwing = swing > 0 ? (messages - baseline) / swing : Number.POSITIVE_INFINITY
+  return { baseline, strength: Math.min(byChance, bySwing) }
 }
 
 export const isChatSpike = (

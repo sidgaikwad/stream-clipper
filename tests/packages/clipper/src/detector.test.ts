@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  aboveChance,
   chatDeviation,
   chatNorm,
   SpikeDetector,
@@ -58,16 +59,16 @@ describe("SpikeDetector", () => {
     expect(spike!.strength).toBeGreaterThan(4)
   })
 
-  test("a quiet chat spikes on a handful of messages, but not on one or two extra", () => {
+  test("a quiet chat spikes on a clear burst, not on a handful of extra messages", () => {
     const burst = new SpikeDetector(0, options)
     steadyChat(burst, 2_500, 110_000, 5_000)
-    steadyChat(burst, 110_500, 120_000, 1_100)
-    expect(burst.check(120_000)).toMatchObject({ baseline: 2, value: 9 })
+    steadyChat(burst, 110_500, 120_000, 750)
+    expect(burst.check(120_000)).toMatchObject({ baseline: 2, value: 13 })
 
-    const nudge = new SpikeDetector(0, options)
-    steadyChat(nudge, 2_500, 110_000, 5_000)
-    steadyChat(nudge, 110_500, 120_000, 1_900)
-    expect(nudge.check(120_000)).toBeNull()
+    const handful = new SpikeDetector(0, options)
+    steadyChat(handful, 2_500, 110_000, 5_000)
+    steadyChat(handful, 110_500, 120_000, 1_100)
+    expect(handful.check(120_000)).toBeNull()
   })
 
   test("a chat that always swings does not spike on its usual swing", () => {
@@ -84,8 +85,8 @@ describe("SpikeDetector", () => {
     const detector = new SpikeDetector(0, options)
     steadyChat(detector, 500, 110_000, 1_000)
     steadyChat(detector, 70_001, 80_000, 125)
-    steadyChat(detector, 110_001, 120_000, 400)
-    expect(detector.check(120_000)).toMatchObject({ baseline: 10, value: 25 })
+    steadyChat(detector, 110_001, 120_000, 320)
+    expect(detector.check(120_000)).toMatchObject({ baseline: 10, value: 32 })
   })
 
   test("a rise under the multiplier floor is not a spike, however steady the chat", () => {
@@ -104,23 +105,41 @@ describe("SpikeDetector", () => {
 })
 
 describe("chatNorm", () => {
-  test("reads the middle pace and never a swing below what chance gives", () => {
-    expect(chatNorm([10, 10, 10, 10])).toEqual({ baseline: 10, spread: Math.sqrt(10) })
-    expect(chatNorm([])).toEqual({ baseline: 0, spread: 1 })
-    expect(chatNorm([0, 0, 0]).spread).toBe(1)
+  test("reads the middle pace and how far the windows usually sit from it", () => {
+    expect(chatNorm([10, 10, 10, 10])).toEqual({ baseline: 10, swing: 0 })
+    expect(chatNorm([])).toEqual({ baseline: 0, swing: 0 })
+    const jumpy = chatNorm([20, 60, 20, 60, 20, 60])
+    expect(jumpy.baseline).toBe(40)
+    expect(jumpy.swing).toBeCloseTo(29.65, 1)
   })
 
-  test("widens the swing for a chat that jumps around", () => {
-    const { baseline, spread } = chatNorm([20, 60, 20, 60, 20, 60])
-    expect(baseline).toBe(40)
-    expect(spread).toBeCloseTo(29.65, 1)
+  test("is not moved by one earlier burst", () => {
+    expect(chatNorm([10, 10, 90, 10, 10, 10])).toEqual({ baseline: 10, swing: 0 })
+  })
+})
+
+describe("aboveChance", () => {
+  test("does not mistake a few messages in a tiny chat for a rare event", () => {
+    expect(aboveChance(5, 1)).toBeLessThan(3)
+    expect(aboveChance(10, 1)).toBeGreaterThan(4)
+  })
+
+  test("matches the plain square-root rule once counts are large", () => {
+    expect(aboveChance(270, 200)).toBeCloseTo((270 - 200) / Math.sqrt(200), 0)
+    expect(aboveChance(200, 200)).toBe(0)
   })
 })
 
 describe("chatDeviation", () => {
-  test("measures a window in swings above the normal pace", () => {
-    expect(chatDeviation(270, Array(30).fill(200)).strength).toBeCloseTo(4.95, 1)
+  test("holds a steady chat to chance", () => {
+    expect(chatDeviation(270, Array(30).fill(200)).strength).toBeCloseTo(4.6, 1)
     expect(chatDeviation(200, Array(30).fill(200)).strength).toBe(0)
+  })
+
+  test("holds a jumpy chat to its own swing", () => {
+    const { baseline, strength } = chatDeviation(75, [20, 60, 20, 60, 20, 60])
+    expect(baseline).toBe(40)
+    expect(strength).toBeCloseTo(1.18, 1)
   })
 })
 
