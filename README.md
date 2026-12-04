@@ -110,7 +110,7 @@ Start it with `bun run dashboard` (see [Development](#development)), sign in and
 
 `/dashboard/vods` clips a stream that already ended: paste its YouTube, Twitch or Kick link, optionally a From and To time (`1:00:00`, `65:30`, or seconds) and how many clips to keep, and the job shows its progress while it downloads, finds the best moments and cuts them. Jobs run one at a time, a running job can be canceled, and its clips appear under Clips as they are cut. See [Past streams in the API](#past-streams-in-the-api) for what a restart does to the list.
 
-`/dashboard/shorts` is the Shorts editor: pick one of the four templates, add clips from your library (for a countdown, best first, with arrows to reorder), name each list row, scrub a clip and press **Start here** to choose where its part begins, set the title and the seconds per clip, and render. The finished Short appears under Your Shorts with a player and a download link. The gameplay template lists the videos in your `backgrounds/` folder.
+`/dashboard/shorts` is the Shorts editor: pick one of the four templates, add clips from your library (for a countdown, best first, with arrows to reorder), name each list row, scrub a clip and press **Start here** to choose where its part begins, set the title and the seconds per clip, and render. The finished Short appears under Your Shorts with a player and a download link, and, once a YouTube channel is connected (see [Uploading to YouTube](#uploading-to-youtube)), an **Upload** button that asks for the channel, title, description and visibility. Each Short lists where it was uploaded, with a link to the video. The gameplay template lists the videos in your `backgrounds/` folder.
 
 ### Clips in the API
 

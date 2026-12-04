@@ -13,6 +13,12 @@ import { cn } from "cn"
 import type { InferResponseType } from "hono/client"
 import * as React from "react"
 
+import {
+  ShortUploads,
+  UploadButton,
+  useYoutubeUploads,
+  YoutubeChannels,
+} from "@/components/dashboard/youtube-upload"
 import { PageHeader } from "@/components/shell/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -47,6 +53,10 @@ import { VOD_STATUS_LABELS } from "@/lib/vods"
 
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
 type Short = InferResponseType<typeof apiClient.v1.shorts.$get, 200>["data"]["shorts"][number]
+type Upload = InferResponseType<
+  typeof apiClient.v1.youtube.uploads.$get,
+  200
+>["data"]["uploads"][number]
 
 type Entry = {
   clip: Clip
@@ -197,7 +207,15 @@ function EntryRow({
   )
 }
 
-function ShortRow({ onRemove, short }: { onRemove: () => void; short: Short }) {
+function ShortRow({
+  onRemove,
+  short,
+  uploads,
+}: {
+  onRemove: () => void
+  short: Short
+  uploads: Upload[]
+}) {
   const template = templateOf(short.template)
   return (
     <Item variant="outline" className="items-start">
@@ -222,8 +240,12 @@ function ShortRow({ onRemove, short }: { onRemove: () => void; short: Short }) {
               ? `${short.progress ? short.progress : "Waiting for the render ahead of it"}.`
               : `${short.entryCount} ${short.entryCount === 1 ? "clip" : "clips"} · ${relativeTime(short.createdAt, new Date())}`}
         </ItemDescription>
+        <ShortUploads uploads={uploads} />
       </ItemContent>
       <ItemActions>
+        {short.status === "done" && (
+          <UploadButton shortId={short.id} shortTitle={short.title ? short.title : template.name} />
+        )}
         {short.status === "done" ? (
           <Button
             variant="outline"
@@ -357,6 +379,9 @@ export function ShortEditor() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: SHORTS_KEY }),
   })
 
+  const youtubeUploads = useYoutubeUploads()
+  const uploadsOf = (shortId: string) =>
+    youtubeUploads.data ? youtubeUploads.data.filter((upload) => upload.shortId === shortId) : []
   const chosen = new Set(entries.map((entry) => entry.clip.id))
   const library = clips.data ? clips.data.clips.filter((clip) => !chosen.has(clip.id)) : []
   const made = shorts.data ? shorts.data.shorts : []
@@ -540,6 +565,13 @@ export function ShortEditor() {
         {problem && <p className="text-muted-foreground text-sm">{problem}</p>}
       </div>
 
+      <section aria-labelledby="youtube-heading" className="mb-10">
+        <h2 id="youtube-heading" className="mb-3 font-medium">
+          YouTube channels
+        </h2>
+        <YoutubeChannels />
+      </section>
+
       <section aria-labelledby="made-heading">
         <h2 id="made-heading" className="mb-3 font-medium">
           Your Shorts
@@ -558,7 +590,12 @@ export function ShortEditor() {
         ) : (
           <ItemGroup className="gap-2">
             {made.map((short) => (
-              <ShortRow key={short.id} short={short} onRemove={() => remove.mutate(short.id)} />
+              <ShortRow
+                key={short.id}
+                short={short}
+                uploads={uploadsOf(short.id)}
+                onRemove={() => remove.mutate(short.id)}
+              />
             ))}
           </ItemGroup>
         )}
