@@ -59,7 +59,21 @@ bun run short split clips/a/clip.mp4 --background backgrounds/gameplay.mp4 --tit
 
 Shorts are saved under `shorts/`. List names default to each clip's streamer (from its `meta.json`); `--labels`, `--title`, `--seconds`, `--start` and `--subtitle` change the rest, and `bun run short` with no arguments lists every option. Bring your own background footage for `split` and put it under `backgrounds/`: use gameplay you recorded or have the right to use.
 
-Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed, not inside the bundled API.
+Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed: the bundled API (Docker, Vercel) loads the engine by name at run time and cannot render.
+
+### Shorts in the API
+
+With `RECORDER_ENABLED=true` the API renders the same templates from the clips in your library, one render at a time:
+
+| Route                            | What it does                                                                                                                                                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/shorts`             | Lists your Shorts, newest first: the finished ones and any still queued or rendering, with a `progress` line                                                                                                                                                                                |
+| `POST /api/v1/shorts`            | Queues a render from `{ template, title, entries: [{ clipId, label, startSeconds }] }`. `top` and `float` take 2 to 10 clips, first place first; `full` and `split` take one, and `split` also takes `background`, a file name from the list below. `secondsPerEntry` is 3 to 20, default 8 |
+| `GET /api/v1/shorts/backgrounds` | Lists the video files in the `backgrounds/` folder                                                                                                                                                                                                                                          |
+| `GET /api/v1/shorts/:id/video`   | Streams a finished Short, with `Range` support                                                                                                                                                                                                                                              |
+| `DELETE /api/v1/shorts/:id`      | Deletes a Short and its video, stopping the render first if it is still working                                                                                                                                                                                                             |
+
+Shorts are saved in a `shorts/` folder beside `CLIPS_DIR`, each with a small JSON record, so finished ones are still listed after a restart; a render that was queued or running is not. `backgrounds/` sits beside `CLIPS_DIR` too.
 
 ### Dashboard
 

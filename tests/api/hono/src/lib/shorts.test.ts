@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test"
+
+import {
+  isBackgroundFile,
+  nextShort,
+  restoredShort,
+  savedShort,
+  shortProblem,
+  type ShortJob,
+} from "../../../../../api/hono/src/lib/shorts"
+
+const entries = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({ clipId: `clip-${index}` }))
+
+const job = (id: string, status: ShortJob["status"], minute: number): ShortJob => ({
+  createdAt: new Date(2026, 11, 4, 16, minute),
+  entryCount: 6,
+  error: null,
+  finishedAt: null,
+  id,
+  progress: null,
+  status,
+  template: "float",
+  title: "Top 6",
+  userId: "user-1",
+})
+
+describe("shortProblem", () => {
+  test("accepts a request that fits its template", () => {
+    expect(shortProblem({ entries: entries(6), template: "top", title: "Top 6" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(2), template: "float", title: "Top 2" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(1), template: "full", title: "Rant" }, [])).toBeNull()
+    expect(
+      shortProblem({ background: "game.mp4", entries: entries(1), template: "split" }, [
+        "game.mp4",
+      ]),
+    ).toBeNull()
+  })
+
+  test("says how many clips a template takes", () => {
+    expect(shortProblem({ entries: entries(1), template: "top", title: "Top" }, [])).toBe(
+      "A countdown needs at least 2 clips.",
+    )
+    expect(shortProblem({ entries: entries(11), template: "float", title: "Top" }, [])).toBe(
+      "A countdown takes at most 10 clips.",
+    )
+    expect(shortProblem({ entries: entries(2), template: "full", title: "Rant" }, [])).toBe(
+      "This template takes exactly 1 clip.",
+    )
+  })
+
+  test("refuses a repeated clip, a missing title and background footage it cannot find", () => {
+    const twice = [{ clipId: "a" }, { clipId: "a" }]
+    expect(shortProblem({ entries: twice, template: "top", title: "Top 2" }, [])).toBe(
+      "The same clip is in the list twice.",
+    )
+    expect(shortProblem({ entries: entries(1), template: "full", title: "  " }, [])).toBe(
+      "Give the Short a title.",
+    )
+    expect(shortProblem({ entries: entries(1), template: "split" }, ["game.mp4"])).toBe(
+      "Pick the background footage for the bottom half.",
+    )
+    expect(
+      shortProblem({ background: "../secret.mp4", entries: entries(1), template: "split" }, [
+        "game.mp4",
+      ]),
+    ).toBe("That background footage is not in the backgrounds folder.")
+  })
+})
+
+describe("isBackgroundFile", () => {
+  test("takes video files in the folder itself and nothing else", () => {
+    expect(isBackgroundFile("gameplay.mp4")).toBe(true)
+    expect(isBackgroundFile("Subway run 2.MOV")).toBe(true)
+    expect(isBackgroundFile(".hidden.mp4")).toBe(false)
+    expect(isBackgroundFile("notes.txt")).toBe(false)
+    expect(isBackgroundFile("../clips/a.mp4")).toBe(false)
+    expect(isBackgroundFile("folder/a.mp4")).toBe(false)
+  })
+})
+
+describe("nextShort", () => {
+  test("renders the oldest queued job, one at a time", () => {
+    expect(nextShort([job("b", "queued", 5), job("a", "queued", 1)])?.id).toBe("a")
+    expect(nextShort([job("a", "queued", 1), job("b", "running", 0)])).toBeUndefined()
+    expect(nextShort([job("a", "done", 1)])).toBeUndefined()
+  })
+})
+
+describe("savedShort and restoredShort", () => {
+  test("a finished Short comes back from its record as done", () => {
+    const original = job("a", "done", 3)
+    const restored = restoredShort(JSON.parse(JSON.stringify(savedShort(original))))
+    expect(restored).toMatchObject({
+      entryCount: 6,
+      id: "a",
+      status: "done",
+      template: "float",
+      title: "Top 6",
+      userId: "user-1",
+    })
+    expect(restored!.createdAt).toEqual(original.createdAt)
+  })
+
+  test("ignores a file that is not one of ours", () => {
+    expect(restoredShort(null)).toBeNull()
+    expect(restoredShort({ id: "a" })).toBeNull()
+    expect(restoredShort({ ...savedShort(job("a", "done", 3)), template: "other" })).toBeNull()
+    expect(restoredShort({ ...savedShort(job("a", "done", 3)), createdAt: "soon" })).toBeNull()
+  })
+})
