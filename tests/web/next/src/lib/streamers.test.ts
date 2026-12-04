@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
-import { sortStreamers, STATUS_COPY } from "../../../../../web/next/src/lib/streamers"
+import { parseSource } from "../../../../../packages/clipper/src/sources"
+import {
+  sortStreamers,
+  STATUS_COPY,
+  SUGGESTED_STREAMERS,
+  suggestionSource,
+  untrackedSuggestions,
+} from "../../../../../web/next/src/lib/streamers"
 
 describe("sortStreamers", () => {
   test("puts live first, then waiting, then paused, each by name", () => {
@@ -36,5 +43,42 @@ describe("STATUS_COPY", () => {
       expect(copy.label.length).toBeGreaterThan(0)
       expect(copy.detail.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("SUGGESTED_STREAMERS", () => {
+  test("is in A to Z order by name, ignoring the @", () => {
+    const names = SUGGESTED_STREAMERS.map((row) => row.name.replace(/^@/, ""))
+    expect(names).toEqual(
+      names.toSorted((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" })),
+    )
+  })
+
+  test("every source parses back to the same channel", () => {
+    for (const suggestion of SUGGESTED_STREAMERS) {
+      expect(parseSource(suggestionSource(suggestion))).toEqual({
+        channel: suggestion.name,
+        kind: "live",
+        platform: suggestion.platform,
+      })
+    }
+  })
+})
+
+describe("untrackedSuggestions", () => {
+  test("drops what is tracked already, whatever the case of the name", () => {
+    const left = untrackedSuggestions([
+      { name: "pokimane", platform: "twitch" },
+      { name: "@valkyrae", platform: "youtube" },
+    ])
+    expect(left.map((row) => row.name)).not.toContain("pokimane")
+    expect(left.map((row) => row.name)).not.toContain("@Valkyrae")
+    expect(left).toHaveLength(SUGGESTED_STREAMERS.length - 2)
+  })
+
+  test("keeps a name tracked on another platform", () => {
+    expect(untrackedSuggestions([{ name: "pokimane", platform: "kick" }])).toHaveLength(
+      SUGGESTED_STREAMERS.length,
+    )
   })
 })
