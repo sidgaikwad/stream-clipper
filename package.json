@@ -32,7 +32,8 @@
     "sync:config": "bun packages/scripts/src/sync-config.ts",
     "sync:shadcn": "bun packages/scripts/src/shadcn-update.ts && bun i",
     "test": "if [ -d tests ]; then turbo run build --filter='./packages/*' && bun packages/scripts/src/data-table-metrics.ts && bun test tests; fi",
-    "test:e2e": "[ ! -d tests ] || E2E_API_URL=${E2E_API_URL:-http://localhost:4000} E2E_WEB_URL=${E2E_WEB_URL:-http://localhost:3000} bun test e2e.test"
+    "test:e2e": "[ ! -d tests ] || E2E_API_URL=${E2E_API_URL:-http://localhost:4000} E2E_WEB_URL=${E2E_WEB_URL:-http://localhost:3000} bun test e2e.test",
+    "viral": "bun packages/clipper/src/viral-cli.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",
