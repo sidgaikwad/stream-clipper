@@ -50,6 +50,13 @@ const shortSchema = z.object({
     .string()
     .nullable()
     .meta({ format: "date-time", example: "2026-12-04T16:40:20.000Z" }),
+  hype: z
+    .object({
+      channelName: z.string().meta({ example: "zackrawrr" }),
+      strength: z.number().meta({ example: 10.4 }),
+    })
+    .nullable()
+    .meta({ example: null }),
   id: z.string().meta({ example: "8c1f6c0e-7a0b-4a53-9d0c-2f5f1c1f7a44" }),
   progress: z.string().nullable().meta({ example: "Rendering place 3 of 6" }),
   status: z.enum(SHORT_STATUSES).meta({ example: "running" }),
@@ -58,6 +65,8 @@ const shortSchema = z.object({
 })
 
 const listQuerySchema = z.object({
+  // true lists only the Shorts the recorder made from hyped clips, false only the rest.
+  hyped: z.enum(["false", "true"]).optional(),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(50),
 })
@@ -116,6 +125,7 @@ const asShort = (job: ShortJob) => ({
   entryCount: job.entryCount,
   error: job.error,
   finishedAt: job.finishedAt ? job.finishedAt.toISOString() : null,
+  hype: job.hype,
   id: job.id,
   progress: job.progress,
   status: job.status,
@@ -175,7 +185,7 @@ export const shortsRouter = new Hono<{
     describeRoute({
       tags: ["Shorts"],
       description:
-        "List your Shorts, newest first: the finished ones and any still queued or rendering",
+        "List your Shorts, newest first: the finished ones and any still queued or rendering. hyped=true lists only the ones the recorder made on its own from clips where chat went crazy, hyped=false only the rest",
       ...({
         "x-codeSamples": [
           {
@@ -204,8 +214,10 @@ const { data, error } = await unwrap(apiClient.v1.shorts.$get({ query: {} }))`,
     }),
     sValidator("query", listQuerySchema, invalid),
     async (c) => {
-      const { page, perPage } = c.req.valid("query")
-      const all = await listShorts(c.get("user").id)
+      const { hyped, page, perPage } = c.req.valid("query")
+      const all = (await listShorts(c.get("user").id)).filter(
+        (job) => hyped === undefined || (job.hype !== null) === (hyped === "true"),
+      )
       const data = {
         shorts: all.slice((page - 1) * perPage, page * perPage).map(asShort),
         ...paging({ page, perPage, total: all.length }),
@@ -339,6 +351,7 @@ const { data, error } = await unwrap(
         entryCount: entries.length,
         error: null,
         finishedAt: null,
+        hype: null,
         id: crypto.randomUUID(),
         progress: null,
         status: "queued",

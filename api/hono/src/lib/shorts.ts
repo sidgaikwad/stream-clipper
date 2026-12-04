@@ -15,12 +15,19 @@ export type ShortJob = {
   entryCount: number
   error: string | null
   finishedAt: Date | null
+  // Set on a Short the recorder made on its own from a hyped clip: whose it is and how strongly chat went off.
+  hype: ShortHype | null
   id: string
   progress: string | null
   status: ShortStatus
   template: ShortTemplate
   title: string
   userId: string
+}
+
+export type ShortHype = {
+  channelName: string
+  strength: number
 }
 
 export type ShortEntry = {
@@ -40,7 +47,7 @@ export type ShortRequest = {
 // What a finished Short keeps beside its video, so the list survives a restart.
 export type SavedShort = Pick<
   ShortJob,
-  "clipIds" | "edits" | "entryCount" | "id" | "template" | "title" | "userId"
+  "clipIds" | "edits" | "entryCount" | "hype" | "id" | "template" | "title" | "userId"
 > & {
   createdAt: string
 }
@@ -98,11 +105,20 @@ export const savedShort = (job: ShortJob): SavedShort => ({
   createdAt: job.createdAt.toISOString(),
   edits: job.edits,
   entryCount: job.entryCount,
+  hype: job.hype,
   id: job.id,
   template: job.template,
   title: job.title,
   userId: job.userId,
 })
+
+const restoredHype = (value: unknown): ShortHype | null => {
+  if (typeof value !== "object" || value === null) return null
+  const hype = value as Partial<ShortHype>
+  return typeof hype.channelName === "string" && typeof hype.strength === "number"
+    ? { channelName: hype.channelName, strength: hype.strength }
+    : null
+}
 
 // Null for a file that is not one of ours or was written by an older shape.
 export const restoredShort = (value: unknown): ShortJob | null => {
@@ -130,6 +146,7 @@ export const restoredShort = (value: unknown): ShortJob | null => {
     entryCount: saved.entryCount,
     error: null,
     finishedAt: createdAt,
+    hype: restoredHype(saved.hype),
     id: saved.id,
     progress: null,
     status: "done",
