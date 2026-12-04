@@ -1,7 +1,7 @@
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
 import { readLibrary } from "@packages/clipper"
-import { channel, clip, db } from "@packages/db"
+import { channel, clip, CLIP_PLATFORMS, CLIP_SIGNALS, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, asc, eq, sql } from "drizzle-orm"
 import { Hono } from "hono"
@@ -17,19 +17,17 @@ import {
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
 
-const PLATFORMS = ["kick", "twitch", "youtube"] as const
-
 const clipSchema = z.object({
   channelId: z.string().nullable().meta({ example: "2f0c1f0e-6f0b-4a53-9d0c-5f5f1c1f7a11" }),
   channelName: z.string().meta({ example: "xqc" }),
   createdAt: z.string().meta({ format: "date-time", example: "2026-11-03T14:22:54.000Z" }),
   durationMs: z.number().meta({ example: 49000 }),
   id: z.string().meta({ example: "9a1d6f0e-0c1b-4a53-8d0c-1f5f1c1f7a22" }),
-  platform: z.enum(PLATFORMS).meta({ example: "kick" }),
+  platform: z.enum(CLIP_PLATFORMS).meta({ example: "kick" }),
   reviewReason: z.string().nullable().meta({ example: "Chat erupts after a clutch play." }),
   reviewScore: z.number().nullable().meta({ example: 8 }),
   reviewTitle: z.string().nullable().meta({ example: "He actually hit that" }),
-  signal: z.enum(["audio", "chat"]).meta({ example: "audio" }),
+  signal: z.enum(CLIP_SIGNALS).meta({ example: "audio" }),
   sourceOffsetMs: z.number().nullable().meta({ example: null }),
   sourceUrl: z.string().nullable().meta({ example: null }),
   spikeBaseline: z.number().meta({ example: -31.2 }),
@@ -44,7 +42,7 @@ const listQuerySchema = z.object({
   dir: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(24),
-  platform: z.enum(PLATFORMS).optional(),
+  platform: z.enum(CLIP_PLATFORMS).optional(),
   sort: z.enum(["createdAt", "reviewScore"]).default("createdAt"),
 })
 

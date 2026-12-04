@@ -11,6 +11,10 @@ import {
 
 import { user } from "@/schema/auth"
 
+// Typed in TypeScript only: the columns stay plain text, so a new platform or signal needs no migration.
+export const CLIP_PLATFORMS = ["kick", "twitch", "youtube"] as const
+export const CLIP_SIGNALS = ["audio", "chat"] as const
+
 // A streamer the owner tracks. The name is the handle the clipper takes: lowercase for Twitch and Kick, "@Handle" for YouTube.
 export const channel = pgTable(
   "channel",
@@ -21,7 +25,7 @@ export const channel = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    platform: text("platform").notNull(),
+    platform: text("platform", { enum: CLIP_PLATFORMS }).notNull(),
     name: text("name").notNull(),
     enabled: boolean("enabled").default(true).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -44,7 +48,7 @@ export const clip = pgTable(
     // Null for a clip from a channel that is not tracked, or whose channel was removed since; channelName keeps the row readable.
     channelId: text("channel_id").references(() => channel.id, { onDelete: "set null" }),
     channelName: text("channel_name").notNull(),
-    platform: text("platform").notNull(),
+    platform: text("platform", { enum: CLIP_PLATFORMS }).notNull(),
     fileKey: text("file_key").notNull(),
     durationMs: integer("duration_ms").notNull(),
     // Null for a VOD clip, which has no wall-clock moment of its own.
@@ -52,7 +56,7 @@ export const clip = pgTable(
     // Both null for a live clip: the past stream the clip came from, and where in it the clip starts.
     sourceUrl: text("source_url"),
     sourceOffsetMs: integer("source_offset_ms"),
-    signal: text("signal").notNull(),
+    signal: text("signal", { enum: CLIP_SIGNALS }).notNull(),
     spikeBaseline: doublePrecision("spike_baseline").notNull(),
     spikeValue: doublePrecision("spike_value").notNull(),
     // All three null until the AI has rated the clip.
