@@ -46,7 +46,8 @@ export const parseAstats = (output: string, offsetMs = 0): LoudnessSample[] => {
   return samples
 }
 
-export const measureLoudness = async (file: string, offsetMs = 0) => {
+// One RMS level per `windowMs` of the file's audio: a second for spotting moments, finer for finding the gaps to cut.
+export const measureLoudness = async (file: string, offsetMs = 0, windowMs = 1_000) => {
   const ffmpeg = Bun.spawn(
     [
       "ffmpeg",
@@ -56,7 +57,7 @@ export const measureLoudness = async (file: string, offsetMs = 0) => {
       file,
       "-vn",
       "-af",
-      "aresample=16000,asetnsamples=n=16000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+      `aresample=16000,asetnsamples=n=${Math.round(16 * windowMs)},astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`,
       "-f",
       "null",
       "-",

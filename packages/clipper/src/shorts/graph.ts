@@ -1,8 +1,9 @@
+import type { Cut } from "@/shorts/cuts"
 import { CLIP_HEIGHT, SHORT_FPS, SHORT_HEIGHT, SHORT_WIDTH, SPLIT_HEIGHT } from "@/shorts/layout"
 
 const seconds = (ms: number) => (Math.max(0, ms) / 1000).toFixed(2)
 
-const ENCODE = [
+const VIDEO_ENCODE = [
   "-c:v",
   "libx264",
   "-preset",
@@ -13,17 +14,11 @@ const ENCODE = [
   String(SHORT_FPS),
   "-pix_fmt",
   "yuv420p",
-  "-c:a",
-  "aac",
-  "-b:a",
-  "160k",
-  "-ar",
-  "48000",
-  "-ac",
-  "2",
-  "-movflags",
-  "+faststart",
 ]
+
+const AUDIO_ENCODE = ["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]
+
+const ENCODE = [...VIDEO_ENCODE, ...AUDIO_ENCODE, "-movflags", "+faststart"]
 
 export type FramedOptions = {
   clip: string
@@ -155,3 +150,139 @@ export const concatArgs = (list: string, output: string) => [
 
 export const concatList = (files: string[]) =>
   files.map((file) => `file '${file.replaceAll("'", "'\\''")}'`).join("\n")
+
+export type EditOptions = {
+  clip: string
+  cuts: Cut[]
+  height: number
+  output: string
+  width: number
+}
+
+// Audio fades this long at every cut, so a jump cut does not click.
+const CUT_FADE = 0.03
+
+// The clip rebuilt from its cuts, end to end, each pushed in by its zoom and scaled back to the clip's own size. Kept near lossless, since a template encodes it again.
+export const editArgs = ({ clip, cuts, height, output, width }: EditOptions) => {
+  const count = cuts.length
+  const parts = [
+    `[0:v]split=${count}${cuts.map((_, index) => `[v${index}]`).join("")}`,
+    `[0:a]asplit=${count}${cuts.map((_, index) => `[a${index}]`).join("")}`,
+  ]
+  for (const [index, cut] of cuts.entries()) {
+    const start = seconds(cut.startMs)
+    const end = seconds(cut.endMs)
+    const length = (cut.endMs - cut.startMs) / 1000
+    const zoom = cut.zoom > 1 ? `,crop=iw/${cut.zoom}:ih/${cut.zoom},scale=${width}:${height}` : ""
+    parts.push(
+      `[v${index}]trim=start=${start}:end=${end},setpts=PTS-STARTPTS${zoom},setsar=1[cv${index}]`,
+      `[a${index}]atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS,afade=t=in:d=${CUT_FADE},afade=t=out:st=${Math.max(0, length - CUT_FADE).toFixed(3)}:d=${CUT_FADE}[ca${index}]`,
+    )
+  }
+  parts.push(
+    `${cuts.map((_, index) => `[cv${index}][ca${index}]`).join("")}concat=n=${count}:v=1:a=1[v][a]`,
+  )
+  return [
+    "-i",
+    clip,
+    "-filter_complex",
+    parts.join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "16",
+    "-pix_fmt",
+    "yuv420p",
+    ...AUDIO_ENCODE,
+    output,
+  ]
+}
+
+export type MixOptions = {
+  input: string
+  output: string
+  // Each line of the voiceover and when it starts.
+  voices: { delayMs: number; file: string }[]
+}
+
+// The voiceover over the video's own sound, which ducks under it while it speaks and comes back after. Each line is brought to a steady level first, as loud as a Short's speech usually is.
+export const mixArgs = ({ input, output, voices }: MixOptions) => {
+  const lines = voices.map(
+    (voice, index) =>
+      `[${index + 1}:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=channel_layouts=stereo,adelay=${Math.round(voice.delayMs)}:all=1[line${index}]`,
+  )
+  const together =
+    voices.length > 1
+      ? `${voices.map((_, index) => `[line${index}]`).join("")}amix=inputs=${voices.length}:duration=longest:normalize=0,`
+      : "[line0]"
+  return [
+    "-i",
+    input,
+    ...voices.flatMap((voice) => ["-i", voice.file]),
+    "-filter_complex",
+    [
+      ...lines,
+      `${together}apad,asplit=2[voice][key]`,
+      "[0:a]aresample=48000,aformat=channel_layouts=stereo[own]",
+      "[own][key]sidechaincompress=threshold=0.015:ratio=10:attack=20:release=450[ducked]",
+      "[ducked][voice]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]",
+    ].join(";"),
+    "-map",
+    "[a]",
+    "-c:a",
+    "pcm_s16le",
+    output,
+  ]
+}
+
+export type FinishOptions = {
+  // A mixed soundtrack to use instead of the video's own.
+  audio?: string
+  // An image list from imageList, laid over the frame at captionTop.
+  captions?: string
+  captionTop: number
+  durationMs: number
+  output: string
+  video: string
+}
+
+// The last pass over a rendered Short: its new soundtrack and its captions. Without captions the picture is copied as it is, so only the sound is encoded again.
+export const finishArgs = ({
+  audio,
+  captions,
+  captionTop,
+  durationMs,
+  output,
+  video,
+}: FinishOptions) => {
+  const inputs = ["-i", video]
+  if (audio) inputs.push("-i", audio)
+  const captionInput = audio ? 2 : 1
+  if (captions) inputs.push("-f", "concat", "-safe", "0", "-i", captions)
+  const picture = captions
+    ? [
+        "-filter_complex",
+        `[0:v][${captionInput}:v]overlay=0:${captionTop}:eof_action=pass[v]`,
+        "-map",
+        "[v]",
+        ...VIDEO_ENCODE,
+      ]
+    : ["-map", "0:v", "-c:v", "copy"]
+  const sound = audio ? ["-map", "1:a", ...AUDIO_ENCODE] : ["-map", "0:a", "-c:a", "copy"]
+  return [
+    ...inputs,
+    ...picture,
+    ...sound,
+    "-t",
+    seconds(durationMs),
+    "-movflags",
+    "+faststart",
+    output,
+  ]
+}

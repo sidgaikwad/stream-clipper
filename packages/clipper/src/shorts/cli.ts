@@ -3,18 +3,25 @@ import { parseArgs } from "node:util"
 
 import type { ClipMeta } from "@/output"
 import { stamp } from "@/output"
-import { renderFull, renderSplit, renderTop } from "@/shorts/render"
+import { renderFull, renderSplit, renderTop, type Edits } from "@/shorts/render"
+import { DEFAULT_VOICE, isVoice, VOICES } from "@/shorts/voice"
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     background: { type: "string" },
+    captions: { type: "boolean" },
+    cuts: { type: "boolean" },
     labels: { type: "string" },
+    models: { type: "string" },
     out: { type: "string" },
+    outro: { type: "string" },
     seconds: { type: "string" },
     start: { type: "string" },
     subtitle: { type: "string" },
     title: { type: "string" },
+    voice: { type: "string" },
+    voiceover: { type: "string" },
   },
 })
 
@@ -34,7 +41,18 @@ Options:
   --start <n>           top and float: seconds into each clip to start from (default: 24)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
-  --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)`
+  --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)
+
+Edits (each is off unless given):
+  --cuts                full and split: cut the clip down to its moment, drop the dead air,
+                        and punch in on the peak
+  --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
+                        locally through uv); the clip's own sound ducks under it
+  --outro <text>        a line read at the end, after the moment
+  --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
+  --captions            burn in word-by-word captions of what is heard (Whisper, run locally)
+  --models <dir>        where the voice and caption models are kept, downloaded once
+                        (default: ./models)`
 
 const fail = (message: string): never => {
   console.log(`${message}\n\n${usage}`)
@@ -56,6 +74,20 @@ const streamerOf = async (clip: string) => {
 
 const output = resolve(cwd, values.out ?? join("shorts", `${template}-${stamp(Date.now())}.mp4`))
 const log = (message: string) => console.log(`[short] ${message}`)
+if (values.voice !== undefined && !isVoice(values.voice)) fail(`no voice called ${values.voice}`)
+const edits: Edits = {
+  captions: values.captions,
+  cuts: values.cuts,
+  modelsDir: resolve(cwd, values.models ?? "models"),
+  voiceover:
+    values.voiceover || values.outro
+      ? {
+          intro: values.voiceover ?? "",
+          outro: values.outro,
+          voice: isVoice(values.voice) ? values.voice : undefined,
+        }
+      : undefined,
+}
 
 if (template === "top" || template === "float") {
   const named = values.labels ? values.labels.split(",").map((label) => label.trim()) : []
@@ -67,6 +99,7 @@ if (template === "top" || template === "float") {
     })),
   )
   await renderTop({
+    edits,
     entries,
     log,
     output,
@@ -78,6 +111,8 @@ if (template === "top" || template === "float") {
   const streamer = await streamerOf(clips[0]!)
   await renderFull({
     clip: clips[0]!,
+    edits,
+    log,
     output,
     subtitle: values.subtitle ?? streamer,
     title: values.title ?? `${streamer} goes off`,
@@ -87,6 +122,8 @@ if (template === "top" || template === "float") {
   await renderSplit({
     background: resolve(cwd, values.background!),
     clip: clips[0]!,
+    edits,
+    log,
     output,
     title: values.title,
   })
