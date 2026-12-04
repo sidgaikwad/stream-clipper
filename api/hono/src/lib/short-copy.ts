@@ -1,0 +1,92 @@
+import { dirname, join } from "node:path"
+
+import { askClaude } from "@packages/clipper"
+import { clip, db } from "@packages/db"
+import { env } from "@packages/env/api-hono"
+import { and, eq, inArray } from "drizzle-orm"
+
+import { clipPath } from "@/lib/clips"
+import { chatSample, type CopyClip } from "@/lib/publish-copy"
+import { errorSummary } from "@/lib/vods"
+import {
+  basicVoiceover,
+  finishVoiceover,
+  voiceoverPrompt,
+  voiceoverSchema,
+  type VoiceoverLines,
+} from "@/lib/voiceover"
+
+// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video. A clip removed since is left out.
+export const copyClips = async (userId: string, clipIds: string[]): Promise<CopyClip[]> => {
+  if (!clipIds.length) return []
+  const rows = await db
+    .select({
+      channelName: clip.channelName,
+      fileKey: clip.fileKey,
+      id: clip.id,
+      platform: clip.platform,
+      reviewReason: clip.reviewReason,
+      reviewTitle: clip.reviewTitle,
+    })
+    .from(clip)
+    .where(and(eq(clip.userId, userId), inArray(clip.id, clipIds)))
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const clips: CopyClip[] = []
+  for (const id of clipIds) {
+    const row = byId.get(id)
+    if (!row) continue
+    const video = env.CLIPS_DIR ? clipPath(env.CLIPS_DIR, row.fileKey) : null
+    const meta = video ? Bun.file(join(dirname(video), "meta.json")) : null
+    const saved =
+      meta && (await meta.exists())
+        ? ((await meta.json().catch(() => null)) as { chat?: { text?: string }[] } | null)
+        : null
+    const chat = (saved?.chat ?? []).map((message) => String(message.text ?? ""))
+    clips.push({
+      channelName: row.channelName,
+      chat: chatSample(chat),
+      platform: row.platform,
+      reviewReason: row.reviewReason,
+      reviewTitle: row.reviewTitle,
+    })
+  }
+  return clips
+}
+
+// Why Claude did not write something, in words for the person who asked.
+export const whyNoAi = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/ENOENT|not found|No such file/i.test(message) && !/claude:/.test(message)) {
+    return "The Claude CLI is not installed on this machine."
+  }
+  if (/authenticate|login|logged in|expired/i.test(message)) {
+    return "Claude is not signed in on this machine. Run claude, then /login."
+  }
+  return `Claude could not write it: ${errorSummary(error)}`
+}
+
+export type WrittenVoiceover = VoiceoverLines & {
+  reason: string | null
+  source: "ai" | "basic"
+}
+
+// The voiceover for a Short: Claude writes it from the clips when it is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why.
+export const writeVoiceover = async (
+  userId: string,
+  clipIds: string[],
+  title: string,
+  template: string,
+): Promise<WrittenVoiceover> => {
+  const clips = await copyClips(userId, clipIds)
+  try {
+    const answer = await askClaude<VoiceoverLines>(
+      voiceoverPrompt(title, template, clips),
+      voiceoverSchema,
+    )
+    const lines = finishVoiceover(answer)
+    if (!lines.intro && !lines.outro) throw new Error("Claude answered with no lines")
+    return { ...lines, reason: null, source: "ai" }
+  } catch (error) {
+    return { ...basicVoiceover(clips, clipIds.join(",")), reason: whyNoAi(error), source: "basic" }
+  }
+}

@@ -1,6 +1,8 @@
+export const SHORT_EDITS = ["captions", "cuts", "voiceover"] as const
 export const SHORT_TEMPLATES = ["float", "full", "split", "top"] as const
 export const SHORT_STATUSES = ["canceled", "done", "failed", "queued", "running"] as const
 
+export type ShortEdit = (typeof SHORT_EDITS)[number]
 export type ShortTemplate = (typeof SHORT_TEMPLATES)[number]
 export type ShortStatus = (typeof SHORT_STATUSES)[number]
 
@@ -8,6 +10,8 @@ export type ShortJob = {
   // Empty for a Short made before these were kept.
   clipIds: string[]
   createdAt: Date
+  // The edits it was rendered with, A to Z; empty for a plain template.
+  edits: ShortEdit[]
   entryCount: number
   error: string | null
   finishedAt: Date | null
@@ -27,6 +31,7 @@ export type ShortEntry = {
 
 export type ShortRequest = {
   background?: string
+  edits?: { cuts?: boolean }
   entries: ShortEntry[]
   template: ShortTemplate
   title?: string
@@ -35,10 +40,14 @@ export type ShortRequest = {
 // What a finished Short keeps beside its video, so the list survives a restart.
 export type SavedShort = Pick<
   ShortJob,
-  "clipIds" | "entryCount" | "id" | "template" | "title" | "userId"
+  "clipIds" | "edits" | "entryCount" | "id" | "template" | "title" | "userId"
 > & {
   createdAt: string
 }
+
+// The edits asked for, as the job lists them.
+export const editNames = (edits: { captions?: boolean; cuts?: boolean; voiceover?: unknown }) =>
+  SHORT_EDITS.filter((name) => Boolean(edits[name]))
 
 export const MAX_ENTRIES = 10
 
@@ -50,6 +59,7 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   if (isCountdown(request.template)) {
     if (count < 2) return "A countdown needs at least 2 clips."
     if (count > MAX_ENTRIES) return `A countdown takes at most ${MAX_ENTRIES} clips.`
+    if (request.edits?.cuts) return "Fast cuts work on one-clip templates."
   } else if (count !== 1) {
     return "This template takes exactly 1 clip."
   }
@@ -86,6 +96,7 @@ export const nextShort = (jobs: Iterable<ShortJob>) => {
 export const savedShort = (job: ShortJob): SavedShort => ({
   clipIds: job.clipIds,
   createdAt: job.createdAt.toISOString(),
+  edits: job.edits,
   entryCount: job.entryCount,
   id: job.id,
   template: job.template,
@@ -113,6 +124,9 @@ export const restoredShort = (value: unknown): ShortJob | null => {
       ? saved.clipIds.filter((id): id is string => typeof id === "string")
       : [],
     createdAt,
+    edits: Array.isArray(saved.edits)
+      ? SHORT_EDITS.filter((name) => (saved.edits as unknown[]).includes(name))
+      : [],
     entryCount: saved.entryCount,
     error: null,
     finishedAt: createdAt,

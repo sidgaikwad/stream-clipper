@@ -1,6 +1,8 @@
 import { readdir, rm } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
+import type { VoiceId } from "@packages/clipper"
+import type { Edits } from "@packages/clipper/shorts"
 import { env } from "@packages/env/api-hono"
 
 import { recorderAvailable } from "@/lib/recorder"
@@ -17,6 +19,12 @@ import { errorSummary } from "@/lib/vods"
 
 export type ShortPlan = {
   background?: string
+  edits?: {
+    captions: boolean
+    cuts: boolean
+    // The lines are fetched when the render starts, since writing them can take Claude a while.
+    voiceover: { lines: () => Promise<{ intro: string; outro: string }>; voice: VoiceId } | null
+  }
   entries: { file: string; label: string; startMs?: number }[]
   secondsPerEntry: number
   subtitle?: string
@@ -39,6 +47,8 @@ export const shortsAvailable = recorderAvailable
 const beside = (name: string) => join(dirname(env.CLIPS_DIR ?? "."), name)
 export const shortsDir = () => beside("shorts")
 export const backgroundsDir = () => beside("backgrounds")
+// The voice and caption models, downloaded on the first render that needs them.
+export const modelsDir = () => beside("models")
 
 export const shortVideo = (id: string) => join(shortsDir(), `${id}.mp4`)
 const shortMeta = (id: string) => join(shortsDir(), `${id}.json`)
@@ -91,6 +101,31 @@ const finish = (job: ShortJob, status: "canceled" | "done" | "failed", error: st
   aborts.delete(job.id)
 }
 
+// The edits for the engine, with the voiceover's lines written now if they were left to be.
+const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | undefined> => {
+  if (!plan.edits) return undefined
+  const { captions, cuts, voiceover } = plan.edits
+  let lines = null
+  if (voiceover) {
+    job.progress = "Writing the voiceover"
+    lines = await voiceover.lines()
+  }
+  return {
+    captions,
+    cuts,
+    modelsDir: modelsDir(),
+    voiceover:
+      voiceover && lines && (lines.intro || lines.outro)
+        ? { intro: lines.intro, outro: lines.outro, voice: voiceover.voice }
+        : undefined,
+  }
+}
+
+// The engine's steps as the job shows them; a countdown names its places.
+const progressOf = (job: ShortJob) => (message: string) => {
+  job.progress = message.startsWith("place ") ? `Rendering ${message.split(":")[0]}` : message
+}
+
 const run = async (job: ShortJob, plan: ShortPlan) => {
   const abort = new AbortController()
   aborts.set(job.id, abort)
@@ -100,10 +135,14 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
   const first = plan.entries[0]!
   try {
     const engine = await loadEngine()
+    const edits = await engineEdits(job, plan)
+    const log = progressOf(job)
     if (job.template === "full") {
       job.progress = "Rendering"
       await engine.renderFull({
         clip: first.file,
+        edits,
+        log,
         output,
         signal: abort.signal,
         subtitle: plan.subtitle,
@@ -114,16 +153,17 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       await engine.renderSplit({
         background: join(backgroundsDir(), plan.background ?? ""),
         clip: first.file,
+        edits,
+        log,
         output,
         signal: abort.signal,
         title: job.title ? job.title : undefined,
       })
     } else {
       await engine.renderTop({
+        edits,
         entries: plan.entries,
-        log: (message) => {
-          job.progress = `Rendering ${message.split(":")[0]}`
-        },
+        log,
         output,
         secondsPerEntry: plan.secondsPerEntry,
         signal: abort.signal,
