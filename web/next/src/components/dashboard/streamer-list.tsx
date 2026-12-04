@@ -28,7 +28,13 @@ import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { PLATFORM_LABELS } from "@/lib/clips"
-import { sortStreamers, STATUS_COPY } from "@/lib/streamers"
+import {
+  sortStreamers,
+  STATUS_COPY,
+  type Suggestion,
+  suggestionSource,
+  untrackedSuggestions,
+} from "@/lib/streamers"
 
 type Streamer = InferResponseType<
   typeof apiClient.v1.channels.$get,
@@ -123,7 +129,32 @@ export function StreamerList() {
       toast.add({ title: `Stopped tracking ${streamer.name}`, type: "success" }),
   })
 
+  // One at a time, so the toast can say how many landed; a channel someone else added meanwhile is a 409 and simply skipped.
+  const addSuggested = useMutation({
+    mutationFn: async (picked: Suggestion[]) => {
+      let added = 0
+      for (const suggestion of picked) {
+        const { error } = await unwrap(
+          apiClient.v1.channels.$post({ json: { source: suggestionSource(suggestion) } }),
+        )
+        if (!error) added += 1
+      }
+      return { added, picked }
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSettled: refresh,
+    onSuccess: ({ added, picked }) =>
+      toast.add({
+        title:
+          picked.length === 1
+            ? `Now tracking ${picked[0]!.name}`
+            : `Now tracking ${added} more streamers`,
+        type: "success",
+      }),
+  })
+
   const rows = streamers.data ? sortStreamers(streamers.data.channels) : []
+  const suggestions = streamers.data ? untrackedSuggestions(streamers.data.channels) : []
   const live = rows.filter((row) => row.status === "live").length
   const recorderOff = rows.some((row) => row.status === "unavailable")
 
@@ -182,6 +213,45 @@ export function StreamerList() {
           </form.Field>
         </FieldGroup>
       </form>
+      {suggestions.length > 0 && (
+        <section aria-labelledby="suggested-heading" className="mb-6 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="suggested-heading" className="font-medium">
+              Suggested: female gaming streamers
+            </h2>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={addSuggested.isPending}
+              onClick={() => addSuggested.mutate(suggestions)}
+            >
+              {addSuggested.isPending ? <Spinner /> : <RiAddLine />}
+              Add all {suggestions.length}
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-sm">
+            Popular on Twitch and YouTube. Each starts recording the next time she goes live.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((suggestion) => (
+              <Button
+                key={`${suggestion.platform}:${suggestion.name}`}
+                aria-label={`Track ${suggestion.name} on ${PLATFORM_LABELS[suggestion.platform]}`}
+                variant="secondary"
+                size="sm"
+                disabled={addSuggested.isPending}
+                onClick={() => addSuggested.mutate([suggestion])}
+              >
+                <RiAddLine />
+                {suggestion.name}
+                <span className="text-muted-foreground">
+                  {PLATFORM_LABELS[suggestion.platform]}
+                </span>
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
       {recorderOff && (
         <Alert className="mb-6">
           <AlertTitle>The recorder is off on this server</AlertTitle>

@@ -23,3 +23,33 @@ export function sortStreamers<T extends { name: string; status: RecordingStatus 
       }),
   )
 }
+
+export type Suggestion = { name: string; platform: "kick" | "twitch" | "youtube" }
+
+// Female gaming and variety streamers, each checked live in December 2026, to track in one click. A to Z by name, ignoring the @; names are in the form the API stores them.
+export const SUGGESTED_STREAMERS: Suggestion[] = [
+  { name: "emiru", platform: "twitch" },
+  { name: "fanfan", platform: "twitch" },
+  { name: "@fuslie", platform: "youtube" },
+  { name: "ironmouse", platform: "twitch" },
+  { name: "kkatamina", platform: "twitch" },
+  { name: "kyedae", platform: "twitch" },
+  { name: "lilypichu", platform: "twitch" },
+  { name: "pokimane", platform: "twitch" },
+  { name: "qtcinderella", platform: "twitch" },
+  { name: "sweet_anita", platform: "twitch" },
+  { name: "@Valkyrae", platform: "youtube" },
+  { name: "xchocobars", platform: "twitch" },
+]
+
+// What the add form would take for this streamer: a bare Twitch name, or the platform prefix.
+export function suggestionSource({ name, platform }: Suggestion): string {
+  return platform === "twitch" ? name : `${platform}:${name}`
+}
+
+// The suggestions not tracked yet. Names compare without case, since a YouTube handle keeps whatever capitals it was typed with.
+export function untrackedSuggestions(tracked: Suggestion[]): Suggestion[] {
+  const key = ({ name, platform }: Suggestion) => `${platform}:${name.toLowerCase()}`
+  const seen = new Set(tracked.map(key))
+  return SUGGESTED_STREAMERS.filter((suggestion) => !seen.has(key(suggestion)))
+}
