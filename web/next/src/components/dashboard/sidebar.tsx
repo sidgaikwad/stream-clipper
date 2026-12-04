@@ -6,6 +6,7 @@ import {
   RiBookLine,
   RiBuildingLine,
   RiFilmLine,
+  RiHistoryLine,
   RiLiveLine,
   type RemixiconComponentType,
 } from "@remixicon/react"
@@ -237,10 +238,11 @@ export function OrgSwitcher() {
   )
 }
 
-// In the order a session goes: look at what was cut, then manage who is recorded.
+// In the order a session goes: look at what was cut, manage who is recorded, then reach back for a stream that already ended.
 const navItems: { icon: RemixiconComponentType; title: string; url: string }[] = [
   { icon: RiFilmLine, title: "Clips", url: "/dashboard" },
   { icon: RiLiveLine, title: "Streamers", url: "/dashboard/streamers" },
+  { icon: RiHistoryLine, title: "Past streams", url: "/dashboard/vods" },
 ]
 
 export function DashboardNav() {

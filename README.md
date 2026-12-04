@@ -47,6 +47,8 @@ Start it with `bun run dashboard` (see [Development](#development)), sign in and
 
 `/dashboard/streamers` is where you choose who gets recorded: add a streamer by name or link, see who is live, pause one with its switch, or remove it. The list re-reads its statuses every 10 seconds. With the recorder on (see [Recorder](#recorder)), a clip from a tracked streamer appears under Clips by itself.
 
+`/dashboard/vods` clips a stream that already ended: paste its YouTube, Twitch or Kick link, optionally a From and To time (`1:00:00`, `65:30`, or seconds) and how many clips to keep, and the job shows its progress while it downloads, finds the best moments and cuts them. Jobs run one at a time, a running job can be canceled, and its clips appear under Clips as they are cut. See [Past streams in the API](#past-streams-in-the-api) for what a restart does to the list.
+
 ### Clips in the API
 
 Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the API can read it. All three routes need a signed-in user and only ever answer that user's clips:
