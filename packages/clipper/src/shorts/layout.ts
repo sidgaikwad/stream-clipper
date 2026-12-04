@@ -1,0 +1,150 @@
+import type { Font } from "fontkit"
+
+import { fitText, textPath, textWidth, wrapText } from "@/shorts/text"
+
+export const SHORT_WIDTH = 1080
+export const SHORT_HEIGHT = 1920
+export const SHORT_FPS = 30
+
+// A 16:9 clip at the full width of the frame.
+export const CLIP_HEIGHT = 608
+
+// Where the clip sits in each template, from the top of the frame. The app draws its own chrome over roughly the top 15% and bottom 35% of a Short, so text stays between the two.
+export const TOP_CLIP_Y = 340
+export const FULL_CLIP_Y = 620
+export const SPLIT_HEIGHT = SHORT_HEIGHT / 2
+
+const MARGIN = 60
+const ACCENT = "#ffd60a"
+const INK = "#0b0b0f"
+
+const svg = (body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${SHORT_WIDTH}" height="${SHORT_HEIGHT}">${body}</svg>`
+
+// White text with a dark outline, the one treatment that stays readable over any video.
+const outlined = (font: Font, paths: string, fill = "#fff") => {
+  // Paths are drawn in font units and scaled down, so the outline is sized in font units too: 14% of the text size.
+  const stroke = 0.14 * font.unitsPerEm
+  return `<g fill="${fill}" stroke="${INK}" stroke-width="${stroke.toFixed(0)}" stroke-linejoin="round" paint-order="stroke">${paths}</g>`
+}
+
+const centered = (font: Font, text: string, size: number, y: number, maxWidth: number) => {
+  const fitted = fitText(font, text, size, maxWidth)
+  const x = (SHORT_WIDTH - textWidth(font, fitted.text, fitted.size)) / 2
+  return outlined(font, textPath(font, fitted.text, fitted.size, x, y).svg)
+}
+
+// A title of one or two lines, its last baseline at `bottom`.
+const titleBlock = (font: Font, title: string, size: number, bottom: number) => {
+  const lines = wrapText(font, title.toUpperCase(), size, SHORT_WIDTH - MARGIN * 2, 2)
+  return lines
+    .map((line, index) =>
+      centered(
+        font,
+        line,
+        size,
+        bottom - (lines.length - 1 - index) * size * 1.12,
+        SHORT_WIDTH - MARGIN * 2,
+      ),
+    )
+    .join("")
+}
+
+export type TopOverlay = {
+  // The entry being played, counted from 0 for first place.
+  current: number
+  font: Font
+  // One label per entry, first place first.
+  labels: string[]
+  title: string
+}
+
+const ROW_HEIGHT = 76
+const ROW_GAP = 12
+const LIST_X = 430
+const LIST_WIDTH = 450
+const LIST_Y = TOP_CLIP_Y + CLIP_HEIGHT + 52
+
+// The countdown: a pinned title, the place being played as a big number on the left, and the list on the right, where a place gets its name once its clip has started.
+export const topOverlay = ({ current, font, labels, title }: TopOverlay) => {
+  const rows = labels
+    .map((label, index) => {
+      const y = LIST_Y + index * (ROW_HEIGHT + ROW_GAP)
+      const active = index === current
+      const revealed = index >= current
+      const box = `<rect x="${LIST_X}" y="${y}" width="${LIST_WIDTH}" height="${ROW_HEIGHT}" rx="18" fill="${active ? ACCENT : INK}" fill-opacity="${active ? 1 : 0.62}"/>`
+      const color = active ? INK : revealed ? "#fff" : "#8d8d99"
+      const number = textPath(font, `${index + 1}`, 44, LIST_X + 24, y + 54).svg
+      const fitted = fitText(font, revealed ? label : "?", 38, LIST_WIDTH - 110)
+      const name = textPath(font, fitted.text, fitted.size, LIST_X + 84, y + 51).svg
+      return `${box}<g fill="${color}">${number}${name}</g>`
+    })
+    .join("")
+  const place = `#${current + 1}`
+  const placeSize = 250
+  const placeX = (LIST_X - textWidth(font, place, placeSize)) / 2
+  const big = outlined(font, textPath(font, place, placeSize, placeX, LIST_Y + 230).svg, ACCENT)
+  return svg(`${titleBlock(font, title, 84, TOP_CLIP_Y - 44)}${big}${rows}`)
+}
+
+const FLOAT_ROW = 78
+const FLOAT_WIDTH = 470
+// The bottom of the list: low on the left, stopping short of the band where the Shorts app draws the channel name and caption.
+const FLOAT_BOTTOM = 1480
+
+// The other countdown: the clip fills the frame and the list floats over its lower left as white outlined text, with no panel behind it, kept out of the middle so it never covers the action. It stays on screen for the whole Short; the place being played is larger and in the accent color, and a place not reached yet shows only its number.
+export const floatingOverlay = ({ current, font, labels, title }: TopOverlay) => {
+  const top = FLOAT_BOTTOM - labels.length * FLOAT_ROW
+  const rows = labels
+    .map((label, index) => {
+      const active = index === current
+      const size = active ? 58 : 44
+      const text = index >= current ? `${index + 1}. ${label}` : `${index + 1}.`
+      const fitted = fitText(font, text, size, FLOAT_WIDTH)
+      const y = top + index * FLOAT_ROW + FLOAT_ROW * 0.72
+      return outlined(
+        font,
+        textPath(font, fitted.text, fitted.size, MARGIN, y).svg,
+        active ? ACCENT : "#fff",
+      )
+    })
+    .join("")
+  return svg(`${titleBlock(font, title, 84, 400)}${rows}`)
+}
+
+export type FullOverlay = {
+  font: Font
+  subtitle?: string
+  title: string
+}
+
+// One clip played whole: a title above it and, optionally, who it is under it.
+export const fullOverlay = ({ font, subtitle, title }: FullOverlay) => {
+  const tag = subtitle
+    ? (() => {
+        const fitted = fitText(font, subtitle, 46, SHORT_WIDTH - MARGIN * 4)
+        const width = textWidth(font, fitted.text, fitted.size) + 64
+        const x = (SHORT_WIDTH - width) / 2
+        const y = FULL_CLIP_Y + CLIP_HEIGHT + 36
+        return `<rect x="${x.toFixed(1)}" y="${y}" width="${width.toFixed(1)}" height="84" rx="42" fill="${ACCENT}"/><g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 32, y + 58).svg}</g>`
+      })()
+    : ""
+  return svg(`${titleBlock(font, title, 92, FULL_CLIP_Y - 56)}${tag}`)
+}
+
+export type SplitOverlay = {
+  font: Font
+  title?: string
+}
+
+// The clip over gameplay: a line where the two meet and, optionally, a title sitting on it.
+export const splitOverlay = ({ font, title }: SplitOverlay) => {
+  const seam = `<rect x="0" y="${SPLIT_HEIGHT - 4}" width="${SHORT_WIDTH}" height="8" fill="${INK}"/>`
+  if (!title) return svg(seam)
+  const fitted = fitText(font, title.toUpperCase(), 64, SHORT_WIDTH - MARGIN * 4)
+  const width = textWidth(font, fitted.text, fitted.size) + 80
+  const x = (SHORT_WIDTH - width) / 2
+  const pill = `<rect x="${x.toFixed(1)}" y="${SPLIT_HEIGHT - 60}" width="${width.toFixed(1)}" height="120" rx="60" fill="${ACCENT}" stroke="${INK}" stroke-width="8"/>`
+  const text = `<g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 40, SPLIT_HEIGHT + fitted.size * 0.36).svg}</g>`
+  return svg(`${seam}${pill}${text}`)
+}

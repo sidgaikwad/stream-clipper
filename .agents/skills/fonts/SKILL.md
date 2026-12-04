@@ -41,3 +41,4 @@ Every font is self-hosted through `next/font/local`. That loader is what generat
 - A face used only in italic vendors just the italic file and sets `style: "italic"` beside `src`. Without it the face registers as upright, so an `italic` class slants the already-italic glyphs again.
 - A non-variable font takes the per-weight files, with `src` as an array carrying a `weight` per entry.
 - To remove a font, delete the woff2, its `localFont` definition, the `<html>` variable, and the `globals.css` role, then grep the variable name to catch stragglers.
+- The clipper keeps its own copy of the sans woff2 at `packages/clipper/assets/` for the text it draws onto Shorts (`packages/clipper/src/shorts/text.ts`). Swapping the app's sans means replacing that copy too, or rendered Shorts keep the old face.

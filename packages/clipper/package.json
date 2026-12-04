@@ -16,9 +16,15 @@
     "build": "tsdown",
     "check-types": "tsrs --noEmit"
   },
+  "dependencies": {
+    "fontkit": "catalog:",
+    "sharp": "catalog:",
+    "wawoff2": "catalog:"
+  },
   "devDependencies": {
     "@packages/config": "workspace:*",
     "@types/bun": "catalog:",
+    "@types/fontkit": "catalog:",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "tsrs": "catalog:",

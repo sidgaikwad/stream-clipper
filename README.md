@@ -41,6 +41,26 @@ Several live channels can run at once. A VOD is downloaded at up to 720p, scanne
 
 Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--multiplier`, or `--audio-threshold` to make detection more or less sensitive.
 
+### Shorts templates
+
+`bun run short <template> <clip...>` turns clips into a vertical 1080x1920 Short, ready for YouTube Shorts, TikTok or Reels:
+
+| Template | What it makes                                                                                                                                                                                                    |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `top`    | A countdown. Give the clips first place first; it plays them from last place up to first, each for 8 seconds, with a pinned title, the place as a big number, and a list under the clip that fills in as it goes |
+| `float`  | The same countdown with the clip filling the frame and the list floating low on the left in white outlined text, on screen the whole time                                                                        |
+| `full`   | One clip played whole (a rant, a story), with a title above it and the streamer's name under it                                                                                                                  |
+| `split`  | One clip on the top half over background footage on the bottom half (the gameplay format). The footage loops and plays silent                                                                                    |
+
+```bash
+bun run short float clips/a/clip.mp4 clips/b/clip.mp4 clips/c/clip.mp4 --title "Top 3 moments this week"
+bun run short split clips/a/clip.mp4 --background backgrounds/gameplay.mp4 --title "He did not see that coming"
+```
+
+Shorts are saved under `shorts/`. List names default to each clip's streamer (from its `meta.json`); `--labels`, `--title`, `--seconds`, `--start` and `--subtitle` change the rest, and `bun run short` with no arguments lists every option. Bring your own background footage for `split` and put it under `backgrounds/`: use gameplay you recorded or have the right to use.
+
+Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed, not inside the bundled API.
+
 ### Dashboard
 
 Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.

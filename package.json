@@ -27,6 +27,7 @@
     "postinstall": "bun packages/scripts/src/deps-manager.ts",
     "prepare": "bunx lefthook install",
     "release:version": "bun packages/scripts/src/release-version.ts",
+    "short": "bun packages/clipper/src/shorts/cli.ts",
     "start": "turbo run start",
     "sync:config": "bun packages/scripts/src/sync-config.ts",
     "sync:shadcn": "bun packages/scripts/src/shadcn-update.ts && bun i",
