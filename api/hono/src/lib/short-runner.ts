@@ -40,8 +40,8 @@ declare global {
 const jobs = (globalThis.shortJobs ??= new Map<string, ShortJob>())
 const aborts = (globalThis.shortAborts ??= new Map<string, AbortController>())
 
-// The same gate as the recorder: rendering needs ffmpeg, a long-lived process, and a disk.
-export const shortsAvailable = recorderAvailable
+// The same gate as the recorder: rendering needs ffmpeg, a long-lived process, and a disk. A function rather than the recorder's own, since the recorder queues hyped Shorts and imports this module back.
+export const shortsAvailable = () => recorderAvailable()
 
 // Both folders sit beside the clips folder, where `bun run short` also saves by default.
 const beside = (name: string) => join(dirname(env.CLIPS_DIR ?? "."), name)

@@ -20,6 +20,7 @@ const job = (id: string, status: ShortJob["status"], minute: number): ShortJob =
   entryCount: 6,
   error: null,
   finishedAt: null,
+  hype: { channelName: "zackrawrr", strength: 10.4 },
   id,
   progress: null,
   status,
@@ -127,6 +128,15 @@ describe("savedShort and restoredShort", () => {
     expect(restored!.createdAt).toEqual(original.createdAt)
     expect(restored!.clipIds).toEqual(["clip-a", "clip-b"])
     expect(restored!.edits).toEqual(["captions", "voiceover"])
+    expect(restored!.hype).toEqual({ channelName: "zackrawrr", strength: 10.4 })
+  })
+
+  test("reads a Short with no hype, or one written before hype was kept, as made by hand", () => {
+    const saved = savedShort({ ...job("a", "done", 3), hype: null })
+    expect(restoredShort(JSON.parse(JSON.stringify(saved)))?.hype).toBeNull()
+    const { hype: _hype, ...older } = saved
+    expect(restoredShort(older)?.hype).toBeNull()
+    expect(restoredShort({ ...older, hype: { channelName: 3 } })?.hype).toBeNull()
   })
 
   test("reads a record written before edits were kept, and drops edits it does not know", () => {
