@@ -1,6 +1,7 @@
 export * from "@/routers/admin"
 export * from "@/routers/agents"
 export * from "@/routers/auth"
+export * from "@/routers/channels"
 export * from "@/routers/clips"
 export * from "@/routers/v1"
 export * from "@/routers/waitlist"
