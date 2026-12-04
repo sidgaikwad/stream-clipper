@@ -45,6 +45,8 @@ Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-
 
 Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
 
+`/dashboard/streamers` is where you choose who gets recorded: add a streamer by name or link, see who is live, pause one with its switch, or remove it. The list re-reads its statuses every 10 seconds. With the recorder on (see [Recorder](#recorder)), a clip from a tracked streamer appears under Clips by itself.
+
 ### Clips in the API
 
 Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the API can read it. All three routes need a signed-in user and only ever answer that user's clips:

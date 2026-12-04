@@ -1,10 +1,18 @@
 "use client"
 
 import { features } from "@packages/config/site"
-import { RiAddLine, RiBookLine, RiBuildingLine } from "@remixicon/react"
+import {
+  RiAddLine,
+  RiBookLine,
+  RiBuildingLine,
+  RiFilmLine,
+  RiLiveLine,
+  type RemixiconComponentType,
+} from "@remixicon/react"
 import { useForm } from "@tanstack/react-form"
 import { type User } from "better-auth/types"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { useState } from "react"
 import { z } from "zod"
 
@@ -22,6 +30,8 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
+  SidebarGroup,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -31,7 +41,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { authClient } from "@/lib/auth/client"
 import { config } from "@/lib/config"
-import { slugify } from "@/lib/utils"
+import { isActive, slugify } from "@/lib/utils"
 
 type Organization = {
   id: string
@@ -224,6 +234,40 @@ export function OrgSwitcher() {
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+// In the order a session goes: look at what was cut, then manage who is recorded.
+const navItems: { icon: RemixiconComponentType; title: string; url: string }[] = [
+  { icon: RiFilmLine, title: "Clips", url: "/dashboard" },
+  { icon: RiLiveLine, title: "Streamers", url: "/dashboard/streamers" },
+]
+
+export function DashboardNav() {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const close = () => {
+    if (isMobile) setOpenMobile(false)
+  }
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel className="pl-2.5">Library</SidebarGroupLabel>
+      <SidebarMenu className="space-y-0.5">
+        {navItems.map((item) => (
+          <SidebarMenuItem key={item.url}>
+            <SidebarMenuButton
+              isActive={isActive(pathname, item.url)}
+              tooltip={item.title}
+              className="data-active:font-normal"
+              render={<Link href={item.url} onClick={close} />}
+            >
+              <item.icon />
+              <span>{item.title}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
   )
 }
 
