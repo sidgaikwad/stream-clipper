@@ -1,13 +1,10 @@
-import { PageHeader } from "@/components/shell/page-header"
+import { ClipLibrary } from "@/components/dashboard/clip-library"
 import { PageShell } from "@/components/shell/page-shell"
 
 export default function Page() {
   return (
-    <PageShell>
-      <PageHeader
-        title="Dashboard"
-        description="Intentionally empty. Auth, orgs, and the API are wired; this page is where your product begins."
-      />
+    <PageShell size="lg" className="flex flex-1 flex-col">
+      <ClipLibrary />
     </PageShell>
   )
 }
