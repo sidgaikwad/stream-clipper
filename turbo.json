@@ -55,6 +55,7 @@
     "HONO_WEB_URL",
     "INTERNAL_API_URL",
     "POSTGRES_URL",
+    "RECORDER_ENABLED",
     // Client variables
     "NEXT_PUBLIC_API_URL",
     "NEXT_PUBLIC_APP_URL",

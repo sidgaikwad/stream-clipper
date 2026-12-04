@@ -10,9 +10,14 @@ export type RecorderOptions = {
   dir: string
   log: (message: string) => void
   name: string
+  onStatus?: (status: RecorderStatus) => void
   quality: string
   url: string
 }
+
+export type RecorderStatus = "live" | "offline"
+
+const LIVE_AFTER_MS = 15_000
 
 export const listSegments = async (dir: string): Promise<Segment[]> => {
   const names = await readdir(dir).catch(() => [] as string[])
@@ -22,7 +27,15 @@ export const listSegments = async (dir: string): Promise<Segment[]> => {
     .sort((a, b) => a.start - b.start)
 }
 
-export const startRecorder = ({ bufferMs, dir, log, name, quality, url }: RecorderOptions) => {
+export const startRecorder = ({
+  bufferMs,
+  dir,
+  log,
+  name,
+  onStatus,
+  quality,
+  url,
+}: RecorderOptions) => {
   let stopped = false
   let streamlink: Bun.Subprocess | undefined
   let ffmpeg: Bun.Subprocess | undefined
@@ -57,7 +70,11 @@ export const startRecorder = ({ bufferMs, dir, log, name, quality, url }: Record
         { stderr: "inherit", stdin: streamlink.stdout as ReadableStream },
       )
       log(`recording ${name} (${quality})`)
+      // An offline channel ends streamlink within seconds, so a process that outlives this is writing video.
+      const live = setTimeout(() => onStatus?.("live"), LIVE_AFTER_MS)
       await ffmpeg.exited
+      clearTimeout(live)
+      onStatus?.("offline")
       streamlink.kill()
       if (stopped) break
       log(`${name} is offline or the stream dropped, retrying in 60s`)

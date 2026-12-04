@@ -67,3 +67,9 @@ The streamers you track live in the `channel` table, one list per signed-in user
 | `POST /api/v1/channels`       | Adds one from `{ "source": "..." }`, which takes what `bun run clip` takes: `xqc`, `kick:xqc`, `youtube:@handle`, or a channel link. A VOD link is refused, and a streamer you already track answers 409 |
 | `PATCH /api/v1/channels/:id`  | Pauses or resumes one with `{ "enabled": false }`                                                                                                                                                        |
 | `DELETE /api/v1/channels/:id` | Removes one. Its clips stay                                                                                                                                                                              |
+
+Each streamer answers a `status`: `live` (being recorded now), `offline` (enabled, waiting for the stream), `paused`, or `unavailable` (this server does not record).
+
+### Recorder
+
+Set `RECORDER_ENABLED=true` beside `CLIPS_DIR` and the API records every enabled streamer itself, the same way `bun run clip` does: it starts at boot, follows every add, pause, resume and remove, and stops its ffmpeg and streamlink processes when the API exits. A clip it cuts is saved under `CLIPS_DIR` and lands in the dashboard for everyone tracking that streamer, with no import step. One stream is recorded once however many people track it. It needs ffmpeg and streamlink on the machine and a process that stays up, so leave it off on a serverless host.
