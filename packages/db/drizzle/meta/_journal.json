@@ -36,6 +36,13 @@
       "when": 1788684887633,
       "tag": "0004_better_auth_1_7",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796390715982,
+      "tag": "0005_clipper",
+      "breakpoints": true
     }
   ]
 }
