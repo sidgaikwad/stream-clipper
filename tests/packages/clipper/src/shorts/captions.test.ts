@@ -65,10 +65,10 @@ describe("captionStates", () => {
 
   test("runs one caption straight into the next when they follow closely", () => {
     const states = captionStates([[word("one", 0)], [word("two", 400)]], 2_000)
-    expect(states.map((state) => [state.startMs, state.endMs, state.words[0]])).toEqual([
+    expect(states.map((state) => [state.startMs, state.endMs, state.words.join(" ")])).toEqual([
       [0, 400, "one"],
       [400, 1_100, "two"],
-      [1_100, 2_000, undefined],
+      [1_100, 2_000, ""],
     ])
   })
 
