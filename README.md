@@ -10,6 +10,14 @@ bun run dev
 
 This serves named `.localhost` dev URLs via portless (`bunx portless list` shows them); `PORTLESS=0 bun run dev` uses fixed ports instead (web `:3000`, api `:4000`).
 
+To run the dashboard without the proxy, on ports of your choosing:
+
+```bash
+bun run dashboard
+```
+
+It starts the API and the web app on the ports that `HONO_APP_URL` and `NEXT_PUBLIC_APP_URL` name in `.env` (for example `http://localhost:4310` and `http://localhost:3310`, with `HONO_TRUSTED_ORIGINS` and `NEXT_PUBLIC_API_URL` set to match), so it can run beside another project that already holds 3000 and 4000. It needs `POSTGRES_URL` (`bunx pglaunch -k`, then `bun run db:migrate`) and, to sign in without OAuth, `AGENT_SIGNIN_ENABLED=true`.
+
 ## Clipper
 
 Finds hype moments in Twitch, Kick, and YouTube streams and saves each one as a clip, rated and titled by AI. It works on live streams and on past broadcasts (VODs).
@@ -35,7 +43,7 @@ Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-
 
 ### Dashboard
 
-Sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
+Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
 
 ### Clips in the API
 
