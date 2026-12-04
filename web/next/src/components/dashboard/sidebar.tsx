@@ -8,6 +8,7 @@ import {
   RiFilmLine,
   RiHistoryLine,
   RiLiveLine,
+  RiSmartphoneLine,
   type RemixiconComponentType,
 } from "@remixicon/react"
 import { useForm } from "@tanstack/react-form"
@@ -238,11 +239,12 @@ export function OrgSwitcher() {
   )
 }
 
-// In the order a session goes: look at what was cut, manage who is recorded, then reach back for a stream that already ended.
+// In the order a session goes: look at what was cut, manage who is recorded, reach back for a stream that already ended, then turn clips into Shorts.
 const navItems: { icon: RemixiconComponentType; title: string; url: string }[] = [
   { icon: RiFilmLine, title: "Clips", url: "/dashboard" },
   { icon: RiLiveLine, title: "Streamers", url: "/dashboard/streamers" },
   { icon: RiHistoryLine, title: "Past streams", url: "/dashboard/vods" },
+  { icon: RiSmartphoneLine, title: "Shorts", url: "/dashboard/shorts" },
 ]
 
 export function DashboardNav() {
