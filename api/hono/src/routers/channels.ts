@@ -15,6 +15,8 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
+import { statusOf, syncRecorder } from "@/lib/recorder"
+import { RECORDING_STATUSES } from "@/lib/recording"
 
 const channelSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T14:22:54.000Z" }),
@@ -22,6 +24,7 @@ const channelSchema = z.object({
   id: z.string().meta({ example: "2f0c1f0e-6f0b-4a53-9d0c-5f5f1c1f7a11" }),
   name: z.string().meta({ example: "xqc" }),
   platform: z.enum(CLIP_PLATFORMS).meta({ example: "kick" }),
+  status: z.enum(RECORDING_STATUSES).meta({ example: "live" }),
 })
 
 const listQuerySchema = z.object({
@@ -44,6 +47,17 @@ const columns = {
   name: channel.name,
   platform: channel.platform,
 }
+
+type ChannelRow = {
+  createdAt: Date
+  enabled: boolean
+  id: string
+  name: string
+  platform: (typeof CLIP_PLATFORMS)[number]
+}
+
+// Spread is safe here: the row is selected A to Z and status sorts last.
+const withStatus = (row: ChannelRow) => ({ ...row, status: statusOf(row) })
 
 const invalid = (result: { success: boolean; error?: unknown }) => {
   if (!result.success) {
@@ -112,7 +126,7 @@ const { data, error } = await unwrap(apiClient.v1.channels.$get({ query: {} }))`
         db.$count(channel, where),
       ])
 
-      const data = { channels: rows, ...paging({ page, perPage, total }) }
+      const data = { channels: rows.map(withStatus), ...paging({ page, perPage, total }) }
       return c.json({ data })
     },
   )
@@ -165,7 +179,8 @@ const { data, error } = await unwrap(
           `You already track ${parsed.name} on ${parsed.platform}.`,
         )
       }
-      return c.json({ data: { channel: created } })
+      await syncRecorder()
+      return c.json({ data: { channel: withStatus(created) } })
     },
   )
   .patch(
@@ -202,7 +217,8 @@ const { data, error } = await unwrap(
         .where(and(eq(channel.id, c.req.param("id")), eq(channel.userId, c.get("user").id)))
         .returning(columns)
       if (!updated) throw new ApiError(404, "NOT_FOUND", "Not found")
-      return c.json({ data: { channel: updated } })
+      await syncRecorder()
+      return c.json({ data: { channel: withStatus(updated) } })
     },
   )
   .delete(
@@ -240,6 +256,7 @@ const { data, error } = await unwrap(apiClient.v1.channels[":id"].$delete({ para
         .where(and(eq(channel.id, c.req.param("id")), eq(channel.userId, c.get("user").id)))
         .returning({ id: channel.id })
       if (!removed) throw new ApiError(404, "NOT_FOUND", "Not found")
+      await syncRecorder()
       return c.json({ data: { id: removed.id } })
     },
   )

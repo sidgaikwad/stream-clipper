@@ -1,10 +1,11 @@
 import { mkdir } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative, sep } from "node:path"
 
 import type { AiBackend } from "@/ai"
 import { connectTwitchChat, type ChatMessage } from "@/chat"
 import { cutClip } from "@/cutter"
 import { defaultDetectorOptions, SpikeDetector, type DetectorOptions, type Spike } from "@/detector"
+import type { StoredClip } from "@/library"
 import {
   defaultLoudnessOptions,
   LoudnessDetector,
@@ -12,7 +13,7 @@ import {
   type LoudnessOptions,
 } from "@/loudness"
 import { saveClip, stamp } from "@/output"
-import { listSegments, SEGMENT_SECONDS, startRecorder } from "@/recorder"
+import { listSegments, SEGMENT_SECONDS, startRecorder, type RecorderStatus } from "@/recorder"
 import { liveUrl, sourceSlug, type LiveSource } from "@/sources"
 import { connectYoutubeChat } from "@/youtube-chat"
 
@@ -21,6 +22,8 @@ export type WatchOptions = {
   detector?: Partial<DetectorOptions>
   loudness?: Partial<LoudnessOptions>
   ollamaModel?: string
+  onClip?: (clip: StoredClip) => Promise<void> | void
+  onStatus?: (status: RecorderStatus) => void
   out: string
   postRollMs?: number
   preRollMs?: number
@@ -60,6 +63,7 @@ export const watch = (options: WatchOptions) => {
     dir: segmentsDir,
     log,
     name,
+    onStatus: options.onStatus,
     quality,
     url,
   })
@@ -83,7 +87,7 @@ export const watch = (options: WatchOptions) => {
     await mkdir(dir, { recursive: true })
     const file = join(dir, "clip.mp4")
     await cutClip(await listSegments(segmentsDir), from, to, file)
-    await saveClip({
+    const meta = await saveClip({
       ai,
       channel: source.channel,
       chat: chat.filter((m) => m.at >= from && m.at <= to),
@@ -95,6 +99,11 @@ export const watch = (options: WatchOptions) => {
       platform: source.platform,
       spike,
       to,
+    })
+    await options.onClip?.({
+      fileKey: relative(out, file).split(sep).join("/"),
+      meta,
+      savedAt: Date.now(),
     })
   }
 

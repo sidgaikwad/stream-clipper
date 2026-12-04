@@ -18,6 +18,7 @@ export const env = createEnv({
       .string()
       .transform((s) => s.split(",").map((v) => v.trim().replace(/\/$/, "")))
       .pipe(z.array(z.url())),
+    RECORDER_ENABLED: z.stringbool().default(false),
   },
   runtimeEnv: {
     NODE_ENV: process.env.NODE_ENV,
@@ -28,6 +29,7 @@ export const env = createEnv({
     HONO_RATE_LIMIT: process.env.HONO_RATE_LIMIT,
     HONO_RATE_LIMIT_WINDOW_MS: process.env.HONO_RATE_LIMIT_WINDOW_MS,
     HONO_TRUSTED_ORIGINS: polyfillServer(process.env.HONO_TRUSTED_ORIGINS, "https://polyfill.url"),
+    RECORDER_ENABLED: process.env.RECORDER_ENABLED,
   },
   emptyStringAsUndefined: true,
 })
