@@ -1,3 +1,7 @@
+import type { InferRequestType } from "hono/client"
+
+import type { apiClient } from "@/lib/api/client"
+
 export type ShortTemplateId = "float" | "full" | "split" | "top"
 
 export type ShortTemplate = {
@@ -84,3 +88,26 @@ export function moveEntry<T>(entries: T[], from: number, to: number): T[] {
   next.splice(to, 0, moved as T)
   return next
 }
+
+type Edits = NonNullable<InferRequestType<typeof apiClient.v1.shorts.$post>["json"]["edits"]>
+export type VoiceId = NonNullable<NonNullable<Edits["voiceover"]>["voice"]>
+
+// The voices a voiceover can be read in, best first by Kokoro's own ratings, which is the model the API runs.
+export const VOICE_OPTIONS: { id: VoiceId; name: string }[] = [
+  { id: "af_heart", name: "Heart (US, female)" },
+  { id: "af_bella", name: "Bella (US, female)" },
+  { id: "am_michael", name: "Michael (US, male)" },
+  { id: "am_fenrir", name: "Fenrir (US, male)" },
+  { id: "am_puck", name: "Puck (US, male)" },
+  { id: "bf_emma", name: "Emma (UK, female)" },
+  { id: "bm_george", name: "George (UK, male)" },
+]
+
+export const DEFAULT_VOICE: VoiceId = "af_heart"
+
+// How each edit a Short was made with is named in the list.
+export const EDIT_LABELS = {
+  captions: "Captions",
+  cuts: "Fast cuts",
+  voiceover: "Voiceover",
+} as const
