@@ -42,6 +42,7 @@
     // Server variables
     "NODE_ENV",
     "BETTER_AUTH_SECRET",
+    "CLIPS_DIR",
     "GITHUB_CLIENT_ID",
     "GITHUB_CLIENT_SECRET",
     "GOOGLE_CLIENT_ID",
