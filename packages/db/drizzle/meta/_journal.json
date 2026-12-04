@@ -43,6 +43,13 @@
       "when": 1796390715982,
       "tag": "0005_clipper",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796403601883,
+      "tag": "0006_youtube",
+      "breakpoints": true
     }
   ]
 }
