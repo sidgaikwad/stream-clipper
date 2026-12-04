@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 
 import {
   connectResult,
+  parseTags,
   suggestedUploadTitle,
+  tagsLength,
   uploadLine,
   uploadTextProblem,
 } from "../../../../../web/next/src/lib/youtube"
@@ -63,5 +65,23 @@ describe("connectResult", () => {
       ok: false,
     })
     expect(connectResult("?tab=1")).toBeNull()
+  })
+})
+
+describe("parseTags and tagsLength", () => {
+  test("split on commas, drop hashes, blanks and repeats", () => {
+    expect(parseTags(" xqc, #XQC ,, stream  highlights ,kick clips")).toEqual([
+      "xqc",
+      "stream highlights",
+      "kick clips",
+    ])
+    expect(parseTags("")).toEqual([])
+  })
+
+  test("count the way YouTube counts, and flag a list that is too long", () => {
+    expect(tagsLength(["xqc", "stream highlights"])).toBe(3 + 1 + 17 + 2)
+    const long = Array.from({ length: 40 }, (_, index) => `tag number ${index}`)
+    expect(uploadTextProblem("ok", "", long)).toBe("Keep the tags to 500 characters in all.")
+    expect(uploadTextProblem("ok", "", ["a<b"])).toBe("YouTube does not allow < or > here.")
   })
 })

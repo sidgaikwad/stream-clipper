@@ -1,6 +1,12 @@
 "use client"
 
-import { RiAddLine, RiExternalLinkLine, RiUploadCloud2Line, RiYoutubeLine } from "@remixicon/react"
+import {
+  RiAddLine,
+  RiExternalLinkLine,
+  RiSparkling2Line,
+  RiUploadCloud2Line,
+  RiYoutubeLine,
+} from "@remixicon/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InferResponseType } from "hono/client"
 import * as React from "react"
@@ -34,10 +40,13 @@ import { apiClient, unwrap } from "@/lib/api/client"
 import { relativeTime } from "@/lib/time"
 import {
   connectResult,
+  MAX_TAGS_LENGTH,
   MAX_TITLE,
   PRIVACY_LABELS,
   suggestedUploadTitle,
   uploadLine,
+  parseTags,
+  tagsLength,
   uploadTextProblem,
   type YoutubePrivacy,
 } from "@/lib/youtube"
@@ -195,15 +204,39 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
   const [title, setTitle] = React.useState("")
   const [description, setDescription] = React.useState("")
   const [privacy, setPrivacy] = React.useState<YoutubePrivacy>("private")
+  const [tagsText, setTagsText] = React.useState("")
+  const [writtenBy, setWrittenBy] = React.useState<string | null>(null)
 
   const connected = channels.data ? channels.data.channels : []
-  const problem = channelId ? uploadTextProblem(title, description) : "Pick a channel."
+  const tags = parseTags(tagsText)
+  const problem = channelId ? uploadTextProblem(title, description, tags) : "Pick a channel."
+
+  const write = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await unwrap(
+        apiClient.v1.shorts[":id"].suggestion.$post({ param: { id: shortId } }),
+      )
+      if (error) throw new Error(error.message)
+      return data.suggestion
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (suggestion) => {
+      setTitle(suggestion.title)
+      setDescription(suggestion.description)
+      setTagsText(suggestion.tags.join(", "))
+      setWrittenBy(
+        suggestion.source === "ai"
+          ? "Written by Claude from the clips and their chat. Check it before uploading."
+          : `Filled in from the clips. ${suggestion.reason ? suggestion.reason : ""}`.trim(),
+      )
+    },
+  })
 
   const upload = useMutation({
     mutationFn: async () => {
       const { data, error } = await unwrap(
         apiClient.v1.youtube.uploads.$post({
-          json: { channelId, description, privacy, shortId, title },
+          json: { channelId, description, privacy, shortId, tags, title },
         }),
       )
       if (error) throw new Error(error.message)
@@ -229,6 +262,8 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
           setTitle(suggestedUploadTitle(shortTitle))
           setDescription("")
           setPrivacy("private")
+          setTagsText("")
+          setWrittenBy(null)
           setOpen(true)
         }}
       >
@@ -236,7 +271,7 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
         Upload
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-svh overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Upload to YouTube</DialogTitle>
             <DialogDescription>
@@ -252,6 +287,19 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
             }}
           >
             <FieldGroup>
+              <Field>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="sm:w-fit"
+                  disabled={write.isPending}
+                  onClick={() => write.mutate()}
+                >
+                  {write.isPending ? <Spinner /> : <RiSparkling2Line />}
+                  {write.isPending ? "Writing" : "Write title, description and tags"}
+                </Button>
+                {writtenBy && <FieldDescription>{writtenBy}</FieldDescription>}
+              </Field>
               <Field>
                 <FieldLabel htmlFor={`upload-channel-${shortId}`}>Channel</FieldLabel>
                 <NativeSelect
@@ -280,11 +328,25 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
                 <FieldLabel htmlFor={`upload-description-${shortId}`}>Description</FieldLabel>
                 <Textarea
                   id={`upload-description-${shortId}`}
-                  rows={3}
+                  rows={5}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                 />
-                <FieldDescription>Credit the streamer here.</FieldDescription>
+                <FieldDescription>
+                  Keep a link to each streamer's channel; Write adds them.
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor={`upload-tags-${shortId}`}>Tags</FieldLabel>
+                <Input
+                  id={`upload-tags-${shortId}`}
+                  placeholder="xqc, xqc clips, stream highlights"
+                  value={tagsText}
+                  onChange={(event) => setTagsText(event.target.value)}
+                />
+                <FieldDescription>
+                  Comma separated. {tagsLength(tags)} of {MAX_TAGS_LENGTH} characters.
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor={`upload-privacy-${shortId}`}>Visibility</FieldLabel>

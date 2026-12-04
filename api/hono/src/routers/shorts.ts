@@ -1,5 +1,8 @@
+import { dirname, join } from "node:path"
+
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
+import { askClaude } from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
@@ -15,6 +18,15 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
+import {
+  basicCopy,
+  chatSample,
+  copyPrompt,
+  copySchema,
+  finishCopy,
+  type ClaudeCopy,
+  type CopyClip,
+} from "@/lib/publish-copy"
 import {
   enqueueShort,
   findShort,
@@ -32,6 +44,7 @@ import {
   type ShortJob,
 } from "@/lib/shorts"
 import { videoResponse, videoResponses } from "@/lib/stream"
+import { errorSummary } from "@/lib/vods"
 
 const shortSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T16:40:00.000Z" }),
@@ -90,6 +103,82 @@ const asShort = (job: ShortJob) => ({
   status: job.status,
   template: job.template,
   title: job.title,
+})
+
+const suggestionSchema = z.object({
+  description: z
+    .string()
+    .meta({ example: "Chat could not believe it.\n\nWatch them live:\nxqc: https://kick.com/xqc" }),
+  reason: z
+    .string()
+    .nullable()
+    .meta({ example: "Claude is not signed in on this machine. Run claude, then /login." }),
+  source: z.enum(["ai", "basic"]).meta({ example: "ai" }),
+  tags: z.array(z.string()).meta({ example: ["xqc", "xqc clips", "stream highlights"] }),
+  title: z.string().meta({ example: "xQc did not see that coming #shorts" }),
+})
+
+// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video. A clip removed since is left out.
+const copyClips = async (userId: string, clipIds: string[]): Promise<CopyClip[]> => {
+  if (!clipIds.length) return []
+  const rows = await db
+    .select({
+      channelName: clip.channelName,
+      fileKey: clip.fileKey,
+      id: clip.id,
+      platform: clip.platform,
+      reviewReason: clip.reviewReason,
+      reviewTitle: clip.reviewTitle,
+    })
+    .from(clip)
+    .where(and(eq(clip.userId, userId), inArray(clip.id, clipIds)))
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const clips: CopyClip[] = []
+  for (const id of clipIds) {
+    const row = byId.get(id)
+    if (!row) continue
+    const video = env.CLIPS_DIR ? clipPath(env.CLIPS_DIR, row.fileKey) : null
+    const meta = video ? Bun.file(join(dirname(video), "meta.json")) : null
+    const saved =
+      meta && (await meta.exists())
+        ? ((await meta.json().catch(() => null)) as { chat?: { text?: string }[] } | null)
+        : null
+    const chat = (saved?.chat ?? []).map((message) => String(message.text ?? ""))
+    clips.push({
+      channelName: row.channelName,
+      chat: chatSample(chat),
+      platform: row.platform,
+      reviewReason: row.reviewReason,
+      reviewTitle: row.reviewTitle,
+    })
+  }
+  return clips
+}
+
+const whyNoAi = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/ENOENT|not found|No such file/i.test(message) && !/claude:/.test(message)) {
+    return "The Claude CLI is not installed on this machine."
+  }
+  if (/authenticate|login|logged in|expired/i.test(message)) {
+    return "Claude is not signed in on this machine. Run claude, then /login."
+  }
+  return `Claude could not write it: ${errorSummary(error)}`
+}
+
+// Key by key, A to Z, so the reply reads the same whichever path wrote it.
+const ordered = (suggestion: {
+  description: string
+  reason: string | null
+  source: "ai" | "basic"
+  tags: string[]
+  title: string
+}) => ({
+  description: suggestion.description,
+  reason: suggestion.reason,
+  source: suggestion.source,
+  tags: suggestion.tags,
+  title: suggestion.title,
 })
 
 export const shortsRouter = new Hono<{
@@ -256,6 +345,7 @@ const { data, error } = await unwrap(
       }
 
       const job: ShortJob = {
+        clipIds: request.entries.map((entry) => entry.clipId),
         createdAt: new Date(),
         entryCount: entries.length,
         error: null,
@@ -274,6 +364,60 @@ const { data, error } = await unwrap(
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })
       return c.json({ data: { short: asShort(job) } })
+    },
+  )
+  .post(
+    "/:id/suggestion",
+    describeRoute({
+      tags: ["Shorts"],
+      description:
+        "Suggest a title, description and tags for publishing a finished Short. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise they are put together from the clips, and reason says why. Either way the streamers are credited with links in the description",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(
+  apiClient.v1.shorts[":id"].suggestion.$post({ param: { id } }),
+)`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ suggestion: suggestionSchema }) })),
+            },
+          },
+        },
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    async (c) => {
+      const userId = c.get("user").id
+      const job = await findShort(userId, c.req.param("id"))
+      if (!job || job.status !== "done") throw new ApiError(404, "NOT_FOUND", "Not found")
+      const clips = await copyClips(userId, job.clipIds)
+      try {
+        const answer = await askClaude<ClaudeCopy>(
+          copyPrompt(job.title, job.template, clips),
+          copySchema,
+        )
+        const suggestion = { ...finishCopy(answer, clips), reason: null, source: "ai" as const }
+        return c.json({ data: { suggestion: ordered(suggestion) } })
+      } catch (error) {
+        const suggestion = {
+          ...basicCopy(job.title, clips),
+          reason: whyNoAi(error),
+          source: "basic" as const,
+        }
+        return c.json({ data: { suggestion: ordered(suggestion) } })
+      }
     },
   )
   .get(

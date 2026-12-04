@@ -64,6 +64,7 @@ const uploadCreateSchema = z.object({
   description: z.string().max(MAX_DESCRIPTION).default(""),
   privacy: z.enum(YOUTUBE_PRIVACY).default("private"),
   shortId: z.string().min(1).max(64),
+  tags: z.array(z.string().trim().min(1).max(100)).max(60).default([]),
   title: z.string().max(MAX_TITLE * 4),
 })
 
@@ -243,7 +244,7 @@ const { data, error } = await unwrap(apiClient.v1.youtube.uploads.$get())`),
     describeRoute({
       tags: ["YouTube"],
       description:
-        "Upload a finished Short to a connected channel. Uploads run one at a time. Until the Google project passes YouTube's audit, YouTube keeps every upload private whatever privacy is asked for; the reply's privacy says what it applied",
+        "Upload a finished Short to a connected channel, with an optional list of tags (500 characters in all, as YouTube counts them). Uploads run one at a time. Until the Google project passes YouTube's audit, YouTube keeps every upload private whatever privacy is asked for; the reply's privacy says what it applied",
       ...codeSample(`import { apiClient, unwrap } from "@/lib/api/client"
 
 const { data, error } = await unwrap(
@@ -269,7 +270,7 @@ const { data, error } = await unwrap(
     async (c) => {
       if (!youtubeClient() || !shortsAvailable()) throw notSetUp()
       const request = c.req.valid("json")
-      const problem = uploadTextProblem(request.title, request.description)
+      const problem = uploadTextProblem(request.title, request.description, request.tags)
       if (problem) throw new ApiError(400, "VALIDATION_ERROR", problem)
       const result = await enqueueUpload({ ...request, userId: c.get("user").id })
       if (typeof result === "string") throw new ApiError(400, "VALIDATION_ERROR", result)

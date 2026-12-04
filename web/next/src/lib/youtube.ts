@@ -9,14 +9,44 @@ export const PRIVACY_LABELS: Record<YoutubePrivacy, string> = {
 export const MAX_TITLE = 100
 export const MAX_DESCRIPTION = 5000
 
+export const MAX_TAGS_LENGTH = 500
+
+// Tags as typed in one field, comma separated.
+export function parseTags(text: string): string[] {
+  const tags: string[] = []
+  for (const part of text.split(",")) {
+    const tag = part.trim().replace(/^#/, "").replace(/\s+/g, " ")
+    if (tag && !tags.some((existing) => existing.toLowerCase() === tag.toLowerCase()))
+      tags.push(tag)
+  }
+  return tags
+}
+
+// The length YouTube counts: commas between tags, and two quotes around a tag with a space.
+export function tagsLength(tags: string[]): number {
+  return tags.reduce(
+    (total, tag, index) => total + tag.length + (tag.includes(" ") ? 2 : 0) + (index ? 1 : 0),
+    0,
+  )
+}
+
 // The same checks the API makes, so the dialog can say what is wrong before sending.
-export function uploadTextProblem(title: string, description: string): string | null {
+export function uploadTextProblem(
+  title: string,
+  description: string,
+  tags: string[] = [],
+): string | null {
   if (!title.trim()) return "Give the video a title."
   if ([...title].length > MAX_TITLE) return `Keep the title to ${MAX_TITLE} characters.`
   if (new TextEncoder().encode(description).length > MAX_DESCRIPTION) {
     return `Keep the description to ${MAX_DESCRIPTION} bytes.`
   }
-  if (/[<>]/.test(title) || /[<>]/.test(description)) return "YouTube does not allow < or > here."
+  if (tagsLength(tags) > MAX_TAGS_LENGTH) {
+    return `Keep the tags to ${MAX_TAGS_LENGTH} characters in all.`
+  }
+  if (/[<>]/.test(title) || /[<>]/.test(description) || tags.some((tag) => /[<>]/.test(tag))) {
+    return "YouTube does not allow < or > here."
+  }
   return null
 }
 

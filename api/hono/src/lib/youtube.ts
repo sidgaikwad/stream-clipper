@@ -38,24 +38,39 @@ export const authorizeUrl = ({ clientId, redirectUri }: OAuthClient, state: stri
 }
 
 // YouTube refuses a title or description with angle brackets, and counts the title in characters.
-export const uploadTextProblem = (title: string, description: string) => {
+// YouTube counts the tags together, commas included, and a tag with a space as two characters more for its quotes.
+export const MAX_TAGS_LENGTH = 500
+
+export const tagsLength = (tags: string[]) =>
+  tags.reduce(
+    (total, tag, index) => total + tag.length + (tag.includes(" ") ? 2 : 0) + (index ? 1 : 0),
+    0,
+  )
+
+export const uploadTextProblem = (title: string, description: string, tags: string[] = []) => {
   if (!title.trim()) return "Give the video a title."
   if ([...title].length > MAX_TITLE) return `Keep the title to ${MAX_TITLE} characters.`
   if (new TextEncoder().encode(description).length > MAX_DESCRIPTION) {
     return `Keep the description to ${MAX_DESCRIPTION} bytes.`
   }
-  if (/[<>]/.test(title) || /[<>]/.test(description)) return "YouTube does not allow < or > here."
+  if (tagsLength(tags) > MAX_TAGS_LENGTH)
+    return `Keep the tags to ${MAX_TAGS_LENGTH} characters in all.`
+  if (/[<>]/.test(title) || /[<>]/.test(description) || tags.some((tag) => /[<>]/.test(tag))) {
+    return "YouTube does not allow < or > here."
+  }
   return null
 }
 
 export const uploadMetadata = (input: {
   description: string
   privacy: YoutubePrivacy
+  tags?: string[]
   title: string
 }) => ({
   snippet: {
     categoryId: DEFAULT_CATEGORY,
     description: input.description,
+    ...(input.tags?.length ? { tags: input.tags } : {}),
     title: input.title.trim(),
   },
   status: { privacyStatus: input.privacy, selfDeclaredMadeForKids: false },
@@ -162,6 +177,7 @@ export const uploadVideo = async (input: {
   file: Blob
   privacy: YoutubePrivacy
   signal?: AbortSignal
+  tags?: string[]
   title: string
 }) => {
   const url = new URL(YOUTUBE_UPLOAD_URL)

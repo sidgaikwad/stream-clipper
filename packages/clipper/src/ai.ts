@@ -32,7 +32,8 @@ export const buildPrompt = (channel: string, from: number, messages: ChatMessage
       .map((m) => `[${Math.round((m.at - from) / 1000)}s] ${m.user}: ${m.text}`),
   ].join("\n")
 
-const reviewWithClaude = async (prompt: string): Promise<ClipReview> => {
+// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login.
+export const askClaude = async <T>(prompt: string, jsonSchema: object): Promise<T> => {
   const claude = Bun.spawn(
     [
       "claude",
@@ -48,7 +49,7 @@ const reviewWithClaude = async (prompt: string): Promise<ClipReview> => {
       "",
       "--strict-mcp-config",
       "--json-schema",
-      JSON.stringify(schema),
+      JSON.stringify(jsonSchema),
     ],
     { cwd: tmpdir(), stderr: "pipe", stdin: new Blob([prompt]), stdout: "pipe" },
   )
@@ -56,7 +57,7 @@ const reviewWithClaude = async (prompt: string): Promise<ClipReview> => {
   await claude.exited
   const result = JSON.parse(output)
   if (result.is_error) throw new Error(`claude: ${result.result}`)
-  return result.structured_output ?? JSON.parse(result.result)
+  return (result.structured_output ?? JSON.parse(result.result)) as T
 }
 
 const reviewWithOllama = async (prompt: string, model: string): Promise<ClipReview> => {
@@ -73,7 +74,7 @@ export const reviewClip = async (
   prompt: string,
   ollamaModel = "llama3.2",
 ): Promise<ClipReview | null> => {
-  if (backend === "claude") return reviewWithClaude(prompt)
+  if (backend === "claude") return askClaude<ClipReview>(prompt, schema)
   if (backend === "ollama") return reviewWithOllama(prompt, ollamaModel)
   return null
 }
