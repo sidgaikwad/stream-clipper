@@ -43,6 +43,16 @@ A live channel is watched from before it goes live, but a spike only becomes a c
 
 Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--threshold`, or `--audio-threshold` to make detection more or less sensitive.
 
+### Viral clips
+
+`bun run viral <channel...>` downloads the clips that took off for each streamer, so you can study what made them work (the hook, the build-up, the payoff) and shape your own Shorts the same way:
+
+```bash
+bun run viral pokimane kick:amouranth youtube:@Valkyrae --top 5 --range 7d
+```
+
+Twitch and Kick give their most viewed clips over `--range` (`24h`, `7d`, `30d` or `all`, default `7d`). YouTube has no clips page, so a YouTube channel gives its most viewed Shorts out of its latest 30, and the range does not apply. `--top` is how many per channel (default 5). Each lands in `viral/<platform>/<channel>/<id>/` as `clip.mp4` (up to 720p) plus `viral.json` (title, views, link, length, date). A clip already saved is skipped, so running it again only fetches what is new. These are other people's videos: keep them for study, and do not repost them.
+
 ### Shorts templates
 
 `bun run short <template> <clip...>` turns clips into a vertical 1080x1920 Short, ready for YouTube Shorts, TikTok or Reels:
