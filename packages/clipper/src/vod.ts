@@ -1,10 +1,11 @@
 import { mkdir, readdir, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative, sep } from "node:path"
 
 import type { AiBackend } from "@/ai"
 import type { ChatMessage } from "@/chat"
 import { cutFile } from "@/cutter"
 import { defaultDetectorOptions, spikeStrength, type DetectorOptions, type Spike } from "@/detector"
+import type { StoredClip } from "@/library"
 import {
   defaultLoudnessOptions,
   measureLoudness,
@@ -28,10 +29,14 @@ export type VodOptions = {
   loudness?: Partial<LoudnessOptions>
   maxClips?: number
   ollamaModel?: string
+  onClip?: (clip: StoredClip) => Promise<void> | void
+  onInfo?: (info: { channel: string; title: string }) => void
+  onProgress?: (message: string) => void
   out: string
   postRollMs?: number
   preRollMs?: number
   section?: VodSection
+  signal?: AbortSignal
   source: VodSource
 }
 
@@ -107,11 +112,27 @@ export const pickBest = (spikes: Spike[], max: number) =>
     .slice(0, max)
     .sort((a, b) => a.at - b.at)
 
-const run = async (args: string[], quiet = true) => {
+// yt-dlp downloads a section through an ffmpeg child, which a kill of yt-dlp alone leaves running to the end of the download.
+export const killTree = (pid: number) => {
+  const children = Bun.spawnSync(["pgrep", "-P", String(pid)]).stdout.toString()
+  for (const child of children.split("\n").filter(Boolean)) killTree(Number(child))
+  try {
+    process.kill(pid)
+  } catch {
+    return
+  }
+}
+
+const run = async (args: string[], quiet = true, signal?: AbortSignal) => {
+  signal?.throwIfAborted()
   const proc = Bun.spawn(args, { stderr: "pipe", stdout: quiet ? "pipe" : "inherit" })
+  const kill = () => killTree(proc.pid)
+  signal?.addEventListener("abort", kill, { once: true })
   const stdout = quiet ? await new Response(proc.stdout as ReadableStream).text() : ""
-  if ((await proc.exited) !== 0)
-    throw new Error(`${args[0]} failed: ${await new Response(proc.stderr).text()}`)
+  const code = await proc.exited
+  signal?.removeEventListener("abort", kill)
+  signal?.throwIfAborted()
+  if (code !== 0) throw new Error(`${args[0]} failed: ${await new Response(proc.stderr).text()}`)
   return stdout
 }
 
@@ -123,89 +144,101 @@ export const processVod = async (options: VodOptions) => {
     postRollMs = 15_000,
     preRollMs = 30_000,
     section,
+    signal,
     source,
   } = options
   const log = (message: string) =>
     console.log(
       `[${new Date().toLocaleTimeString()}] [${source.platform} vod ${source.id}] ${message}`,
     )
+  const progress = (message: string) => {
+    signal?.throwIfAborted()
+    options.onProgress?.(message)
+  }
   const root = join(out, sourceSlug(source))
   const work = join(root, ".work")
   await mkdir(work, { recursive: true })
 
-  const info = JSON.parse(await run(["yt-dlp", "-J", "--no-warnings", source.url]))
-  const channel = String(info.uploader_id ?? info.uploader ?? info.channel ?? source.platform)
-  const startMs = (section?.start ?? 0) * 1000
-  const durationMs = ((section?.end ?? info.duration ?? 0) - (section?.start ?? 0)) * 1000
-  log(
-    `"${info.title}" by ${channel}, downloading ${Math.round(durationMs / 60_000)} min of video...`,
-  )
-
-  await run(
-    [
-      "yt-dlp",
-      "--no-warnings",
-      "--progress",
-      "--no-part",
-      "-f",
-      "bv*[height<=720]+ba/b[height<=720]/b",
-      "--merge-output-format",
-      "mp4",
-      ...(section ? ["--download-sections", `*${section.start}-${section.end}`] : []),
-      "-o",
-      join(work, "source.%(ext)s"),
-      source.url,
-    ],
-    false,
-  )
-  const name = (await readdir(work)).find((f) => f.startsWith("source.") && f.endsWith(".mp4"))
-  if (!name) throw new Error("yt-dlp did not produce source.mp4")
-  const file = join(work, name)
-
-  let chat: ChatMessage[] = []
-  if (source.platform === "youtube") {
-    log("downloading chat replay...")
-    chat = (await downloadYoutubeChatReplay(source.url, work))
-      .map((m) => ({ ...m, at: m.at - startMs }))
-      .filter((m) => m.at >= 0 && m.at <= durationMs)
-  }
-
-  let spikes: Spike[]
-  if (chat.length >= MIN_CHAT_MESSAGES) {
-    log(`finding chat peaks in ${chat.length} messages...`)
-    spikes = chatSpikes(chat, durationMs, {
-      ...defaultDetectorOptions,
-      multiplier: 1.5,
-      warmupMs: 60_000,
-      ...options.detector,
-    })
-  } else {
+  try {
+    progress("Reading the stream's details")
+    const info = JSON.parse(await run(["yt-dlp", "-J", "--no-warnings", source.url], true, signal))
+    const channel = String(info.uploader_id ?? info.uploader ?? info.channel ?? source.platform)
+    options.onInfo?.({ channel, title: String(info.title ?? "") })
+    const startMs = (section?.start ?? 0) * 1000
+    const durationMs = ((section?.end ?? info.duration ?? 0) - (section?.start ?? 0)) * 1000
     log(
-      chat.length
-        ? "too little chat, using audio peaks instead..."
-        : "no chat replay, finding audio peaks...",
+      `"${info.title}" by ${channel}, downloading ${Math.round(durationMs / 60_000)} min of video...`,
     )
-    spikes = audioSpikes(await measureLoudness(file), {
-      ...defaultLoudnessOptions,
-      thresholdDb: 4,
-      warmupMs: 60_000,
-      ...options.loudness,
-    })
-  }
+    progress(`Downloading ${Math.round(durationMs / 60_000)} min of video`)
 
-  const best = pickBest(spikes, maxClips)
-  log(`found ${spikes.length} peaks, cutting the best ${best.length}`)
+    await run(
+      [
+        "yt-dlp",
+        "--no-warnings",
+        "--progress",
+        "--no-part",
+        "-f",
+        "bv*[height<=720]+ba/b[height<=720]/b",
+        "--merge-output-format",
+        "mp4",
+        ...(section ? ["--download-sections", `*${section.start}-${section.end}`] : []),
+        "-o",
+        join(work, "source.%(ext)s"),
+        source.url,
+      ],
+      false,
+      signal,
+    )
+    const name = (await readdir(work)).find((f) => f.startsWith("source.") && f.endsWith(".mp4"))
+    if (!name) throw new Error("yt-dlp did not produce source.mp4")
+    const file = join(work, name)
 
-  const clips: ClipMeta[] = []
-  for (const spike of best) {
-    const from = Math.max(0, spike.at - preRollMs)
-    const to = Math.min(durationMs, spike.detectedAt + postRollMs)
-    const dir = join(root, offsetStamp(startMs + from))
-    await mkdir(dir, { recursive: true })
-    const clipFile = join(dir, "clip.mp4")
-    await cutFile(file, from, to, clipFile)
-    clips.push(
-      await saveClip({
+    let chat: ChatMessage[] = []
+    if (source.platform === "youtube") {
+      log("downloading chat replay...")
+      progress("Downloading the chat replay")
+      chat = (await downloadYoutubeChatReplay(source.url, work, signal))
+        .map((m) => ({ ...m, at: m.at - startMs }))
+        .filter((m) => m.at >= 0 && m.at <= durationMs)
+    }
+
+    progress("Finding the best moments")
+    let spikes: Spike[]
+    if (chat.length >= MIN_CHAT_MESSAGES) {
+      log(`finding chat peaks in ${chat.length} messages...`)
+      spikes = chatSpikes(chat, durationMs, {
+        ...defaultDetectorOptions,
+        multiplier: 1.5,
+        warmupMs: 60_000,
+        ...options.detector,
+      })
+    } else {
+      log(
+        chat.length
+          ? "too little chat, using audio peaks instead..."
+          : "no chat replay, finding audio peaks...",
+      )
+      spikes = audioSpikes(await measureLoudness(file), {
+        ...defaultLoudnessOptions,
+        thresholdDb: 4,
+        warmupMs: 60_000,
+        ...options.loudness,
+      })
+    }
+
+    const best = pickBest(spikes, maxClips)
+    log(`found ${spikes.length} peaks, cutting the best ${best.length}`)
+
+    const clips: ClipMeta[] = []
+    for (const [index, spike] of best.entries()) {
+      progress(`Cutting clip ${index + 1} of ${best.length}`)
+      const from = Math.max(0, spike.at - preRollMs)
+      const to = Math.min(durationMs, spike.detectedAt + postRollMs)
+      const dir = join(root, offsetStamp(startMs + from))
+      await mkdir(dir, { recursive: true })
+      const clipFile = join(dir, "clip.mp4")
+      await cutFile(file, from, to, clipFile)
+      const meta = await saveClip({
         ai,
         channel,
         chat: chat
@@ -220,11 +253,19 @@ export const processVod = async (options: VodOptions) => {
         spike,
         to: startMs + to,
         vod: { id: source.id, title: String(info.title ?? ""), url: source.url },
-      }),
-    )
-  }
+      })
+      clips.push(meta)
+      await options.onClip?.({
+        fileKey: relative(out, clipFile).split(sep).join("/"),
+        meta,
+        savedAt: Date.now(),
+      })
+    }
 
-  if (!options.keep) await rm(work, { force: true, recursive: true })
-  log(`done: ${clips.length} clips in ${root}`)
-  return clips
+    log(`done: ${clips.length} clips in ${root}`)
+    return clips
+  } finally {
+    // Also on a failure or a cancel, so a job that dies does not leave gigabytes of source video behind.
+    if (!options.keep) await rm(work, { force: true, recursive: true })
+  }
 }

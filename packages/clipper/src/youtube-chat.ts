@@ -92,10 +92,14 @@ export const connectYoutubeChat = (
   }
 }
 
-export const downloadYoutubeChatReplay = async (url: string, dir: string) => {
+export const downloadYoutubeChatReplay = async (url: string, dir: string, signal?: AbortSignal) => {
   const output = join(dir, "chat")
   const ytdlp = Bun.spawn(chatArgs(url, output), { stderr: "pipe", stdout: "ignore" })
-  if ((await ytdlp.exited) !== 0) return []
+  const kill = () => ytdlp.kill()
+  signal?.addEventListener("abort", kill, { once: true })
+  const code = await ytdlp.exited
+  signal?.removeEventListener("abort", kill)
+  if (code !== 0) return []
   const file = Bun.file(`${output}.live_chat.json`)
   if (!(await file.exists())) return []
   return (await file.text())

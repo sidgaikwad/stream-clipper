@@ -8,6 +8,7 @@ import { authMiddleware } from "@/middlewares"
 import { adminRouter } from "@/routers/admin"
 import { channelsRouter } from "@/routers/channels"
 import { clipsRouter } from "@/routers/clips"
+import { vodsRouter } from "@/routers/vods"
 
 const sessionSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-01-21T13:06:25.712Z" }),
@@ -124,3 +125,4 @@ const { data, error } = await unwrap(apiClient.v1.user.$get())`,
   .route("/admin", adminRouter)
   .route("/channels", channelsRouter)
   .route("/clips", clipsRouter)
+  .route("/vods", vodsRouter)
