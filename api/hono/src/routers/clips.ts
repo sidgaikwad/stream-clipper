@@ -8,7 +8,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
-import { clipPath, clipValues, parseRange } from "@/lib/clips"
+import { clipPath, clipValues } from "@/lib/clips"
 import {
   ApiError,
   authErrorResponses,
@@ -16,6 +16,7 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
+import { videoResponse, videoResponses } from "@/lib/stream"
 
 const clipSchema = z.object({
   channelId: z.string().nullable().meta({ example: "2f0c1f0e-6f0b-4a53-9d0c-5f5f1c1f7a11" }),
@@ -206,11 +207,9 @@ const { data, error } = await unwrap(apiClient.v1.clips.import.$post())`,
       description:
         "Stream one of your clips as MP4. Honors a Range header, which is what lets a player seek",
       responses: {
-        200: { description: "The whole file", content: { "video/mp4": {} } },
-        206: { description: "The requested byte range", content: { "video/mp4": {} } },
+        ...videoResponses,
         ...authErrorResponses,
         ...notFoundErrorResponses,
-        416: { description: "The range starts past the end of the file" },
       },
     }),
     async (c) => {
@@ -223,17 +222,6 @@ const { data, error } = await unwrap(apiClient.v1.clips.import.$post())`,
       const file = path ? Bun.file(path) : null
       if (!file || !(await file.exists())) throw new ApiError(404, "NOT_FOUND", "Not found")
 
-      const headers = { "accept-ranges": "bytes", "content-type": "video/mp4" }
-      const range = parseRange(c.req.header("range"), file.size)
-      if (range === "unsatisfiable") {
-        return c.body(null, 416, { ...headers, "content-range": `bytes */${file.size}` })
-      }
-      // Streamed rather than handed over as a Bun.file: Bun answers a sliced file that starts at byte 0 with the whole file.
-      if (!range) return c.body(file.stream(), 200, headers)
-      return c.body(file.slice(range.start, range.end + 1).stream(), 206, {
-        ...headers,
-        "content-length": String(range.end - range.start + 1),
-        "content-range": `bytes ${range.start}-${range.end}/${file.size}`,
-      })
+      return videoResponse(c, file)
     },
   )

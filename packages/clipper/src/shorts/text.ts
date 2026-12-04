@@ -1,7 +1,18 @@
 import { create, type Font } from "fontkit"
 
-// The clipper's own copy of the app's font. ffmpeg here has no text filter and the image library has no fonts, so text is drawn as outlines read straight from this file.
-const FONT_FILE = new URL("../../assets/dm-sans-latin-wght-normal.woff2", import.meta.url)
+// The clipper's own copy of the app's font. ffmpeg here has no text filter and the image library has no fonts, so text is drawn as outlines read straight from this file. Two places to look, because this module sits two folders under the package from source and one under it once built.
+const FONT_NAME = "dm-sans-latin-wght-normal.woff2"
+const FONT_FILES = ["../../assets", "../assets"].map(
+  (folder) => new URL(`${folder}/${FONT_NAME}`, import.meta.url),
+)
+
+const readFont = async () => {
+  for (const url of FONT_FILES) {
+    const file = Bun.file(url)
+    if (await file.exists()) return file.bytes()
+  }
+  throw new Error(`the Shorts font ${FONT_NAME} is missing from packages/clipper/assets`)
+}
 
 // wawoff2 ships no types, and loading it by name keeps a bundler from following it, like sharp in render.ts.
 const unpack = async (woff2: Uint8Array) => {
@@ -19,7 +30,7 @@ export const loadFont = (weight = 900) => {
   let font = fonts.get(weight)
   if (!font) {
     font = (async () => {
-      const ttf = Buffer.from(await unpack(await Bun.file(FONT_FILE).bytes()))
+      const ttf = Buffer.from(await unpack(await readFont()))
       return (create(ttf) as Font).getVariation({ wght: weight })
     })()
     fonts.set(weight, font)

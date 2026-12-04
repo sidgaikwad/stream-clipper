@@ -26,6 +26,7 @@ export type TopOptions = {
   log?: (message: string) => void
   output: string
   secondsPerEntry?: number
+  signal?: AbortSignal
   // "below" keeps the whole clip and lists the places under it; "floating" fills the frame with the clip and floats the list over it.
   style?: "below" | "floating"
   title: string
@@ -34,6 +35,7 @@ export type TopOptions = {
 export type FullOptions = {
   clip: string
   output: string
+  signal?: AbortSignal
   subtitle?: string
   title: string
 }
@@ -42,18 +44,25 @@ export type SplitRenderOptions = {
   background: string
   clip: string
   output: string
+  signal?: AbortSignal
   title?: string
 }
 
 const DEFAULT_ENTRY_START_MS = 24_000
 
-const ffmpeg = async (args: string[]) => {
+const ffmpeg = async (args: string[], signal?: AbortSignal) => {
+  signal?.throwIfAborted()
   const proc = Bun.spawn(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", ...args], {
     stderr: "pipe",
     stdout: "ignore",
   })
+  const kill = () => proc.kill()
+  signal?.addEventListener("abort", kill, { once: true })
   const errors = await new Response(proc.stderr).text()
-  if ((await proc.exited) !== 0) throw new Error(`ffmpeg failed: ${errors.trim().slice(-600)}`)
+  const code = await proc.exited
+  signal?.removeEventListener("abort", kill)
+  signal?.throwIfAborted()
+  if (code !== 0) throw new Error(`ffmpeg failed: ${errors.trim().slice(-600)}`)
 }
 
 export const probeDurationMs = async (file: string) => {
@@ -80,6 +89,10 @@ const withWork = async <T>(output: string, run: (work: string) => Promise<T>) =>
   const work = await mkdtemp(join(tmpdir(), "short-"))
   try {
     return await run(work)
+  } catch (error) {
+    // A render that failed or was canceled may have left half a file where the Short was to go.
+    await rm(output, { force: true })
+    throw error
   } finally {
     await rm(work, { force: true, recursive: true })
   }
@@ -91,6 +104,7 @@ export const renderTop = ({
   log,
   output,
   secondsPerEntry = 8,
+  signal,
   style = "below",
   title,
 }: TopOptions) =>
@@ -117,16 +131,17 @@ export const renderTop = ({
       }
       await ffmpeg(
         style === "floating" ? coverArgs(cut) : framedArgs({ ...cut, clipY: TOP_CLIP_Y }),
+        signal,
       )
       segments.push(segment)
     }
     const list = join(work, "segments.txt")
     await Bun.write(list, concatList(segments))
-    await ffmpeg(concatArgs(list, output))
+    await ffmpeg(concatArgs(list, output), signal)
     return output
   })
 
-export const renderFull = ({ clip, output, subtitle, title }: FullOptions) =>
+export const renderFull = ({ clip, output, signal, subtitle, title }: FullOptions) =>
   withWork(output, async (work) => {
     const overlay = join(work, "overlay.png")
     await rasterize(fullOverlay({ font: await loadFont(), subtitle, title }), overlay)
@@ -139,16 +154,18 @@ export const renderFull = ({ clip, output, subtitle, title }: FullOptions) =>
         overlay,
         startMs: 0,
       }),
+      signal,
     )
     return output
   })
 
-export const renderSplit = ({ background, clip, output, title }: SplitRenderOptions) =>
+export const renderSplit = ({ background, clip, output, signal, title }: SplitRenderOptions) =>
   withWork(output, async (work) => {
     const overlay = join(work, "overlay.png")
     await rasterize(splitOverlay({ font: await loadFont(), title }), overlay)
     await ffmpeg(
       splitArgs({ background, clip, durationMs: await probeDurationMs(clip), output, overlay }),
+      signal,
     )
     return output
   })
