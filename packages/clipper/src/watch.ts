@@ -66,6 +66,7 @@ export const watch = (options: WatchOptions) => {
     log,
     name,
     onStatus: (status) => {
+      if (status === "live") chatDetector.restart(Date.now())
       recording = status === "live"
       options.onStatus?.(status)
     },
