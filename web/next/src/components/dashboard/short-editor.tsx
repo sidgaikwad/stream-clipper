@@ -7,6 +7,7 @@ import {
   RiCloseLine,
   RiDownloadLine,
   RiMovie2Line,
+  RiSparklingLine,
 } from "@remixicon/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
@@ -29,7 +30,13 @@ import { PageHeader } from "@/components/shell/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   Item,
@@ -41,18 +48,23 @@ import {
 } from "@/components/ui/item"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { clipTitle, formatDuration, PLATFORM_LABELS } from "@/lib/clips"
 import { config } from "@/lib/config"
 import {
+  DEFAULT_VOICE,
   draftProblem,
+  EDIT_LABELS,
   MAX_COUNTDOWN,
   moveEntry,
   SHORT_TEMPLATES,
   suggestedTitle,
   templateOf,
+  VOICE_OPTIONS,
   type ShortTemplateId,
+  type VoiceId,
 } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 import { VOD_STATUS_LABELS } from "@/lib/vods"
@@ -244,6 +256,11 @@ function ShortRow({
         <ItemTitle>
           <span className="line-clamp-2">{short.title ? short.title : template.name}</span>
           <Badge variant="secondary">{template.name}</Badge>
+          {short.edits.map((edit) => (
+            <Badge key={edit} variant="outline">
+              {EDIT_LABELS[edit]}
+            </Badge>
+          ))}
         </ItemTitle>
         <ItemDescription>
           {short.status === "failed" && short.error
@@ -307,6 +324,13 @@ export function ShortEditor() {
   const [titleEdited, setTitleEdited] = React.useState(false)
   const [seconds, setSeconds] = React.useState(8)
   const [background, setBackground] = React.useState("")
+  const [cuts, setCuts] = React.useState(false)
+  const [captions, setCaptions] = React.useState(false)
+  const [voiceover, setVoiceover] = React.useState(false)
+  const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
+  const [intro, setIntro] = React.useState("")
+  const [outro, setOutro] = React.useState("")
+  const [writtenBy, setWrittenBy] = React.useState<string | null>(null)
   const countdown = templateOf(template).countdown
 
   const clips = useQuery({
@@ -373,6 +397,13 @@ export function ShortEditor() {
               label: entry.label.trim() ? entry.label.trim() : undefined,
               startSeconds: countdown ? entry.start : undefined,
             })),
+            edits: {
+              captions,
+              cuts: cuts && !countdown,
+              voiceover: voiceover
+                ? { intro: intro.trim(), outro: outro.trim(), voice }
+                : undefined,
+            },
             secondsPerEntry: seconds,
             template,
             title: title.trim() ? title.trim() : undefined,
@@ -386,6 +417,28 @@ export function ShortEditor() {
     onSuccess: async () => {
       toast.add({ title: "Rendering. It shows up under Your Shorts.", type: "success" })
       await queryClient.invalidateQueries({ queryKey: SHORTS_KEY })
+    },
+  })
+
+  const writeVoiceover = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await unwrap(
+        apiClient.v1.shorts.voiceover.$post({
+          json: { clipIds: used.map((entry) => entry.clip.id), template, title: title.trim() },
+        }),
+      )
+      if (error) throw new Error(error.message)
+      return data.voiceover
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (written) => {
+      setIntro(written.intro)
+      setOutro(written.outro)
+      setWrittenBy(
+        written.source === "ai"
+          ? "Written by Claude from the clips and their chat. Edit it as you like."
+          : `Plain lines from who is in the Short, since Claude could not write them. ${written.reason ? written.reason : ""}`.trim(),
+      )
     },
   })
 
@@ -575,6 +628,109 @@ export function ShortEditor() {
                 plays silent under the clip. Use gameplay you recorded or have the right to use.
               </FieldDescription>
             </Field>
+          )}
+        </FieldGroup>
+      </section>
+
+      <section aria-labelledby="edits-heading" className="mb-8">
+        <h2 id="edits-heading" className="mb-3 font-medium">
+          4. Make it engaging
+        </h2>
+        <FieldGroup>
+          <Field orientation="horizontal" data-disabled={countdown}>
+            <FieldContent>
+              <FieldLabel htmlFor="edit-cuts">Fast cuts</FieldLabel>
+              <FieldDescription>
+                {countdown
+                  ? "Works on one-clip templates."
+                  : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
+              </FieldDescription>
+            </FieldContent>
+            <Switch
+              id="edit-cuts"
+              checked={cuts && !countdown}
+              disabled={countdown}
+              onCheckedChange={setCuts}
+            />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="edit-captions">Captions</FieldLabel>
+              <FieldDescription>
+                Word-by-word captions of what is heard, the word being said in yellow. Whisper
+                writes them on this machine.
+              </FieldDescription>
+            </FieldContent>
+            <Switch id="edit-captions" checked={captions} onCheckedChange={setCaptions} />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="edit-voiceover">AI voiceover</FieldLabel>
+              <FieldDescription>
+                A voice reads a hook over the start and a line to close on, with the clip&apos;s own
+                sound turned down under it. Kokoro speaks it on this machine.
+              </FieldDescription>
+            </FieldContent>
+            <Switch id="edit-voiceover" checked={voiceover} onCheckedChange={setVoiceover} />
+          </Field>
+          {voiceover && (
+            <>
+              <Field className="sm:w-64">
+                <FieldLabel htmlFor="voiceover-voice">Voice</FieldLabel>
+                <NativeSelect
+                  id="voiceover-voice"
+                  value={voice}
+                  onChange={(event) => setVoice(event.target.value as VoiceId)}
+                >
+                  {VOICE_OPTIONS.map((option) => (
+                    <NativeSelectOption key={option.id} value={option.id}>
+                      {option.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="voiceover-intro">Opening line</FieldLabel>
+                <Input
+                  id="voiceover-intro"
+                  maxLength={160}
+                  placeholder="Nobody in chat saw this coming."
+                  value={intro}
+                  onChange={(event) => setIntro(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="voiceover-outro">Closing line (optional)</FieldLabel>
+                <Input
+                  id="voiceover-outro"
+                  maxLength={160}
+                  placeholder="Chat is still recovering."
+                  value={outro}
+                  onChange={(event) => setOutro(event.target.value)}
+                />
+                <FieldDescription>
+                  {writtenBy
+                    ? writtenBy
+                    : "Keep each line to about 10 words. Leave both empty and they are written when the Short renders."}
+                </FieldDescription>
+              </Field>
+              <div>
+                <Button
+                  variant="outline"
+                  disabled={used.length === 0 || writeVoiceover.isPending}
+                  onClick={() => writeVoiceover.mutate()}
+                >
+                  {writeVoiceover.isPending ? <Spinner /> : <RiSparklingLine />}
+                  Write with Claude
+                </Button>
+              </div>
+            </>
+          )}
+          {(voiceover || captions) && (
+            <p className="text-muted-foreground text-sm">
+              The first Short with a voiceover or captions downloads the voice and caption models
+              once, about 500 MB, so it takes longer.
+            </p>
           )}
         </FieldGroup>
       </section>
