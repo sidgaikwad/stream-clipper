@@ -77,6 +77,31 @@ With `RECORDER_ENABLED=true` the API renders the same templates from the clips i
 
 Shorts are saved in a `shorts/` folder beside `CLIPS_DIR`, each with a small JSON record, so finished ones are still listed after a restart; a render that was queued or running is not. `backgrounds/` sits beside `CLIPS_DIR` too.
 
+### Uploading to YouTube
+
+The API can upload a finished Short to your own YouTube channels. It needs a Google OAuth client of your own, set up once:
+
+1. In [Google Cloud](https://console.cloud.google.com/), create a project and enable **YouTube Data API v3**.
+2. Under **Google Auth Platform**, set up the consent screen as **External**, and add your own Google account under **Audience > Test users**.
+3. Under **Clients**, create an OAuth client of type **Web application** with the authorized redirect URI `HONO_APP_URL` followed by `/api/youtube/callback` (with `bun run dashboard` on the defaults, `http://localhost:4310/api/youtube/callback`).
+4. Put its ID and secret in `.env` as `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`, then restart.
+
+| Route                                 | What it does                                                                                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/youtube/channels`        | Lists your connected channels, and `configured`: whether the client above is set                                                                            |
+| `POST /api/v1/youtube/connect`        | Answers Google's consent page; pick the channel there. Google returns to `/api/youtube/callback`, which stores the channel and goes back to the Shorts page |
+| `DELETE /api/v1/youtube/channels/:id` | Disconnects a channel and asks Google to revoke the access                                                                                                  |
+| `GET /api/v1/youtube/uploads`         | Lists your uploads with their status and YouTube link                                                                                                       |
+| `POST /api/v1/youtube/uploads`        | Uploads a finished Short from `{ shortId, channelId, title, description, privacy }`, one upload at a time                                                   |
+
+Things YouTube decides, not this app:
+
+- **Uploads stay private until your Google project passes YouTube's audit.** Every video uploaded through the API from an unaudited project created after July 2020 is locked to private, whatever privacy you ask for; the upload's `privacy` says what YouTube applied. Apply with the [audit and quota extension form](https://support.google.com/youtube/contact/yt_api_form) once uploads work.
+- **While the consent screen is in Testing, a connection lasts 7 days.** Reconnect, or publish the app to In production.
+- **Uploads per day are capped** by the project's quota; its Quotas page in Google Cloud has the number.
+
+The refresh token is stored unencrypted in `youtube_channel`, which is acceptable while the database is on your own machine and must change before this is hosted for anyone else.
+
 ### Dashboard
 
 Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.

@@ -10,6 +10,7 @@ import { channelsRouter } from "@/routers/channels"
 import { clipsRouter } from "@/routers/clips"
 import { shortsRouter } from "@/routers/shorts"
 import { vodsRouter } from "@/routers/vods"
+import { youtubeRouter } from "@/routers/youtube"
 
 const sessionSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-01-21T13:06:25.712Z" }),
@@ -128,3 +129,4 @@ const { data, error } = await unwrap(apiClient.v1.user.$get())`,
   .route("/clips", clipsRouter)
   .route("/shorts", shortsRouter)
   .route("/vods", vodsRouter)
+  .route("/youtube", youtubeRouter)
