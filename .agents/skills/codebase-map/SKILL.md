@@ -16,7 +16,7 @@ One Bun + Turborepo monorepo: two deployable apps over shared packages. Imports 
 api/hono/         # backend (Hono): routers, middlewares, the AppType export
 web/next/         # frontend (Next.js App Router): app/, components/, lib/, content/
 packages/auth/    # Better Auth instance
-packages/clipper/ # stream clipper engine: Twitch/Kick/YouTube live + VOD, chat and audio spike detection, cutter, AI review; `bun run clip <source...>`
+packages/clipper/ # stream clipper engine: Twitch/Kick/YouTube live + VOD, chat and audio spike detection, cutter, AI review, Shorts templates; `bun run clip <source...>`, `bun run short <template> <clip...>`
 packages/db/      # Drizzle schema + client
 packages/env/     # type-safe env, one validated entry per consumer
 packages/config/  # TS base, tsdown factory, and site.ts (brand identity)
@@ -51,6 +51,7 @@ Read `AGENTS.md` first for the rules; `curl "$(bunx portless get stream-clipper)
 | Change the clips dashboard | `web/next/src/components/dashboard/clip-library.tsx` (the grid at `/dashboard`), display helpers in `web/next/src/lib/clips.ts` | `design`, `ui-verify` skills |
 | Change the streamers page or the dashboard sidebar links | `web/next/src/components/dashboard/streamer-list.tsx` (the list at `/dashboard/streamers`), status copy and ordering in `web/next/src/lib/streamers.ts`; the links are `DashboardNav` in `web/next/src/components/dashboard/sidebar.tsx` | `design`, `ui-verify` skills |
 | Change the past streams page | `web/next/src/components/dashboard/vod-jobs.tsx` (the form and job list at `/dashboard/vods`), time parsing and job copy in `web/next/src/lib/vods.ts` | `design`, `ui-verify` skills |
+| Add or change a Shorts template | `packages/clipper/src/shorts/`: `layout.ts` (where things sit and the overlay drawn for each template), `text.ts` (text as outlines from the font in `packages/clipper/assets/`), `graph.ts` (the ffmpeg arguments), `render.ts` (one function per template), `cli.ts` (`bun run short`). Not exported from the package index, so the API bundle never pulls in sharp | - |
 | Add or change a streaming platform | `packages/clipper/src/sources.ts` (input parsing, live URL), plus a chat reader beside `chat.ts` (Twitch IRC) and `youtube-chat.ts` (yt-dlp); platforms without a chat reader fall back to audio spikes | - |
 | Add a build or tooling script | `packages/scripts/src/<name>.ts`, with its deps on that package | - |
 | Change a `tsconfig.json`, or a package's type-check devDependencies or `check-types` | `packages/scripts/src/sync-config/template.json` for all, or the target's own patch beside it (`web-next.json`) → `bun run sync:config`; never the generated file | `add-package` skill |

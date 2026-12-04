@@ -45,7 +45,9 @@ next-env.d.ts
 .playwright-cli/
 .source/
 .turbo/
+/backgrounds/
 /clips/
+/shorts/
 bundle/
 dist/
 vercel-bundle/
