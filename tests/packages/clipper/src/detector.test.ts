@@ -4,6 +4,8 @@ import {
   aboveChance,
   chatDeviation,
   chatNorm,
+  defaultDetectorOptions,
+  isChatSpike,
   SpikeDetector,
   spikeStrength,
 } from "../../../../packages/clipper/src/detector"
@@ -20,6 +22,21 @@ const options = {
 
 const steadyChat = (detector: SpikeDetector, from: number, to: number, everyMs: number) => {
   for (let t = from; t < to; t += everyMs) detector.add(t)
+}
+
+const every = (from: number, to: number, everyMs: number) =>
+  Array.from({ length: Math.ceil((to - from) / everyMs) }, (_, i) => from + i * everyMs)
+
+// Feeds chat to the detector as it arrives and checks every 2 seconds, as the live watcher does, returning the spikes it fires.
+const live = (detector: SpikeDetector, times: number[], from: number, to: number) => {
+  const spikes = []
+  let next = 0
+  for (let now = from; now <= to; now += 2_000) {
+    while (next < times.length && times[next]! <= now) detector.add(times[next++]!)
+    const spike = detector.check(now)
+    if (spike) spikes.push(spike)
+  }
+  return spikes
 }
 
 describe("SpikeDetector", () => {
@@ -45,9 +62,16 @@ describe("SpikeDetector", () => {
   })
 
   test("needs a minimum number of messages", () => {
-    const detector = new SpikeDetector(0, options)
-    steadyChat(detector, 110_000, 120_000, 2_500)
-    expect(detector.check(120_000)).toBeNull()
+    const sensitive = { ...options, threshold: 1.5 }
+    const four = new SpikeDetector(0, sensitive)
+    steadyChat(four, 500, 110_000, 10_000)
+    steadyChat(four, 110_500, 120_000, 2_500)
+    expect(four.check(120_000)).toBeNull()
+
+    const five = new SpikeDetector(0, sensitive)
+    steadyChat(five, 500, 110_000, 10_000)
+    steadyChat(five, 110_500, 120_000, 2_000)
+    expect(five.check(120_000)).toMatchObject({ baseline: 1, value: 5 })
   })
 
   test("a busy chat spikes on a modest rise", () => {
@@ -98,9 +122,111 @@ describe("SpikeDetector", () => {
 
   test("does not fire twice within the cooldown", () => {
     const detector = new SpikeDetector(0, options)
+    steadyChat(detector, 500, 110_000, 1_000)
     steadyChat(detector, 110_000, 130_000, 200)
     expect(detector.check(120_000)).not.toBeNull()
     expect(detector.check(130_000)).toBeNull()
+  })
+
+  test("learns a chat from its first message, so a chat reader that connects late is not a spike", () => {
+    const detector = new SpikeDetector(0, defaultDetectorOptions)
+    const late = [...every(118_000, 120_000, 12), ...every(120_000, 700_000, 200)]
+    expect(live(detector, late, 0, 700_000)).toEqual([])
+    expect(live(detector, every(700_001, 710_000, 80), 702_000, 710_000)).toMatchObject([
+      { baseline: 50, signal: "chat" },
+    ])
+  })
+
+  test("a mostly silent chat has no pace to spike from", () => {
+    const detector = new SpikeDetector(0, options)
+    steadyChat(detector, 1_000, 110_000, 25_000)
+    steadyChat(detector, 110_500, 120_000, 800)
+    expect(detector.check(120_000)).toBeNull()
+  })
+
+  test("restarting forgets the chat before it and warms up again, as when a stream goes live", () => {
+    const offline = () => {
+      const detector = new SpikeDetector(0, options)
+      steadyChat(detector, 1_000, 300_000, 4_000)
+      return detector
+    }
+    const streaming = every(300_001, 400_000, 125)
+    expect(live(offline(), streaming, 300_000, 400_000)).not.toEqual([])
+
+    const restarted = offline()
+    restarted.restart(300_000)
+    expect(live(restarted, streaming, 300_000, 400_000)).toEqual([])
+    expect(live(restarted, every(400_001, 410_000, 40), 402_000, 410_000)).toMatchObject([
+      { baseline: 80, signal: "chat" },
+    ])
+  })
+})
+
+// Every chat spike the live recorder cut from Twitch on 2026-12-05, as [channel, time, baseline, strength, messages]. Those against a baseline of 0 came from a chat reader that connected about two minutes late, or a stream that had just started, and their clips were empty or showed nothing.
+const realSpikes: [string, string, number, number, number][] = [
+  ["hasanabi", "01-01-50", 0, 24.64, 167],
+  ["hasanabi", "01-03-20", 0, 16.02, 74],
+  ["hasanabi", "01-06-02", 48, 5.24, 223],
+  ["hasanabi", "01-26-09", 39, 4.38, 117],
+  ["loltyler1", "00-56-21", 4.5, 4.83, 21],
+  ["loltyler1", "01-02-14", 0, 19.1, 103],
+  ["loltyler1", "01-03-46", 0, 4.2, 7],
+  ["loltyler1", "01-09-34", 3, 4.89, 18],
+  ["loltyler1", "01-11-20", 4, 4.15, 17],
+  ["loltyler1", "01-13-18", 4.5, 4.45, 21],
+  ["loltyler1", "01-20-40", 9, 4.49, 29],
+  ["loltyler1", "01-24-59", 6, 4.04, 24],
+  ["loltyler1", "01-31-51", 5.5, 4.61, 22],
+  ["nickmercs", "01-02-54", 0, 13.11, 51],
+  ["nickmercs", "01-05-38", 0, 4.2, 7],
+  ["nickmercs", "01-13-26", 3, 4.41, 16],
+  ["nickmercs", "01-24-05", 2, 4.04, 14],
+  ["plaqueboymax", "01-27-29", 0, 11.16, 38],
+  ["plaqueboymax", "01-30-27", 25.5, 4, 79],
+  ["sodapoppin", "01-02-54", 0, 7.57, 19],
+  ["sodapoppin", "01-04-32", 0, 5.21, 10],
+  ["sodapoppin", "01-11-10", 8.5, 5.73, 34],
+  ["sodapoppin", "01-21-58", 12, 4.38, 38],
+  ["sodapoppin", "01-24-37", 10.5, 4.87, 43],
+  ["sodapoppin", "01-32-31", 9, 5.6, 34],
+  ["sodapoppin", "01-34-01", 9, 7.04, 43],
+  ["timthetatman", "01-02-16", 0, 7.8, 20],
+  ["timthetatman", "01-09-06", 3, 4.66, 17],
+  ["zackrawrr", "00-13-59", 10, 10.4, 118],
+  ["zackrawrr", "00-28-42", 23, 4.38, 49],
+  ["zackrawrr", "00-35-33", 18, 5.12, 56],
+  ["zackrawrr", "00-42-17", 25.5, 5.33, 69],
+  ["zackrawrr", "00-47-00", 22, 6.2, 61],
+  ["zackrawrr", "00-55-14", 15, 4.54, 38],
+  ["zackrawrr", "01-03-36", 0, 17.47, 87],
+  ["zackrawrr", "01-05-06", 0, 13.65, 55],
+  ["zackrawrr", "01-21-56", 18.5, 5.02, 52],
+  ["zackrawrr", "01-29-27", 25, 4.72, 81],
+  ["zackrawrr", "01-31-01", 25, 4.43, 71],
+  ["zackrawrr", "01-32-31", 33.5, 5.77, 149],
+]
+
+describe("isChatSpike on real clips", () => {
+  const fires = ([, , baseline, strength, messages]: (typeof realSpikes)[number]) =>
+    isChatSpike(messages, { baseline, strength }, defaultDetectorOptions)
+
+  test("drops every spike against a silent chat and keeps every other one", () => {
+    const dropped = realSpikes.filter((spike) => !fires(spike))
+    expect(dropped.map(([channel, at]) => `${channel} ${at}`)).toEqual([
+      "hasanabi 01-01-50",
+      "hasanabi 01-03-20",
+      "loltyler1 01-02-14",
+      "loltyler1 01-03-46",
+      "nickmercs 01-02-54",
+      "nickmercs 01-05-38",
+      "plaqueboymax 01-27-29",
+      "sodapoppin 01-02-54",
+      "sodapoppin 01-04-32",
+      "timthetatman 01-02-16",
+      "zackrawrr 01-03-36",
+      "zackrawrr 01-05-06",
+    ])
+    expect(dropped.every(([, , baseline]) => baseline === 0)).toBe(true)
   })
 })
 
