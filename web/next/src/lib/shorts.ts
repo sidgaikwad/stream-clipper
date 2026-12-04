@@ -111,3 +111,6 @@ export const EDIT_LABELS = {
   cuts: "Fast cuts",
   voiceover: "Voiceover",
 } as const
+
+// How strongly chat went off for a hyped Short, as its badge says it.
+export const hypeLabel = (hype: { strength: number }) => `Hype ${hype.strength.toFixed(1)}`

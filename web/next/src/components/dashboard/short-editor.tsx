@@ -5,7 +5,6 @@ import {
   RiArrowDownLine,
   RiArrowUpLine,
   RiCloseLine,
-  RiDownloadLine,
   RiMovie2Line,
   RiSparklingLine,
 } from "@remixicon/react"
@@ -14,18 +13,9 @@ import { cn } from "cn"
 import type { InferResponseType } from "hono/client"
 import * as React from "react"
 
-import {
-  InstagramAccounts,
-  PostButton,
-  ShortPosts,
-  useInstagramPosts,
-} from "@/components/dashboard/instagram-post"
-import {
-  ShortUploads,
-  UploadButton,
-  useYoutubeUploads,
-  YoutubeChannels,
-} from "@/components/dashboard/youtube-upload"
+import { InstagramAccounts } from "@/components/dashboard/instagram-post"
+import { SHORTS_KEY, ShortList } from "@/components/dashboard/short-list"
+import { YoutubeChannels } from "@/components/dashboard/youtube-upload"
 import { PageHeader } from "@/components/shell/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -56,7 +46,6 @@ import { config } from "@/lib/config"
 import {
   DEFAULT_VOICE,
   draftProblem,
-  EDIT_LABELS,
   MAX_COUNTDOWN,
   moveEntry,
   SHORT_TEMPLATES,
@@ -67,19 +56,8 @@ import {
   type VoiceId,
 } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
-import { VOD_STATUS_LABELS } from "@/lib/vods"
 
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
-type Short = InferResponseType<typeof apiClient.v1.shorts.$get, 200>["data"]["shorts"][number]
-type Post = InferResponseType<
-  typeof apiClient.v1.instagram.posts.$get,
-  200
->["data"]["posts"][number]
-type Upload = InferResponseType<
-  typeof apiClient.v1.youtube.uploads.$get,
-  200
->["data"]["uploads"][number]
-
 type Entry = {
   clip: Clip
   label: string
@@ -87,15 +65,10 @@ type Entry = {
   start: number
 }
 
-const SHORTS_KEY = ["shorts"]
-const ACTIVE_REFRESH_MS = 1_500
-const IDLE_REFRESH_MS = 30_000
 // The clipper keeps 30 seconds before a spike, so the moment itself sits a little before that.
 const DEFAULT_START = 22
 
 const clipVideo = (id: string) => `${config.api.url}/api/v1/clips/${id}/video`
-const shortVideo = (id: string) => `${config.api.url}/api/v1/shorts/${id}/video`
-const isWorking = (status: Short["status"]) => status === "queued" || status === "running"
 
 // A thumbnail of where things sit in each template: the clip, the list or title, and the second video.
 function TemplateSketch({ id }: { id: ShortTemplateId }) {
@@ -229,92 +202,6 @@ function EntryRow({
   )
 }
 
-function ShortRow({
-  onRemove,
-  posts,
-  short,
-  uploads,
-}: {
-  onRemove: () => void
-  posts: Post[]
-  short: Short
-  uploads: Upload[]
-}) {
-  const template = templateOf(short.template)
-  return (
-    <Item variant="outline" className="items-start">
-      {short.status === "done" && (
-        <video
-          aria-label={short.title ? short.title : template.name}
-          className="bg-muted aspect-9/16 w-32 rounded-md"
-          controls
-          preload="metadata"
-          src={shortVideo(short.id)}
-        />
-      )}
-      <ItemContent>
-        <ItemTitle>
-          <span className="line-clamp-2">{short.title ? short.title : template.name}</span>
-          <Badge variant="secondary">{template.name}</Badge>
-          {short.edits.map((edit) => (
-            <Badge key={edit} variant="outline">
-              {EDIT_LABELS[edit]}
-            </Badge>
-          ))}
-        </ItemTitle>
-        <ItemDescription>
-          {short.status === "failed" && short.error
-            ? short.error
-            : isWorking(short.status)
-              ? `${short.progress ? short.progress : "Waiting for the render ahead of it"}.`
-              : `${short.entryCount} ${short.entryCount === 1 ? "clip" : "clips"} · ${relativeTime(short.createdAt, new Date())}`}
-        </ItemDescription>
-        <ShortUploads uploads={uploads} />
-        <ShortPosts posts={posts} />
-      </ItemContent>
-      <ItemActions>
-        {short.status === "done" && (
-          <>
-            <UploadButton
-              shortId={short.id}
-              shortTitle={short.title ? short.title : template.name}
-            />
-            <PostButton shortId={short.id} />
-          </>
-        )}
-        {short.status === "done" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            render={
-              <a
-                href={shortVideo(short.id)}
-                download={`${short.title ? short.title : template.name}.mp4`}
-              />
-            }
-          >
-            <RiDownloadLine />
-            Download
-          </Button>
-        ) : (
-          <Badge variant={short.status === "failed" ? "destructive" : "secondary"}>
-            {short.status === "running" && <Spinner />}
-            {VOD_STATUS_LABELS[short.status]}
-          </Badge>
-        )}
-        <Button
-          aria-label={isWorking(short.status) ? "Cancel this render" : "Delete this Short"}
-          variant="ghost"
-          size="icon"
-          onClick={onRemove}
-        >
-          <RiCloseLine />
-        </Button>
-      </ItemActions>
-    </Item>
-  )
-}
-
 // The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back.
 export function ShortEditor() {
   const queryClient = useQueryClient()
@@ -351,19 +238,6 @@ export function ShortEditor() {
       return data.backgrounds
     },
     queryKey: ["shorts", "backgrounds"],
-  })
-
-  const shorts = useQuery({
-    queryFn: async () => {
-      const { data, error } = await unwrap(apiClient.v1.shorts.$get({ query: {} }))
-      if (error) throw new Error(error.message)
-      return data
-    },
-    queryKey: SHORTS_KEY,
-    refetchInterval: (query) =>
-      query.state.data?.shorts.some((short) => isWorking(short.status))
-        ? ACTIVE_REFRESH_MS
-        : IDLE_REFRESH_MS,
   })
 
   const footage = backgrounds.data ? backgrounds.data : []
@@ -442,24 +316,8 @@ export function ShortEditor() {
     },
   })
 
-  const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await unwrap(apiClient.v1.shorts[":id"].$delete({ param: { id } }))
-      if (error) throw new Error(error.message)
-    },
-    onError: (error) => toast.add({ title: error.message, type: "error" }),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: SHORTS_KEY }),
-  })
-
-  const instagramPosts = useInstagramPosts()
-  const postsOf = (shortId: string) =>
-    instagramPosts.data ? instagramPosts.data.filter((post) => post.shortId === shortId) : []
-  const youtubeUploads = useYoutubeUploads()
-  const uploadsOf = (shortId: string) =>
-    youtubeUploads.data ? youtubeUploads.data.filter((upload) => upload.shortId === shortId) : []
   const chosen = new Set(entries.map((entry) => entry.clip.id))
   const library = clips.data ? clips.data.clips.filter((clip) => !chosen.has(clip.id)) : []
-  const made = shorts.data ? shorts.data.shorts : []
 
   return (
     <>
@@ -761,30 +619,13 @@ export function ShortEditor() {
         <h2 id="made-heading" className="mb-3 font-medium">
           Your Shorts
         </h2>
-        {shorts.isPending ? (
-          <Spinner />
-        ) : shorts.isError ? (
-          <p className="text-destructive text-sm">{shorts.error.message}</p>
-        ) : made.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>Nothing rendered yet</EmptyTitle>
-              <EmptyDescription>A Short takes a few seconds to render.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ItemGroup className="gap-2">
-            {made.map((short) => (
-              <ShortRow
-                key={short.id}
-                short={short}
-                posts={postsOf(short.id)}
-                uploads={uploadsOf(short.id)}
-                onRemove={() => remove.mutate(short.id)}
-              />
-            ))}
-          </ItemGroup>
-        )}
+        <ShortList
+          hyped={false}
+          empty={{
+            description: "A Short takes a few seconds to render.",
+            title: "Nothing rendered yet",
+          }}
+        />
       </section>
     </>
   )
