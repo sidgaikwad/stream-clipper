@@ -56,3 +56,14 @@ Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the A
 | `POST /api/v1/clips/import`   | Adds every clip in `CLIPS_DIR` that is not in the database yet; safe to repeat      |
 
 A clip row stores its video as a path under `CLIPS_DIR`, never a URL. Leave `CLIPS_DIR` blank on a host that has no clips on disk (Vercel): listing still works, and the other two routes answer 404.
+
+### Streamers in the API
+
+The streamers you track live in the `channel` table, one list per signed-in user:
+
+| Route                         | What it does                                                                                                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/channels`        | Lists your streamers, by platform then name                                                                                                                                                              |
+| `POST /api/v1/channels`       | Adds one from `{ "source": "..." }`, which takes what `bun run clip` takes: `xqc`, `kick:xqc`, `youtube:@handle`, or a channel link. A VOD link is refused, and a streamer you already track answers 409 |
+| `PATCH /api/v1/channels/:id`  | Pauses or resumes one with `{ "enabled": false }`                                                                                                                                                        |
+| `DELETE /api/v1/channels/:id` | Removes one. Its clips stay                                                                                                                                                                              |
