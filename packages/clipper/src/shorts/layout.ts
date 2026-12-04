@@ -148,3 +148,48 @@ export const splitOverlay = ({ font, title }: SplitOverlay) => {
   const text = `<g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 40, SPLIT_HEIGHT + fitted.size * 0.36).svg}</g>`
   return svg(`${seam}${pill}${text}`)
 }
+
+// Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list. Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
+export const CAPTION_HEIGHT = 240
+export const CAPTION_TOP = { float: 780, full: 1340, split: 640, top: 708 } as const
+
+export type CaptionOverlay = {
+  // The word being said, counted from 0; -1 for none.
+  active: number
+  font: Font
+  words: string[]
+}
+
+const CAPTION_SIZE = 84
+const ACTIVE_SCALE = 1.15
+
+// One caption: its words in white with a dark outline, the one being said larger and in the accent color. A caption with no words is an empty band.
+export const captionOverlay = ({ active, font, words }: CaptionOverlay) => {
+  const band = (body: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${SHORT_WIDTH}" height="${CAPTION_HEIGHT}">${body}</svg>`
+  if (!words.length) return band("")
+  const texts = words.map((word) => word.toUpperCase())
+  const sizes = texts.map((_, index) =>
+    index === active ? CAPTION_SIZE * ACTIVE_SCALE : CAPTION_SIZE,
+  )
+  const space = CAPTION_SIZE * 0.28
+  const natural =
+    texts.reduce((sum, text, index) => sum + textWidth(font, text, sizes[index]!), 0) +
+    space * (texts.length - 1)
+  const scale = Math.min(1, (SHORT_WIDTH - MARGIN * 2) / natural)
+  let x = (SHORT_WIDTH - natural * scale) / 2
+  const baseline = CAPTION_HEIGHT * 0.62
+  const paths = texts
+    .map((text, index) => {
+      const size = sizes[index]! * scale
+      const drawn = outlined(
+        font,
+        textPath(font, text, size, x, baseline).svg,
+        index === active ? ACCENT : "#fff",
+      )
+      x += textWidth(font, text, size) + space * scale
+      return drawn
+    })
+    .join("")
+  return band(paths)
+}

@@ -47,6 +47,7 @@ next-env.d.ts
 .turbo/
 /backgrounds/
 /clips/
+/models/
 /shorts/
 bundle/
 dist/

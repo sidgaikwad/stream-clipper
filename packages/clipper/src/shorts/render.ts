@@ -2,8 +2,30 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { concatArgs, concatList, coverArgs, framedArgs, splitArgs } from "@/shorts/graph"
+import { measureLoudness } from "@/loudness"
+import type { ClipMeta } from "@/output"
 import {
+  captionStates,
+  groupWords,
+  imageList,
+  respell,
+  transcribe,
+  type Word,
+} from "@/shorts/captions"
+import { findPeak, planCuts, spikeOffset } from "@/shorts/cuts"
+import {
+  concatArgs,
+  concatList,
+  coverArgs,
+  editArgs,
+  finishArgs,
+  framedArgs,
+  mixArgs,
+  splitArgs,
+} from "@/shorts/graph"
+import {
+  CAPTION_TOP,
+  captionOverlay,
   floatingOverlay,
   FULL_CLIP_Y,
   fullOverlay,
@@ -11,7 +33,27 @@ import {
   TOP_CLIP_Y,
   topOverlay,
 } from "@/shorts/layout"
+import { run } from "@/shorts/run"
 import { loadFont } from "@/shorts/text"
+import { speak, type VoiceId } from "@/shorts/voice"
+
+// What makes a Short more than a template: each is off unless asked for.
+export type Edits = {
+  // Captions burned in word by word, of whatever is heard in the finished Short.
+  captions?: boolean
+  // The clip cut down to its moment, its dead air dropped and its peak punched in on. Single-clip templates only.
+  cuts?: boolean
+  // Where the voice and caption models are kept; they are downloaded there the first time.
+  modelsDir?: string
+  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start and, optionally, a line to close on, so the moment between plays clean.
+  voiceover?: Voiceover
+}
+
+export type Voiceover = {
+  intro: string
+  outro?: string
+  voice?: VoiceId
+}
 
 export type TopEntry = {
   file: string
@@ -21,6 +63,7 @@ export type TopEntry = {
 }
 
 export type TopOptions = {
+  edits?: Edits
   // First place first. The Short plays them from last place up to first.
   entries: TopEntry[]
   log?: (message: string) => void
@@ -34,6 +77,8 @@ export type TopOptions = {
 
 export type FullOptions = {
   clip: string
+  edits?: Edits
+  log?: (message: string) => void
   output: string
   signal?: AbortSignal
   subtitle?: string
@@ -43,6 +88,8 @@ export type FullOptions = {
 export type SplitRenderOptions = {
   background: string
   clip: string
+  edits?: Edits
+  log?: (message: string) => void
   output: string
   signal?: AbortSignal
   title?: string
@@ -50,20 +97,8 @@ export type SplitRenderOptions = {
 
 const DEFAULT_ENTRY_START_MS = 24_000
 
-const ffmpeg = async (args: string[], signal?: AbortSignal) => {
-  signal?.throwIfAborted()
-  const proc = Bun.spawn(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", ...args], {
-    stderr: "pipe",
-    stdout: "ignore",
-  })
-  const kill = () => proc.kill()
-  signal?.addEventListener("abort", kill, { once: true })
-  const errors = await new Response(proc.stderr).text()
-  const code = await proc.exited
-  signal?.removeEventListener("abort", kill)
-  signal?.throwIfAborted()
-  if (code !== 0) throw new Error(`ffmpeg failed: ${errors.trim().slice(-600)}`)
-}
+const ffmpeg = (args: string[], signal?: AbortSignal) =>
+  run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", ...args], { signal })
 
 export const probeDurationMs = async (file: string) => {
   const proc = Bun.spawn(
@@ -75,6 +110,24 @@ export const probeDurationMs = async (file: string) => {
     throw new Error(`could not read the length of ${file}`)
   }
   return seconds * 1000
+}
+
+const probeSize = async (file: string) => {
+  const output = await run([
+    "ffprobe",
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=width,height",
+    "-of",
+    "csv=p=0",
+    file,
+  ])
+  const [width, height] = output.trim().split(",").map(Number)
+  if (!width || !height) throw new Error(`could not read the size of ${file}`)
+  return { height, width }
 }
 
 // Loaded by name at run time so a bundler never follows it: sharp is a native module, and only a machine that renders needs it.
@@ -98,8 +151,180 @@ const withWork = async <T>(output: string, run: (work: string) => Promise<T>) =>
   }
 }
 
+// The clipper saves 30 seconds before a spike, which is where a clip without its notes is taken to peak.
+const DEFAULT_SPIKE_MS = 30_000
+// Loudness is read in half seconds to find gaps worth cutting.
+const GAP_WINDOW_MS = 500
+
+// The edit of a clip: its moment found from the spike in the notes saved beside it, and its loudness.
+export const planClip = async (clip: string) => {
+  const durationMs = await probeDurationMs(clip)
+  const loudness = await measureLoudness(clip, 0, GAP_WINDOW_MS)
+  const notes = Bun.file(join(dirname(clip), "meta.json"))
+  const meta = (await notes.exists())
+    ? ((await notes.json().catch(() => null)) as ClipMeta | null)
+    : null
+  const spikeMs = meta?.spike ? spikeOffset(meta) : Math.min(DEFAULT_SPIKE_MS, durationMs / 2)
+  return planCuts(durationMs, loudness, findPeak(loudness, spikeMs, durationMs))
+}
+
+// The clip cut down to its moment when the edits ask for it; otherwise the clip as it is.
+const editedClip = async (
+  clip: string,
+  edits: Edits | undefined,
+  work: string,
+  signal?: AbortSignal,
+  log?: (message: string) => void,
+) => {
+  if (!edits?.cuts) return clip
+  log?.("Cutting the clip")
+  const plan = await planClip(clip)
+  const output = join(work, "edited.mp4")
+  await ffmpeg(editArgs({ clip, cuts: plan.cuts, output, ...(await probeSize(clip)) }), signal)
+  return output
+}
+
+const needsFinish = (edits?: Edits) =>
+  Boolean(edits?.voiceover?.intro.trim() || edits?.voiceover?.outro?.trim() || edits?.captions)
+
+// The hook starts a moment in, so the Short opens on the clip's own sound, and the closing line ends a moment before the Short does.
+const VOICE_EDGE_MS = 300
+// The closing line never starts sooner than this after the hook ends.
+const VOICE_GAP_MS = 1_500
+
+// When each line of the voiceover starts: the hook at the top, the closing line timed to end with the Short. A closing line with no room after the hook is left out.
+export const voiceTimes = (durationMs: number, introMs: number, outroMs: number | null) => {
+  const intro = introMs > 0 ? VOICE_EDGE_MS : null
+  if (outroMs === null) return { intro, outro: null }
+  const outro = durationMs - VOICE_EDGE_MS - outroMs
+  const earliest = intro === null ? VOICE_EDGE_MS : intro + introMs + VOICE_GAP_MS
+  return { intro, outro: outro >= earliest ? outro : null }
+}
+
+const speakLine = async (
+  name: string,
+  text: string | undefined,
+  edits: Edits,
+  modelsDir: string,
+  work: string,
+  signal?: AbortSignal,
+  log?: (message: string) => void,
+) => {
+  const line = text?.trim()
+  if (!line) return null
+  const file = await speak({
+    log,
+    modelsDir,
+    output: join(work, `${name}.wav`),
+    signal,
+    text: line,
+    voice: edits.voiceover?.voice,
+  })
+  return { file, lengthMs: await probeDurationMs(file) }
+}
+
+// One image per change on screen, each drawn once, listed for ffmpeg to play in time. Nothing when no words were heard.
+const captionTrack = async (words: Word[], durationMs: number, work: string) => {
+  if (!words.length) return undefined
+  const font = await loadFont()
+  const drawn = new Map<string, string>()
+  const frames = []
+  for (const state of captionStates(groupWords(words), durationMs)) {
+    const key = `${state.active}|${state.words.join(" ")}`
+    let file = drawn.get(key)
+    if (!file) {
+      file = join(work, `caption-${drawn.size}.png`)
+      await rasterize(captionOverlay({ active: state.active, font, words: state.words }), file)
+      drawn.set(key, file)
+    }
+    frames.push({ durationMs: state.endMs - state.startMs, file })
+  }
+  const list = join(work, "captions.txt")
+  await Bun.write(list, imageList(frames))
+  return list
+}
+
+type FinishStep = {
+  captionTop: number
+  edits: Edits
+  input: string
+  log?: (message: string) => void
+  output: string
+  signal?: AbortSignal
+  work: string
+}
+
+// The voiceover and captions laid over a rendered Short.
+const finish = async ({ captionTop, edits, input, log, output, signal, work }: FinishStep) => {
+  const durationMs = await probeDurationMs(input)
+  const modelsDir = edits.modelsDir ?? "models"
+  let audio: string | undefined
+  // Each voiceover line and when it is heard, to spell its words in the captions.
+  const spoken: { endMs: number; startMs: number; text: string }[] = []
+  if (edits.voiceover) {
+    log?.("Recording the voiceover")
+    const intro = await speakLine(
+      "intro",
+      edits.voiceover.intro,
+      edits,
+      modelsDir,
+      work,
+      signal,
+      log,
+    )
+    const outro = await speakLine(
+      "outro",
+      edits.voiceover.outro,
+      edits,
+      modelsDir,
+      work,
+      signal,
+      log,
+    )
+    const times = voiceTimes(durationMs, intro?.lengthMs ?? 0, outro ? outro.lengthMs : null)
+    const placed = [
+      intro && times.intro !== null
+        ? {
+            delayMs: times.intro,
+            file: intro.file,
+            lengthMs: intro.lengthMs,
+            text: edits.voiceover.intro,
+          }
+        : null,
+      outro && times.outro !== null
+        ? {
+            delayMs: times.outro,
+            file: outro.file,
+            lengthMs: outro.lengthMs,
+            text: edits.voiceover.outro ?? "",
+          }
+        : null,
+    ].filter((voice) => voice !== null)
+    const voices = placed.map(({ delayMs, file }) => ({ delayMs, file }))
+    for (const line of placed) {
+      spoken.push({ endMs: line.delayMs + line.lengthMs, startMs: line.delayMs, text: line.text })
+    }
+    if (voices.length) {
+      audio = join(work, "mix.wav")
+      await ffmpeg(mixArgs({ input, output: audio, voices }), signal)
+    }
+  }
+  let captions: string | undefined
+  if (edits.captions) {
+    log?.("Writing captions")
+    const words = await transcribe({ audio: audio ?? input, log, modelsDir, signal, work })
+    captions = await captionTrack(respell(words, spoken), durationMs, work)
+  }
+  log?.("Finishing")
+  await ffmpeg(
+    finishArgs({ audio, captions, captionTop, durationMs, output, video: input }),
+    signal,
+  )
+}
+
 // The countdown: each entry is rendered as its own segment with the list as it stands at that point, then the segments are joined.
 export const renderTop = ({
+  edits,
   entries,
   log,
   output,
@@ -109,6 +334,7 @@ export const renderTop = ({
   title,
 }: TopOptions) =>
   withWork(output, async (work) => {
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     const font = await loadFont()
     const labels = entries.map((entry) => entry.label)
     const segments: string[] = []
@@ -137,35 +363,81 @@ export const renderTop = ({
     }
     const list = join(work, "segments.txt")
     await Bun.write(list, concatList(segments))
-    await ffmpeg(concatArgs(list, output), signal)
+    await ffmpeg(concatArgs(list, rendered), signal)
+    if (edits && rendered !== output) {
+      const captionTop = style === "floating" ? CAPTION_TOP.float : CAPTION_TOP.top
+      await finish({ captionTop, edits, input: rendered, log, output, signal, work })
+    }
     return output
   })
 
-export const renderFull = ({ clip, output, signal, subtitle, title }: FullOptions) =>
+export const renderFull = ({ clip, edits, log, output, signal, subtitle, title }: FullOptions) =>
   withWork(output, async (work) => {
+    const source = await editedClip(clip, edits, work, signal, log)
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    log?.("Rendering")
     const overlay = join(work, "overlay.png")
     await rasterize(fullOverlay({ font: await loadFont(), subtitle, title }), overlay)
     await ffmpeg(
       framedArgs({
-        clip,
+        clip: source,
         clipY: FULL_CLIP_Y,
-        durationMs: await probeDurationMs(clip),
-        output,
+        durationMs: await probeDurationMs(source),
+        output: rendered,
         overlay,
         startMs: 0,
       }),
       signal,
     )
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.full,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
+    }
     return output
   })
 
-export const renderSplit = ({ background, clip, output, signal, title }: SplitRenderOptions) =>
+export const renderSplit = ({
+  background,
+  clip,
+  edits,
+  log,
+  output,
+  signal,
+  title,
+}: SplitRenderOptions) =>
   withWork(output, async (work) => {
+    const source = await editedClip(clip, edits, work, signal, log)
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    log?.("Rendering")
     const overlay = join(work, "overlay.png")
     await rasterize(splitOverlay({ font: await loadFont(), title }), overlay)
     await ffmpeg(
-      splitArgs({ background, clip, durationMs: await probeDurationMs(clip), output, overlay }),
+      splitArgs({
+        background,
+        clip: source,
+        durationMs: await probeDurationMs(source),
+        output: rendered,
+        overlay,
+      }),
       signal,
     )
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.split,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
+    }
     return output
   })

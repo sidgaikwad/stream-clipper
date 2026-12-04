@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  CAPTION_HEIGHT,
+  captionOverlay,
   floatingOverlay,
   fullOverlay,
   splitOverlay,
@@ -49,5 +51,33 @@ describe("splitOverlay", () => {
   test("always draws the seam, and the title pill only with a title", () => {
     expect(count(splitOverlay({ font }), /<rect /g)).toBe(1)
     expect(count(splitOverlay({ font, title: "No way" }), /<rect /g)).toBe(2)
+  })
+})
+
+describe("captionOverlay", () => {
+  test("draws a band the width of the frame with the spoken word in the accent color", () => {
+    const svg = captionOverlay({ active: 1, font, words: ["no", "way", "bro"] })
+    expect(
+      svg.startsWith(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="${CAPTION_HEIGHT}">`,
+      ),
+    ).toBe(true)
+    expect(count(svg, /<g fill="#ffd60a"/g)).toBe(1)
+    expect(count(svg, /<g fill="#fff"/g)).toBe(2)
+  })
+
+  test("is an empty band between captions", () => {
+    expect(captionOverlay({ active: -1, font, words: [] })).not.toContain("<path")
+  })
+
+  test("shrinks a long caption to fit the frame", () => {
+    const short = captionOverlay({ active: 0, font, words: ["ok"] })
+    const long = captionOverlay({
+      active: 0,
+      font,
+      words: ["unbelievably", "ridiculous", "comeback"],
+    })
+    const scales = (svg: string) => [...svg.matchAll(/scale\(([\d.]+) /g)].map((m) => Number(m[1]))
+    expect(Math.max(...scales(long))).toBeLessThan(Math.max(...scales(short)))
   })
 })

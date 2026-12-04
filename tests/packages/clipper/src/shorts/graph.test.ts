@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test"
 import {
   concatList,
   coverArgs,
+  editArgs,
+  finishArgs,
   framedArgs,
+  mixArgs,
   splitArgs,
 } from "../../../../../packages/clipper/src/shorts/graph"
 
@@ -59,5 +62,106 @@ describe("concatList", () => {
     expect(concatList(["/tmp/a.mp4", "/tmp/it's.mp4"])).toBe(
       "file '/tmp/a.mp4'\nfile '/tmp/it'\\''s.mp4'",
     )
+  })
+})
+
+const graphOf = (args: string[]) => args[args.indexOf("-filter_complex") + 1]!
+
+describe("editArgs", () => {
+  const args = editArgs({
+    clip: "clip.mp4",
+    cuts: [
+      { endMs: 20_000, startMs: 18_000, zoom: 1 },
+      { endMs: 27_500, startMs: 25_000, zoom: 1.3 },
+    ],
+    height: 720,
+    output: "edited.mp4",
+    width: 1280,
+  })
+  const graph = graphOf(args)
+
+  test("trims each cut out of the clip and joins them in order", () => {
+    expect(graph).toContain("[0:v]split=2[v0][v1]")
+    expect(graph).toContain("[v0]trim=start=18.00:end=20.00,setpts=PTS-STARTPTS,setsar=1[cv0]")
+    expect(graph).toContain("[cv0][ca0][cv1][ca1]concat=n=2:v=1:a=1[v][a]")
+    expect(args.at(-1)).toBe("edited.mp4")
+  })
+
+  test("pushes in on a zoomed cut and scales it back to the clip's size", () => {
+    expect(graph).toContain("crop=iw/1.3:ih/1.3,scale=1280:720")
+  })
+
+  test("fades the sound at every cut so it does not click", () => {
+    expect(graph).toContain("afade=t=in:d=0.03,afade=t=out:st=2.470:d=0.03[ca1]")
+  })
+})
+
+describe("mixArgs", () => {
+  test("ducks the video's sound under a single line", () => {
+    const args = mixArgs({
+      input: "short.mp4",
+      output: "mix.wav",
+      voices: [{ delayMs: 300, file: "intro.wav" }],
+    })
+    const graph = graphOf(args)
+    expect(args.slice(0, 4)).toEqual(["-i", "short.mp4", "-i", "intro.wav"])
+    expect(graph).toContain("adelay=300:all=1[line0]")
+    expect(graph).toContain("[line0]apad,asplit=2[voice][key]")
+    expect(graph).toContain("[own][key]sidechaincompress")
+    expect(graph).toContain("[ducked][voice]amix=inputs=2:duration=first")
+  })
+
+  test("lays two lines on one voice track before ducking under it", () => {
+    const graph = graphOf(
+      mixArgs({
+        input: "short.mp4",
+        output: "mix.wav",
+        voices: [
+          { delayMs: 300, file: "intro.wav" },
+          { delayMs: 14_000, file: "outro.wav" },
+        ],
+      }),
+    )
+    expect(graph).toContain("adelay=14000:all=1[line1]")
+    expect(graph).toContain("[line0][line1]amix=inputs=2:duration=longest:normalize=0,apad")
+  })
+})
+
+describe("finishArgs", () => {
+  test("copies the picture when only the sound changes", () => {
+    const args = finishArgs({
+      audio: "mix.wav",
+      captionTop: 980,
+      durationMs: 17_000,
+      output: "out.mp4",
+      video: "short.mp4",
+    })
+    expect(args).not.toContain("-filter_complex")
+    expect(args.join(" ")).toContain("-map 0:v -c:v copy -map 1:a -c:a aac")
+  })
+
+  test("lays the captions over the frame at their height", () => {
+    const args = finishArgs({
+      audio: "mix.wav",
+      captions: "captions.txt",
+      captionTop: 980,
+      durationMs: 17_000,
+      output: "out.mp4",
+      video: "short.mp4",
+    })
+    expect(args.join(" ")).toContain("-f concat -safe 0 -i captions.txt")
+    expect(graphOf(args)).toBe("[0:v][2:v]overlay=0:980:eof_action=pass[v]")
+  })
+
+  test("keeps the video's own sound when there is no voiceover", () => {
+    const args = finishArgs({
+      captions: "captions.txt",
+      captionTop: 640,
+      durationMs: 17_000,
+      output: "out.mp4",
+      video: "short.mp4",
+    })
+    expect(graphOf(args)).toBe("[0:v][1:v]overlay=0:640:eof_action=pass[v]")
+    expect(args.join(" ")).toContain("-map 0:a -c:a copy")
   })
 })

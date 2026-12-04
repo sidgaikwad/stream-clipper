@@ -1,0 +1,191 @@
+import type { Spike } from "@/detector"
+import { median, type LoudnessSample } from "@/loudness"
+
+export type Cut = {
+  endMs: number
+  startMs: number
+  // How far the frame is pushed in, 1 being the whole frame.
+  zoom: number
+}
+
+export type CutPlan = {
+  cuts: Cut[]
+  // Where the moment lands in the edited clip.
+  peakMs: number
+}
+
+export type CutOptions = {
+  // Pieces alternate between the whole frame and this, the classic way to hide a jump cut.
+  altZoom: number
+  // Kept before and after the peak; the rest of the clip is dropped.
+  leadMs: number
+  // A take running longer than this is broken up by a change of framing, so nothing plays as one long shot.
+  maxTakeMs: number
+  // A quiet stretch at least this long is cut out.
+  minGapMs: number
+  // A piece left shorter than this between two cuts is dropped too.
+  minPieceMs: number
+  // Below this, the edit is not worth it and the clip plays whole from the lead in.
+  minTotalMs: number
+  // Kept on each side of a cut, so words are not clipped.
+  padMs: number
+  // Never cut this close around the peak.
+  protectAfterMs: number
+  protectBeforeMs: number
+  // The punch in on the peak: how long it holds and how far it pushes in.
+  punchMs: number
+  punchZoom: number
+  // How far under the clip's typical loudness counts as quiet.
+  quietDb: number
+  tailMs: number
+}
+
+export const defaultCutOptions: CutOptions = {
+  altZoom: 1.12,
+  leadMs: 12_000,
+  maxTakeMs: 4_500,
+  minGapMs: 800,
+  minPieceMs: 1_500,
+  minTotalMs: 8_000,
+  padMs: 150,
+  protectAfterMs: 4_000,
+  protectBeforeMs: 1_500,
+  punchMs: 2_500,
+  punchZoom: 1.3,
+  quietDb: 12,
+  tailMs: 14_000,
+}
+
+// Chat reacts a few seconds after the moment, so it is looked for from a little before the spike to a little into it.
+const SEARCH_BEFORE_MS = 8_000
+const SEARCH_AFTER_MS = 4_000
+// A loudest second this close to the typical level is no peak, and the moment is taken to be just before chat took off.
+const FLAT_DB = 3
+const FALLBACK_BEFORE_MS = 2_000
+
+const stepOf = (samples: LoudnessSample[]) =>
+  samples.length > 1 ? samples[1]!.at - samples[0]!.at : 1_000
+
+// Where the moment most likely is, in ms from the start of the clip: the loudest second near where chat took off.
+export const findPeak = (loudness: LoudnessSample[], spikeMs: number, durationMs: number) => {
+  const fallback = Math.min(Math.max(0, spikeMs - FALLBACK_BEFORE_MS), durationMs)
+  const near = loudness.filter(
+    (sample) => sample.at >= spikeMs - SEARCH_BEFORE_MS && sample.at <= spikeMs + SEARCH_AFTER_MS,
+  )
+  if (near.length < 2) return fallback
+  const step = stepOf(loudness)
+  const span = Math.max(1, Math.round(1_000 / step))
+  let best = { at: fallback, db: -Infinity }
+  for (let index = 0; index + span <= near.length; index += 1) {
+    const second = near.slice(index, index + span)
+    const db = second.reduce((sum, sample) => sum + sample.db, 0) / second.length
+    if (db > best.db) best = { at: second[0]!.at, db }
+  }
+  return best.db - median(near.map((sample) => sample.db)) < FLAT_DB ? fallback : best.at
+}
+
+type Span = { endMs: number; startMs: number }
+
+const subtract = (spans: Span[], cut: Span) =>
+  spans.flatMap((span) => {
+    if (cut.endMs <= span.startMs || cut.startMs >= span.endMs) return [span]
+    const left = { endMs: cut.startMs, startMs: span.startMs }
+    const right = { endMs: span.endMs, startMs: cut.endMs }
+    return [left, right].filter((piece) => piece.endMs > piece.startMs)
+  })
+
+// The quiet stretches of [start, end) long enough to cut, each shrunk by the pad so the sound either side survives.
+const quietGaps = (loudness: LoudnessSample[], window: Span, options: CutOptions) => {
+  const step = stepOf(loudness)
+  const inside = loudness.filter(
+    (sample) => sample.at >= window.startMs && sample.at + step <= window.endMs,
+  )
+  if (!inside.length) return []
+  const floor = median(inside.map((sample) => sample.db)) - options.quietDb
+  const gaps: Span[] = []
+  let quietSince: number | null = null
+  let quietUntil = 0
+  for (const sample of inside) {
+    if (sample.db < floor) {
+      quietSince ??= sample.at
+      quietUntil = sample.at + step
+    } else if (quietSince !== null) {
+      gaps.push({ endMs: quietUntil, startMs: quietSince })
+      quietSince = null
+    }
+  }
+  if (quietSince !== null) gaps.push({ endMs: quietUntil, startMs: quietSince })
+  return gaps
+    .filter((gap) => gap.endMs - gap.startMs >= options.minGapMs)
+    .map((gap) => ({ endMs: gap.endMs - options.padMs, startMs: gap.startMs + options.padMs }))
+}
+
+const length = (spans: Span[]) => spans.reduce((sum, span) => sum + span.endMs - span.startMs, 0)
+
+// The edit of one clip: the stretch around its peak with the dead air cut out, the framing changing on every cut and every few seconds, and a punch in on the peak.
+export const planCuts = (
+  durationMs: number,
+  loudness: LoudnessSample[],
+  peakMs: number,
+  options: CutOptions = defaultCutOptions,
+): CutPlan => {
+  const window = {
+    endMs: Math.min(durationMs, peakMs + options.tailMs),
+    startMs: Math.max(0, peakMs - options.leadMs),
+  }
+  const protect = {
+    endMs: peakMs + options.protectAfterMs,
+    startMs: peakMs - options.protectBeforeMs,
+  }
+  let pieces: Span[] = [window]
+  for (const gap of quietGaps(loudness, window, options)) {
+    for (const piece of subtract([gap], protect)) pieces = subtract(pieces, piece)
+  }
+  pieces = pieces.filter((piece) => piece.endMs - piece.startMs >= options.minPieceMs)
+  if (length(pieces) < options.minTotalMs) pieces = [window]
+
+  let editedPeak = 0
+  let elapsed = 0
+  const takes: (Span & { punch: boolean })[] = []
+  for (const piece of pieces) {
+    if (peakMs >= piece.startMs && peakMs < piece.endMs) {
+      editedPeak = elapsed + peakMs - piece.startMs
+      const punchStart = Math.max(piece.startMs, peakMs - 200)
+      const punchEnd = Math.min(piece.endMs, punchStart + options.punchMs)
+      takes.push(
+        ...splitTake({ endMs: punchStart, startMs: piece.startMs }, options.maxTakeMs),
+        { endMs: punchEnd, punch: true, startMs: punchStart },
+        ...splitTake({ endMs: piece.endMs, startMs: punchEnd }, options.maxTakeMs),
+      )
+    } else {
+      takes.push(...splitTake(piece, options.maxTakeMs))
+    }
+    elapsed += piece.endMs - piece.startMs
+  }
+  let wide = true
+  const cuts: Cut[] = []
+  for (const take of takes.filter((part) => part.endMs - part.startMs >= 100)) {
+    if (take.punch) {
+      cuts.push({ endMs: take.endMs, startMs: take.startMs, zoom: options.punchZoom })
+      continue
+    }
+    cuts.push({ endMs: take.endMs, startMs: take.startMs, zoom: wide ? 1 : options.altZoom })
+    wide = !wide
+  }
+  return { cuts, peakMs: editedPeak }
+}
+
+// A take longer than `maxMs` broken into equal parts, so the framing can change during it.
+const splitTake = (span: Span, maxMs: number) => {
+  const count = Math.max(1, Math.ceil((span.endMs - span.startMs) / maxMs))
+  const size = (span.endMs - span.startMs) / count
+  return Array.from({ length: count }, (_, index) => ({
+    endMs: index === count - 1 ? span.endMs : Math.round(span.startMs + size * (index + 1)),
+    punch: false,
+    startMs: Math.round(span.startMs + size * index),
+  }))
+}
+
+// The moment's spike in ms from the start of its clip, read from what the clipper saved beside it.
+export const spikeOffset = (meta: { from: number; spike: Pick<Spike, "at"> }) =>
+  meta.spike.at - meta.from

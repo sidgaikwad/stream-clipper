@@ -61,6 +61,23 @@ bun run short split clips/a/clip.mp4 --background backgrounds/gameplay.mp4 --tit
 
 Shorts are saved under `shorts/`. List names default to each clip's streamer (from its `meta.json`); `--labels`, `--title`, `--seconds`, `--start` and `--subtitle` change the rest, and `bun run short` with no arguments lists every option. Bring your own background footage for `split` and put it under `backgrounds/`: use gameplay you recorded or have the right to use.
 
+#### Edits
+
+Three edits make a Short less plain. Each is off unless asked for, and they work on every template unless noted:
+
+| Edit      | Flag                                                   | What it does                                                                                                                                                                                                                                                                                                                                                       |
+| --------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fast cuts | `--cuts`                                               | `full` and `split` only. Cuts the clip down to its moment (12 seconds before the peak, 14 after), drops every stretch of 0.8 seconds or more that is 12 dB under its usual level as a jump cut, changes the framing on every cut and every 4.5 seconds, and punches in on the peak. The peak is the loudest second near where chat took off, read from `meta.json` |
+| Voiceover | `--voiceover <hook>`, `--outro <line>`, `--voice <id>` | An AI voice reads a hook over the start and, optionally, a line to close on, timed to end with the Short, so the moment between plays clean. The clip's own sound ducks under the voice while it speaks                                                                                                                                                            |
+| Captions  | `--captions`                                           | Burns in word-by-word captions of whatever is heard in the finished Short, up to three words at a time, the word being said larger and in yellow                                                                                                                                                                                                                   |
+
+```bash
+bun run short full clips/a/clip.mp4 --title "He did not see that coming" --cuts --captions \
+  --voiceover "Nobody in chat saw this coming." --outro "Chat is still recovering."
+```
+
+Both AI models run on this machine, for free. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), run through `uv` (`brew install uv`), which installs its Python packages the first time. The captions are Whisper `base.en`, run by whisper.cpp (`brew install whisper-cpp`). Each model is downloaded once from Hugging Face into a `models/` folder (Kokoro about 354 MB, Whisper 148 MB) and checked against its published hash; `--models <dir>` points elsewhere. The voices are `af_heart` (the default), `af_bella`, `am_michael`, `am_fenrir`, `am_puck`, `bf_emma` and `bm_george`.
+
 Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed: the bundled API (Docker, Vercel) loads the engine by name at run time and cannot render.
 
 ### Shorts in the API
