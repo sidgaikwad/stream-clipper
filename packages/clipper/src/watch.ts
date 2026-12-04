@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises"
+import { mkdir, rmdir } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 
 import type { AiBackend } from "@/ai"
@@ -69,6 +69,7 @@ export const watch = (options: WatchOptions) => {
     log,
     name,
     onStatus: (status) => {
+      if (status === "live") chatDetector.restart(Date.now())
       recording = status === "live"
       options.onStatus?.(status)
     },
@@ -94,7 +95,15 @@ export const watch = (options: WatchOptions) => {
     const dir = join(root, stamp(spike.at))
     await mkdir(dir, { recursive: true })
     const file = join(dir, "clip.mp4")
-    await cutClip(await listSegments(segmentsDir), from, to, file)
+    try {
+      await cutClip(await listSegments(segmentsDir), from, to, file, {
+        from: spike.at,
+        to: spike.detectedAt,
+      })
+    } catch (error) {
+      await rmdir(dir).catch(() => {})
+      throw error
+    }
     const meta = await saveClip({
       ai,
       channel: source.channel,

@@ -64,26 +64,39 @@ export const chatDeviation = (messages: number, counts: number[]) => {
   return { baseline, strength: Math.min(byChance, bySwing) }
 }
 
+// The slowest normal pace a chat can spike from: its usual window must hold a message. A chat that sat mostly silent through the baseline was a chat reader not yet connected or a stream not yet started, not a quiet chat, and against it 87 messages scored 17.5.
+export const MIN_BASELINE = 1
+
 export const isChatSpike = (
   messages: number,
   norm: { baseline: number; strength: number },
   options: Pick<DetectorOptions, "minMessages" | "multiplier" | "threshold">,
 ) =>
+  norm.baseline >= MIN_BASELINE &&
   messages >= options.minMessages &&
   messages >= norm.baseline * options.multiplier &&
   norm.strength >= options.threshold
 
 export class SpikeDetector {
+  private firstAt = Infinity
   private lastSpikeAt = -Infinity
   private times: number[] = []
 
   constructor(
-    private readonly startedAt: number,
+    private startedAt: number,
     private readonly options: DetectorOptions = defaultDetectorOptions,
   ) {}
 
   add(at: number) {
+    this.firstAt = Math.min(this.firstAt, at)
     this.times.push(at)
+  }
+
+  // Forgets the chat so far and warms up again, as when a new recording starts: the chat before it was an offline channel's or a dropped stream's, and its jump as the stream begins is not a moment.
+  restart(at: number) {
+    this.firstAt = Infinity
+    this.startedAt = at
+    this.times = []
   }
 
   check(now: number): Spike | null {
@@ -91,10 +104,12 @@ export class SpikeDetector {
     const windowStart = now - windowMs
     this.times = this.times.filter((t) => t > windowStart - baselineMs && t <= now)
 
-    if (now - this.startedAt < warmupMs || now - this.lastSpikeAt < cooldownMs) return null
+    // The chat is learned from its first message rather than from when watching began: a chat reader that connected late heard nothing before it, and that silence is not the chat's pace.
+    const since = Math.max(this.startedAt, this.firstAt)
+    if (now - since < warmupMs || now - this.lastSpikeAt < cooldownMs) return null
 
-    // The baseline is cut into windows the same length as the one being judged, as many as have fully passed since the start.
-    const buckets = Math.floor(Math.min(baselineMs, windowStart - this.startedAt) / windowMs)
+    // The baseline is cut into windows the same length as the one being judged, as many as have fully passed since then.
+    const buckets = Math.floor(Math.min(baselineMs, windowStart - since) / windowMs)
     const counts = Array.from({ length: buckets }, () => 0)
     let messages = 0
     for (const t of this.times) {
