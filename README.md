@@ -207,6 +207,21 @@ When chat goes crazy for a clip, the recorder also makes a Short from it on its 
 
 The Short is the `full` template with every [edit](#edits) on: fast cuts, captions, and a voiceover whose lines Claude writes when it is signed in (plain lines otherwise). Its title is the AI's title for the clip, or the streamer's name with "'s chat went crazy". The rules are `api/hono/src/lib/hyped.ts`.
 
+### Viral clips in the API
+
+With the recorder on, the API downloads the viral clips of every streamer you track (paused ones too) into `viral/` beside `CLIPS_DIR`, the same layout `bun run viral` writes:
+
+| Route                          | What it does                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/viral`            | Lists the saved viral clips of your tracked streamers, most viewed first, each with its `story` once written. `platform` filters, `page` and `perPage` page                                                                                                                                                                                               |
+| `POST /api/v1/viral/fetch`     | Starts downloading the `top` (1 to 20, default 5) clips of each tracked streamer over `range` (`24h`, `7d`, `30d`, `all`, default `7d`) in the background. A clip saved before is skipped; asking again while one runs answers the running one                                                                                                            |
+| `GET /api/v1/viral/fetch`      | How the latest fetch stands: `status` (`idle`, `running`, `done`), channels done of total, clips `saved` and `failed`, and the last `error`                                                                                                                                                                                                               |
+| `GET /api/v1/viral/:id/video`  | Streams one clip as MP4, with Range support                                                                                                                                                                                                                                                                                                               |
+| `POST /api/v1/viral/:id/story` | Breaks the clip down: Whisper transcribes it, then Claude writes its `hook`, `setup`, `payoff`, `whyItWorked`, a fill-in-the-blanks `template` and a `titleIdea`. Kept in the clip's `viral.json`; `{ "fresh": true }` writes it again. Without a signed-in Claude it quotes the opening and closing words instead (`by: "basic"`), and `reason` says why |
+| `DELETE /api/v1/viral/:id`     | Deletes a saved clip. A later fetch downloads it again if it is still on top                                                                                                                                                                                                                                                                              |
+
+A fetch's progress lives in the API's memory, so a restart forgets it; the clips it saved stay. Nothing deletes viral clips on its own: they are the reference library, so remove the ones you are done with.
+
 ### Past streams in the API
 
 The same switch lets the API clip a stream that already ended. Jobs run one at a time, and each clip lands in the library as it is cut:

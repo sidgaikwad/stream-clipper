@@ -19,8 +19,20 @@ export type ViralClip = {
   views: number
 }
 
-// What sits beside a downloaded viral clip: the clip as listed, and when it was saved.
-export type ViralMeta = ViralClip & { savedAt: string }
+// Why a clip took off, as a recipe for making one like it. Written by the API on request and kept in the clip's meta.
+export type ViralStory = {
+  by: "ai" | "basic"
+  hook: string
+  payoff: string
+  setup: string
+  template: string
+  titleIdea: string
+  transcript: string
+  whyItWorked: string
+}
+
+// What sits beside a downloaded viral clip: the clip as listed, when it was saved, and its story once written.
+export type ViralMeta = ViralClip & { savedAt: string; story?: ViralStory }
 
 export type StoredViralClip = {
   fileKey: string
@@ -157,6 +169,17 @@ export const listViralClips = async (
   return topViral(parseTwitchClipList(data, channel), limit)
 }
 
+// The video's own length, for a platform that lists none (YouTube Shorts). Null when ffprobe cannot tell.
+const probeDurationMs = async (file: string) => {
+  const proc = Bun.spawn(
+    ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file],
+    { stderr: "ignore", stdout: "pipe" },
+  )
+  const seconds = Number.parseFloat(await new Response(proc.stdout).text())
+  await proc.exited
+  return Number.isFinite(seconds) ? Math.round(seconds * 1000) : null
+}
+
 const safe = (part: string) => part.replace(/[^\w@.-]/g, "_")
 
 // Where a viral clip lives under the root, one folder per clip: platform, then channel, then the platform's own id.
@@ -187,7 +210,8 @@ export const saveViralClip = async (root: string, clip: ViralClip, signal?: Abor
       signal,
     )
     if (!(await readdir(dir)).includes(VIDEO)) throw new Error("yt-dlp did not produce clip.mp4")
-    const meta: ViralMeta = { ...clip, savedAt: new Date().toISOString() }
+    const durationMs = clip.durationMs ?? (await probeDurationMs(join(dir, VIDEO)))
+    const meta: ViralMeta = { ...clip, durationMs, savedAt: new Date().toISOString() }
     await Bun.write(join(dir, META), `${JSON.stringify(meta, null, 2)}\n`)
     return true
   } catch (error) {

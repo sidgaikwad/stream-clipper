@@ -1,0 +1,163 @@
+import { describe, expect, test } from "bun:test"
+
+import {
+  basicStory,
+  finishStory,
+  idleFetch,
+  storyPrompt,
+  trackedOnly,
+  transcriptText,
+  viralFolderOf,
+  viralId,
+  viralStorySchema,
+} from "../../../../../api/hono/src/lib/viral"
+
+type ViralMeta = Parameters<typeof storyPrompt>[0]
+
+const meta = (overrides: Partial<ViralMeta> = {}): ViralMeta => ({
+  channel: "pokimane",
+  createdAt: null,
+  durationMs: 30_000,
+  id: "2978435372",
+  platform: "twitch",
+  savedAt: "2026-12-05T10:00:00.000Z",
+  title: "she was right all along",
+  url: "https://www.twitch.tv/pokimane/clip/x",
+  views: 12_345,
+  ...overrides,
+})
+
+describe("viralId and viralFolderOf", () => {
+  test("round-trip a clip's folder, with or without the video name", () => {
+    const id = viralId("youtube/@Valkyrae/gH53wo7vSt4/clip.mp4")
+    expect(id).toBe(viralId("youtube/@Valkyrae/gH53wo7vSt4"))
+    expect(id).not.toContain("/")
+    expect(viralFolderOf(id)).toBe("youtube/@Valkyrae/gH53wo7vSt4")
+  })
+
+  test("refuse anything that could leave the viral root or is not a clip folder", () => {
+    for (const folder of [
+      "twitch/../x",
+      "twitch/..",
+      "../../etc/passwd",
+      "twitch/a",
+      "vimeo/a/b",
+      "twitch/a/b/c",
+    ]) {
+      expect(viralFolderOf(Buffer.from(folder).toString("base64url"))).toBeNull()
+    }
+    expect(viralFolderOf("not base64 at all!")).toBeNull()
+  })
+})
+
+describe("trackedOnly", () => {
+  test("keeps the clips of tracked channels, names compared without case", () => {
+    const clips = [
+      { meta: meta() },
+      { meta: meta({ channel: "@Valkyrae", platform: "youtube" }) },
+      { meta: meta({ channel: "xqc" }) },
+      { meta: meta({ channel: "pokimane", platform: "kick" }) },
+    ]
+    const kept = trackedOnly(clips, [
+      { name: "pokimane", platform: "twitch" },
+      { name: "@valkyrae", platform: "youtube" },
+    ])
+    expect(kept.map((clip) => `${clip.meta.platform}:${clip.meta.channel}`)).toEqual([
+      "twitch:pokimane",
+      "youtube:@Valkyrae",
+    ])
+  })
+})
+
+describe("transcriptText", () => {
+  test("starts a timestamped line every few seconds", () => {
+    const words = [
+      { startMs: 0, text: "I" },
+      { startMs: 400, text: "am" },
+      { startMs: 5200, text: "right" },
+      { startMs: 61_000, text: "see?" },
+    ]
+    expect(transcriptText(words)).toBe("[0:00] I am\n[0:05] right\n[1:01] see?")
+  })
+
+  test("is empty for a clip with no speech", () => {
+    expect(transcriptText([])).toBe("")
+  })
+})
+
+describe("storyPrompt", () => {
+  test("names the streamer, the numbers, and the words", () => {
+    const prompt = storyPrompt(meta({ channel: "@Valkyrae", platform: "youtube" }), "[0:00] hi")
+    expect(prompt).toContain("Valkyrae on YouTube: 12,345 views, 30 seconds long")
+    expect(prompt).toContain("[0:00] hi")
+    expect(prompt).not.toContain("@Valkyrae")
+  })
+
+  test("says so when there is no speech", () => {
+    expect(storyPrompt(meta({ durationMs: null }), "")).toContain("no speech was found")
+  })
+})
+
+describe("basicStory", () => {
+  test("quotes the opening and closing words", () => {
+    const spoken = Array.from({ length: 40 }, (_, index) => `w${index}`)
+    const story = basicStory(meta(), spoken)
+    expect(story.hook).toBe(`Opens on: "${spoken.slice(0, 12).join(" ")}"`)
+    expect(story.payoff).toBe(`Ends on: "${spoken.slice(-12).join(" ")}"`)
+    expect(story.setup.startsWith('In between: "w12')).toBe(true)
+    expect(story.template).toContain("30s")
+    expect(story.whyItWorked).toContain("12,345 views on Twitch")
+  })
+
+  test("falls back to the title when nothing was said", () => {
+    const story = basicStory(meta({ durationMs: null }), [])
+    expect(story.hook).toContain("she was right all along")
+    expect(story.template).toContain("a short clip")
+  })
+})
+
+describe("finishStory", () => {
+  test("tidies each field to one capped line and keeps the transcript whole", () => {
+    const long = "word ".repeat(200)
+    const story = finishStory(
+      {
+        hook: "  a\n\nhook ",
+        payoff: long,
+        setup: "s",
+        template: "t",
+        titleIdea: "x".repeat(150),
+        whyItWorked: "w",
+      },
+      "[0:00] a\n[0:05] b",
+      "ai",
+    )
+    expect(story.hook).toBe("a hook")
+    expect(story.payoff.length).toBeLessThanOrEqual(400)
+    expect(story.payoff.endsWith("...")).toBe(true)
+    expect(story.titleIdea.length).toBe(100)
+    expect(story.transcript).toBe("[0:00] a\n[0:05] b")
+    expect(story.by).toBe("ai")
+  })
+})
+
+describe("viralStorySchema", () => {
+  test("asks for every field the story stores, except who wrote it and the transcript", () => {
+    expect(viralStorySchema.required).toEqual([
+      "hook",
+      "payoff",
+      "setup",
+      "template",
+      "titleIdea",
+      "whyItWorked",
+    ])
+  })
+})
+
+describe("idleFetch", () => {
+  test("is a fresh state each time", () => {
+    const first = idleFetch()
+    first.saved = 3
+    expect(idleFetch().saved).toBe(0)
+    expect(idleFetch().status).toBe("idle")
+  })
+})
