@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm"
 
 import { clipValues } from "@/lib/clips"
 import { planRecording, recordingStatus, streamKey } from "@/lib/recording"
+import { onShutdown } from "@/lib/shutdown"
 
 type Recording = {
   live: boolean
@@ -12,7 +13,6 @@ type Recording = {
 }
 
 declare global {
-  var recorderStarted: boolean | undefined
   var recordings: Map<string, Recording> | undefined
 }
 
@@ -87,17 +87,9 @@ export const stopRecorder = () => {
   recordings.clear()
 }
 
-// The recordings are child processes of this one, and a plain kill would orphan them, so both exits stop them first. Registered only where recording is on, so every other deployment keeps the runtime's own signal handling.
+// The recordings are child processes of this one, and a plain kill would orphan them, so the shutdown hook stops them first.
 export const startRecorder = () => {
   if (!recorderAvailable()) return
-  if (!globalThis.recorderStarted) {
-    globalThis.recorderStarted = true
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      process.once(signal, () => {
-        stopRecorder()
-        process.exit(0)
-      })
-    }
-  }
+  onShutdown(stopRecorder)
   syncRecorder().catch((error) => console.error(`[recorder] could not start: ${error}`))
 }

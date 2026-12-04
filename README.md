@@ -75,3 +75,15 @@ Each streamer answers a `status`: `live` (being recorded now), `offline` (enable
 ### Recorder
 
 Set `RECORDER_ENABLED=true` beside `CLIPS_DIR` and the API records every enabled streamer itself, the same way `bun run clip` does: it starts at boot, follows every add, pause, resume and remove, and stops its ffmpeg and streamlink processes when the API exits. A clip it cuts is saved under `CLIPS_DIR` and lands in the dashboard for everyone tracking that streamer, with no import step. One stream is recorded once however many people track it. It needs ffmpeg and streamlink on the machine and a process that stays up, so leave it off on a serverless host.
+
+### Past streams in the API
+
+The same switch lets the API clip a stream that already ended. Jobs run one at a time, and each clip lands in the library as it is cut:
+
+| Route                     | What it does                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/vods`        | Lists your jobs, newest first, each with its `status` (`queued`, `running`, `done`, `failed`, `canceled`), a `progress` line while it runs, and its `clipCount`                                                                  |
+| `POST /api/v1/vods`       | Queues a YouTube, Twitch or Kick VOD link from `{ "url": "..." }`. `sectionStart` and `sectionEnd` (seconds, both or neither) limit it to part of the stream, and `maxClips` (1 to 20, default 5) caps how many moments it keeps |
+| `DELETE /api/v1/vods/:id` | Removes a job from the list, stopping it first if it is still queued or running. Clips it already cut stay                                                                                                                       |
+
+Jobs live in the API's memory, not the database: after a restart the list is empty, and a job that was running is gone, though its clips are kept. The downloaded source video is deleted when a job ends, fails or is canceled.
