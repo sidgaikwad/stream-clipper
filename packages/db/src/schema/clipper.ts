@@ -1,0 +1,69 @@
+import {
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core"
+
+import { user } from "@/schema/auth"
+
+// A streamer the owner tracks. The name is the handle the clipper takes: lowercase for Twitch and Kick, "@Handle" for YouTube.
+export const channel = pgTable(
+  "channel",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    name: text("name").notNull(),
+    enabled: boolean("enabled").default(true).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    unique("channel_userId_platform_name_unique").on(table.userId, table.platform, table.name),
+  ],
+)
+
+// One cut clip. The video stays in storage: fileKey is its path under the clips root, never a URL, so storage can move without rewriting rows.
+export const clip = pgTable(
+  "clip",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // Null for a clip from a channel that is not tracked, or whose channel was removed since; channelName keeps the row readable.
+    channelId: text("channel_id").references(() => channel.id, { onDelete: "set null" }),
+    channelName: text("channel_name").notNull(),
+    platform: text("platform").notNull(),
+    fileKey: text("file_key").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    // Null for a VOD clip, which has no wall-clock moment of its own.
+    startedAt: timestamp("started_at"),
+    // Both null for a live clip: the past stream the clip came from, and where in it the clip starts.
+    sourceUrl: text("source_url"),
+    sourceOffsetMs: integer("source_offset_ms"),
+    signal: text("signal").notNull(),
+    spikeBaseline: doublePrecision("spike_baseline").notNull(),
+    spikeValue: doublePrecision("spike_value").notNull(),
+    // All three null until the AI has rated the clip.
+    reviewReason: text("review_reason"),
+    reviewScore: integer("review_score"),
+    reviewTitle: text("review_title"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("clip_channelId_idx").on(table.channelId),
+    index("clip_userId_createdAt_idx").on(table.userId, table.createdAt),
+    unique("clip_userId_fileKey_unique").on(table.userId, table.fileKey),
+  ],
+)
