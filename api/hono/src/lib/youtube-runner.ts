@@ -39,7 +39,7 @@ export type Upload = {
   videoId: string | null
 }
 
-type UploadPlan = { description: string }
+type UploadPlan = { description: string; tags: string[] }
 
 declare global {
   var youtubeAborts: Map<string, AbortController> | undefined
@@ -205,6 +205,7 @@ const run = async (upload: Upload, plan: UploadPlan) => {
       file,
       privacy: upload.requestedPrivacy,
       signal: abort.signal,
+      tags: plan.tags,
       title: upload.title,
     })
     upload.privacy = result.privacy
@@ -243,6 +244,7 @@ export const enqueueUpload = async (input: {
   description: string
   privacy: YoutubePrivacy
   shortId: string
+  tags: string[]
   title: string
   userId: string
 }): Promise<string | Upload> => {
@@ -270,7 +272,7 @@ export const enqueueUpload = async (input: {
     videoId: null,
   }
   uploads.set(upload.id, upload)
-  plans.set(upload.id, { description: input.description })
+  plans.set(upload.id, { description: input.description, tags: input.tags })
   onShutdown(abortAll)
   pump()
   return upload

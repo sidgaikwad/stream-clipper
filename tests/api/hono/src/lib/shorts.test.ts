@@ -13,6 +13,7 @@ const entries = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ clipId: `clip-${index}` }))
 
 const job = (id: string, status: ShortJob["status"], minute: number): ShortJob => ({
+  clipIds: ["clip-a", "clip-b"],
   createdAt: new Date(2026, 11, 4, 16, minute),
   entryCount: 6,
   error: null,
@@ -100,6 +101,12 @@ describe("savedShort and restoredShort", () => {
       userId: "user-1",
     })
     expect(restored!.createdAt).toEqual(original.createdAt)
+    expect(restored!.clipIds).toEqual(["clip-a", "clip-b"])
+  })
+
+  test("reads a record written before clip ids were kept", () => {
+    const { clipIds: _clipIds, ...older } = savedShort(job("a", "done", 3))
+    expect(restoredShort(older)?.clipIds).toEqual([])
   })
 
   test("ignores a file that is not one of ours", () => {

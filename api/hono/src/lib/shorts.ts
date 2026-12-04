@@ -5,6 +5,8 @@ export type ShortTemplate = (typeof SHORT_TEMPLATES)[number]
 export type ShortStatus = (typeof SHORT_STATUSES)[number]
 
 export type ShortJob = {
+  // Empty for a Short made before these were kept.
+  clipIds: string[]
   createdAt: Date
   entryCount: number
   error: string | null
@@ -31,7 +33,10 @@ export type ShortRequest = {
 }
 
 // What a finished Short keeps beside its video, so the list survives a restart.
-export type SavedShort = Pick<ShortJob, "entryCount" | "id" | "template" | "title" | "userId"> & {
+export type SavedShort = Pick<
+  ShortJob,
+  "clipIds" | "entryCount" | "id" | "template" | "title" | "userId"
+> & {
   createdAt: string
 }
 
@@ -79,6 +84,7 @@ export const nextShort = (jobs: Iterable<ShortJob>) => {
 }
 
 export const savedShort = (job: ShortJob): SavedShort => ({
+  clipIds: job.clipIds,
   createdAt: job.createdAt.toISOString(),
   entryCount: job.entryCount,
   id: job.id,
@@ -103,6 +109,9 @@ export const restoredShort = (value: unknown): ShortJob | null => {
     return null
   }
   return {
+    clipIds: Array.isArray(saved.clipIds)
+      ? saved.clipIds.filter((id): id is string => typeof id === "string")
+      : [],
     createdAt,
     entryCount: saved.entryCount,
     error: null,
