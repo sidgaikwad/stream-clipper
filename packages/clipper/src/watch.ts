@@ -31,6 +31,9 @@ export type WatchOptions = {
   source: LiveSource
 }
 
+// How much of the stream stays on disk to cut from. A clip is cut about 70 seconds after the oldest moment it needs (30s pre-roll, the 10s window, 15s post-roll, one segment and a margin), so 3 minutes leaves room for a late detection while keeping each live stream to about 100 MB.
+export const BUFFER_MS = 3 * 60_000
+
 export const watch = (options: WatchOptions) => {
   const {
     ai,
@@ -61,7 +64,7 @@ export const watch = (options: WatchOptions) => {
   let recording = false
 
   const stopRecorder = startRecorder({
-    bufferMs: 10 * 60_000,
+    bufferMs: BUFFER_MS,
     dir: segmentsDir,
     log,
     name,

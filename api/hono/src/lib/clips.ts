@@ -33,6 +33,25 @@ export const clipPath = (root: string, fileKey: string) => {
   return path.startsWith(base + sep) ? path : null
 }
 
+const DAY_MS = 24 * 60 * 60_000
+
+// Clips saved before this moment are past keeping. Null when clips are kept forever.
+export const retentionCutoff = (now: number, days: number) =>
+  days > 0 ? now - days * DAY_MS : null
+
+// The clip files to delete: saved before the cutoff, and not behind any Short, since writing a Short's title and description reads its clips. Rows are every row over those files, one per owner.
+export const expiredClips = (
+  stored: { fileKey: string; savedAt: number }[],
+  rows: { fileKey: string; id: string }[],
+  inShorts: ReadonlySet<string>,
+  cutoff: number,
+) => {
+  const kept = new Set(rows.filter((row) => inShorts.has(row.id)).map((row) => row.fileKey))
+  return stored
+    .filter((clip) => clip.savedAt < cutoff && !kept.has(clip.fileKey))
+    .map((clip) => clip.fileKey)
+}
+
 // The one byte range a player asks for. Null means the header is absent or unusable and the whole file answers; "unsatisfiable" is a 416.
 export const parseRange = (header: string | undefined, size: number) => {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? "")
