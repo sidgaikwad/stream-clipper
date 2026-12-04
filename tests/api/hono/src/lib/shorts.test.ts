@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  editNames,
   isBackgroundFile,
   nextShort,
   restoredShort,
@@ -15,6 +16,7 @@ const entries = (count: number) =>
 const job = (id: string, status: ShortJob["status"], minute: number): ShortJob => ({
   clipIds: ["clip-a", "clip-b"],
   createdAt: new Date(2026, 11, 4, 16, minute),
+  edits: ["captions", "voiceover"],
   entryCount: 6,
   error: null,
   finishedAt: null,
@@ -69,6 +71,28 @@ describe("shortProblem", () => {
   })
 })
 
+describe("shortProblem with edits", () => {
+  test("keeps fast cuts to the one-clip templates", () => {
+    const cuts = { cuts: true }
+    expect(
+      shortProblem({ edits: cuts, entries: entries(1), template: "full", title: "Rant" }, []),
+    ).toBeNull()
+    expect(
+      shortProblem({ edits: cuts, entries: entries(3), template: "float", title: "Top 3" }, []),
+    ).toBe("Fast cuts work on one-clip templates.")
+  })
+})
+
+describe("editNames", () => {
+  test("lists the edits turned on, A to Z", () => {
+    expect(editNames({ captions: true, cuts: false, voiceover: { intro: "" } })).toEqual([
+      "captions",
+      "voiceover",
+    ])
+    expect(editNames({})).toEqual([])
+  })
+})
+
 describe("isBackgroundFile", () => {
   test("takes video files in the folder itself and nothing else", () => {
     expect(isBackgroundFile("gameplay.mp4")).toBe(true)
@@ -102,6 +126,13 @@ describe("savedShort and restoredShort", () => {
     })
     expect(restored!.createdAt).toEqual(original.createdAt)
     expect(restored!.clipIds).toEqual(["clip-a", "clip-b"])
+    expect(restored!.edits).toEqual(["captions", "voiceover"])
+  })
+
+  test("reads a record written before edits were kept, and drops edits it does not know", () => {
+    const { edits: _edits, ...older } = savedShort(job("a", "done", 3))
+    expect(restoredShort(older)?.edits).toEqual([])
+    expect(restoredShort({ ...older, edits: ["cuts", "glitter"] })?.edits).toEqual(["cuts"])
   })
 
   test("reads a record written before clip ids were kept", () => {

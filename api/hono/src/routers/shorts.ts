@@ -1,8 +1,6 @@
-import { dirname, join } from "node:path"
-
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
-import { askClaude } from "@packages/clipper"
+import { askClaude, DEFAULT_VOICE, VOICES, type VoiceId } from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
@@ -18,15 +16,8 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
-import {
-  basicCopy,
-  chatSample,
-  copyPrompt,
-  copySchema,
-  finishCopy,
-  type ClaudeCopy,
-  type CopyClip,
-} from "@/lib/publish-copy"
+import { basicCopy, copyPrompt, copySchema, finishCopy, type ClaudeCopy } from "@/lib/publish-copy"
+import { copyClips, whyNoAi, writeVoiceover } from "@/lib/short-copy"
 import {
   enqueueShort,
   findShort,
@@ -37,17 +28,22 @@ import {
   shortVideo,
 } from "@/lib/short-runner"
 import {
+  editNames,
   MAX_ENTRIES,
+  SHORT_EDITS,
   SHORT_STATUSES,
   SHORT_TEMPLATES,
   shortProblem,
   type ShortJob,
 } from "@/lib/shorts"
 import { videoResponse, videoResponses } from "@/lib/stream"
-import { errorSummary } from "@/lib/vods"
+import { MAX_LINE_WORDS } from "@/lib/voiceover"
+
+const VOICE_IDS = VOICES.map((voice) => voice.id) as [VoiceId, ...VoiceId[]]
 
 const shortSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T16:40:00.000Z" }),
+  edits: z.array(z.enum(SHORT_EDITS)).meta({ example: ["captions", "cuts", "voiceover"] }),
   entryCount: z.number().meta({ example: 6 }),
   error: z.string().nullable().meta({ example: null }),
   finishedAt: z
@@ -66,8 +62,29 @@ const listQuerySchema = z.object({
   perPage: z.coerce.number().int().min(1).max(100).default(50),
 })
 
+// A line is held to the words a voice reads in about three seconds; the characters allow for long words.
+const lineSchema = z
+  .string()
+  .trim()
+  .max(MAX_LINE_WORDS * 16)
+  .default("")
+
 const createSchema = z.object({
   background: z.string().trim().max(200).optional(),
+  edits: z
+    .object({
+      captions: z.boolean().default(false),
+      cuts: z.boolean().default(false),
+      // Lines left empty are written when the render starts, by Claude when it is signed in.
+      voiceover: z
+        .object({
+          intro: lineSchema,
+          outro: lineSchema,
+          voice: z.enum(VOICE_IDS).default(DEFAULT_VOICE),
+        })
+        .optional(),
+    })
+    .optional(),
   entries: z
     .array(
       z.object({
@@ -95,6 +112,7 @@ const unavailable = () => new ApiError(404, "NOT_FOUND", "This server does not r
 // Named field by field: the job also carries its owner, which the reply does not document.
 const asShort = (job: ShortJob) => ({
   createdAt: job.createdAt.toISOString(),
+  edits: job.edits,
   entryCount: job.entryCount,
   error: job.error,
   finishedAt: job.finishedAt ? job.finishedAt.toISOString() : null,
@@ -118,53 +136,21 @@ const suggestionSchema = z.object({
   title: z.string().meta({ example: "xQc did not see that coming #shorts" }),
 })
 
-// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video. A clip removed since is left out.
-const copyClips = async (userId: string, clipIds: string[]): Promise<CopyClip[]> => {
-  if (!clipIds.length) return []
-  const rows = await db
-    .select({
-      channelName: clip.channelName,
-      fileKey: clip.fileKey,
-      id: clip.id,
-      platform: clip.platform,
-      reviewReason: clip.reviewReason,
-      reviewTitle: clip.reviewTitle,
-    })
-    .from(clip)
-    .where(and(eq(clip.userId, userId), inArray(clip.id, clipIds)))
-  const byId = new Map(rows.map((row) => [row.id, row]))
-  const clips: CopyClip[] = []
-  for (const id of clipIds) {
-    const row = byId.get(id)
-    if (!row) continue
-    const video = env.CLIPS_DIR ? clipPath(env.CLIPS_DIR, row.fileKey) : null
-    const meta = video ? Bun.file(join(dirname(video), "meta.json")) : null
-    const saved =
-      meta && (await meta.exists())
-        ? ((await meta.json().catch(() => null)) as { chat?: { text?: string }[] } | null)
-        : null
-    const chat = (saved?.chat ?? []).map((message) => String(message.text ?? ""))
-    clips.push({
-      channelName: row.channelName,
-      chat: chatSample(chat),
-      platform: row.platform,
-      reviewReason: row.reviewReason,
-      reviewTitle: row.reviewTitle,
-    })
-  }
-  return clips
-}
+const voiceoverRequestSchema = z.object({
+  clipIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_ENTRIES),
+  template: z.enum(SHORT_TEMPLATES),
+  title: z.string().trim().max(80).default(""),
+})
 
-const whyNoAi = (error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error)
-  if (/ENOENT|not found|No such file/i.test(message) && !/claude:/.test(message)) {
-    return "The Claude CLI is not installed on this machine."
-  }
-  if (/authenticate|login|logged in|expired/i.test(message)) {
-    return "Claude is not signed in on this machine. Run claude, then /login."
-  }
-  return `Claude could not write it: ${errorSummary(error)}`
-}
+const voiceoverSchema = z.object({
+  intro: z.string().meta({ example: "Nobody in xqc's chat saw this coming." }),
+  outro: z.string().meta({ example: "Chat is still recovering." }),
+  reason: z
+    .string()
+    .nullable()
+    .meta({ example: "Claude is not signed in on this machine. Run claude, then /login." }),
+  source: z.enum(["ai", "basic"]).meta({ example: "ai" }),
+})
 
 // Key by key, A to Z, so the reply reads the same whichever path wrote it.
 const ordered = (suggestion: {
@@ -275,7 +261,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; full and split take one clip, and split also needs background footage. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; full and split take one clip, and split also needs background footage. edits turns on fast cuts (full and split), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -344,9 +330,12 @@ const { data, error } = await unwrap(
         })
       }
 
+      const clipIds = request.entries.map((entry) => entry.clipId)
+      const title = request.title ?? ""
       const job: ShortJob = {
-        clipIds: request.entries.map((entry) => entry.clipId),
+        clipIds,
         createdAt: new Date(),
+        edits: request.edits ? editNames(request.edits) : [],
         entryCount: entries.length,
         error: null,
         finishedAt: null,
@@ -354,16 +343,80 @@ const { data, error } = await unwrap(
         progress: null,
         status: "queued",
         template: request.template,
-        title: request.title ?? "",
+        title,
         userId,
       }
+      const voiceover = request.edits?.voiceover
       enqueueShort(job, {
         background: request.background,
+        edits: request.edits && {
+          captions: request.edits.captions,
+          cuts: request.edits.cuts,
+          voiceover: voiceover
+            ? {
+                lines: async () =>
+                  voiceover.intro || voiceover.outro
+                    ? voiceover
+                    : writeVoiceover(userId, clipIds, title, request.template),
+                voice: voiceover.voice,
+              }
+            : null,
+        },
         entries,
         secondsPerEntry: request.secondsPerEntry,
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })
       return c.json({ data: { short: asShort(job) } })
+    },
+  )
+  .post(
+    "/voiceover",
+    describeRoute({
+      tags: ["Shorts"],
+      description:
+        "Write the voiceover for a Short from its clips: a hook read over the start and a line to close on, each at most 10 words. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(
+  apiClient.v1.shorts.voiceover.$post({
+    json: { clipIds: [clipId], template: "full", title: "He did not see that coming" },
+  }),
+)`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ voiceover: voiceoverSchema }) })),
+            },
+          },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+      },
+    }),
+    sValidator("json", voiceoverRequestSchema, invalid),
+    async (c) => {
+      const { clipIds, template, title } = c.req.valid("json")
+      const written = await writeVoiceover(c.get("user").id, clipIds, title, template)
+      return c.json({
+        data: {
+          voiceover: {
+            intro: written.intro,
+            outro: written.outro,
+            reason: written.reason,
+            source: written.source,
+          },
+        },
+      })
     },
   )
   .post(
