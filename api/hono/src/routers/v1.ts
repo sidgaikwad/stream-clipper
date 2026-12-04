@@ -10,6 +10,7 @@ import { channelsRouter } from "@/routers/channels"
 import { clipsRouter } from "@/routers/clips"
 import { instagramRouter } from "@/routers/instagram"
 import { shortsRouter } from "@/routers/shorts"
+import { viralRouter } from "@/routers/viral"
 import { vodsRouter } from "@/routers/vods"
 import { youtubeRouter } from "@/routers/youtube"
 
@@ -130,5 +131,6 @@ const { data, error } = await unwrap(apiClient.v1.user.$get())`,
   .route("/clips", clipsRouter)
   .route("/instagram", instagramRouter)
   .route("/shorts", shortsRouter)
+  .route("/viral", viralRouter)
   .route("/vods", vodsRouter)
   .route("/youtube", youtubeRouter)
