@@ -267,8 +267,8 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
           setOpen(true)
         }}
       >
-        <RiUploadCloud2Line />
-        Upload
+        <RiYoutubeLine />
+        YouTube
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-svh overflow-y-auto sm:max-w-md">

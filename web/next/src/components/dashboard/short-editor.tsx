@@ -14,6 +14,12 @@ import type { InferResponseType } from "hono/client"
 import * as React from "react"
 
 import {
+  InstagramAccounts,
+  PostButton,
+  ShortPosts,
+  useInstagramPosts,
+} from "@/components/dashboard/instagram-post"
+import {
   ShortUploads,
   UploadButton,
   useYoutubeUploads,
@@ -53,6 +59,10 @@ import { VOD_STATUS_LABELS } from "@/lib/vods"
 
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
 type Short = InferResponseType<typeof apiClient.v1.shorts.$get, 200>["data"]["shorts"][number]
+type Post = InferResponseType<
+  typeof apiClient.v1.instagram.posts.$get,
+  200
+>["data"]["posts"][number]
 type Upload = InferResponseType<
   typeof apiClient.v1.youtube.uploads.$get,
   200
@@ -209,10 +219,12 @@ function EntryRow({
 
 function ShortRow({
   onRemove,
+  posts,
   short,
   uploads,
 }: {
   onRemove: () => void
+  posts: Post[]
   short: Short
   uploads: Upload[]
 }) {
@@ -241,10 +253,17 @@ function ShortRow({
               : `${short.entryCount} ${short.entryCount === 1 ? "clip" : "clips"} · ${relativeTime(short.createdAt, new Date())}`}
         </ItemDescription>
         <ShortUploads uploads={uploads} />
+        <ShortPosts posts={posts} />
       </ItemContent>
       <ItemActions>
         {short.status === "done" && (
-          <UploadButton shortId={short.id} shortTitle={short.title ? short.title : template.name} />
+          <>
+            <UploadButton
+              shortId={short.id}
+              shortTitle={short.title ? short.title : template.name}
+            />
+            <PostButton shortId={short.id} />
+          </>
         )}
         {short.status === "done" ? (
           <Button
@@ -379,6 +398,9 @@ export function ShortEditor() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: SHORTS_KEY }),
   })
 
+  const instagramPosts = useInstagramPosts()
+  const postsOf = (shortId: string) =>
+    instagramPosts.data ? instagramPosts.data.filter((post) => post.shortId === shortId) : []
   const youtubeUploads = useYoutubeUploads()
   const uploadsOf = (shortId: string) =>
     youtubeUploads.data ? youtubeUploads.data.filter((upload) => upload.shortId === shortId) : []
@@ -572,6 +594,13 @@ export function ShortEditor() {
         <YoutubeChannels />
       </section>
 
+      <section aria-labelledby="instagram-heading" className="mb-10">
+        <h2 id="instagram-heading" className="mb-3 font-medium">
+          Instagram accounts
+        </h2>
+        <InstagramAccounts />
+      </section>
+
       <section aria-labelledby="made-heading">
         <h2 id="made-heading" className="mb-3 font-medium">
           Your Shorts
@@ -593,6 +622,7 @@ export function ShortEditor() {
               <ShortRow
                 key={short.id}
                 short={short}
+                posts={postsOf(short.id)}
                 uploads={uploadsOf(short.id)}
                 onRemove={() => remove.mutate(short.id)}
               />
