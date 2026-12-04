@@ -103,6 +103,26 @@ Things YouTube decides, not this app:
 
 The refresh token is stored unencrypted in `youtube_channel`, which is acceptable while the database is on your own machine and must change before this is hosted for anyone else.
 
+### Posting to Instagram
+
+The API can post a finished Short to Instagram as a Reel, sending the video straight from this machine, so nothing here has to be reachable from the internet. It uses the Instagram API with Facebook Login, which needs:
+
+1. An Instagram **professional** account (Creator or Business, a free switch in the Instagram app), linked to a **Facebook Page** you manage.
+2. A Meta app of type **Business** at [developers.facebook.com/apps](https://developers.facebook.com/apps), with the **Instagram** product set up for API setup with Facebook login, and **Facebook Login for Business**. Under its settings, add the valid OAuth redirect URI `HONO_APP_URL` followed by `/api/instagram/callback` (with `bun run dashboard` on the defaults, `http://localhost:4310/api/instagram/callback`).
+3. The app's ID and secret in `.env` as `META_APP_ID` and `META_APP_SECRET`, then a restart.
+
+While the app is in development mode only people with a role on it can connect, which is enough for your own accounts.
+
+| Route                                   | What it does                                                                                                                                                                                   |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/instagram/accounts`        | Lists your connected accounts, and `configured`: whether the Meta app above is set                                                                                                             |
+| `POST /api/v1/instagram/connect`        | Answers the Facebook Login page; Facebook returns to `/api/instagram/callback`, which stores every Instagram professional account linked to a Page you manage and goes back to the Shorts page |
+| `DELETE /api/v1/instagram/accounts/:id` | Disconnects an account here                                                                                                                                                                    |
+| `GET /api/v1/instagram/posts`           | Lists your Reels with their status and Instagram link                                                                                                                                          |
+| `POST /api/v1/instagram/posts`          | Posts a finished Short from `{ shortId, accountId, caption }`, one at a time                                                                                                                   |
+
+A post uploads the video, waits while Instagram processes it (checking every 15 seconds, up to 10 minutes), publishes it and reads back its link. Instagram allows 50 posts through the API in 24 hours, and a caption of 2,200 characters with at most 30 hashtags and 20 @mentions. The account keeps its Page's token, which Meta issues with no expiry; like the YouTube one it is stored unencrypted, which is acceptable while the database is on your own machine.
+
 ### Dashboard
 
 Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.

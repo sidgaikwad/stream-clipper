@@ -4,6 +4,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
+import { shortsPage } from "@/lib/connect"
 import {
   ApiError,
   authErrorResponses,
@@ -28,9 +29,7 @@ import {
   finishConnect,
   listChannels,
   listUploads,
-  shortsPage,
-  startConnect,
-  takeState,
+  youtubeStates,
   youtubeClient,
   type Upload,
 } from "@/lib/youtube-runner"
@@ -171,7 +170,7 @@ if (data) window.location.assign(data.url)`),
     (c) => {
       const client = youtubeClient()
       if (!client) throw notSetUp()
-      return c.json({ data: { url: authorizeUrl(client, startConnect(c.get("user").id)) } })
+      return c.json({ data: { url: authorizeUrl(client, youtubeStates.start(c.get("user").id)) } })
     },
   )
   .delete(
@@ -300,7 +299,7 @@ export const youtubeCallbackRouter = new Hono().get(
         youtube: "error",
       })
     }
-    const userId = state ? takeState(state) : null
+    const userId = state ? youtubeStates.take(state) : null
     if (!userId || !code) {
       return back({ message: "That sign-in link expired. Try connecting again.", youtube: "error" })
     }

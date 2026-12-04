@@ -16,6 +16,7 @@ import { rateLimiterMiddleware, requireFeature } from "@/middlewares"
 import {
   agentsRouter,
   authRouter,
+  instagramCallbackRouter,
   v1Router,
   waitlistRouter,
   youtubeCallbackRouter,
@@ -152,6 +153,7 @@ socket.addEventListener("message", (event) => {
   )
   .route("/agents", agentsRouter)
   .route("/auth", authRouter)
+  .route("/instagram", instagramCallbackRouter)
   .route("/v1", v1Router)
   .route("/waitlist", waitlistRouter)
   .route("/youtube", youtubeCallbackRouter)
