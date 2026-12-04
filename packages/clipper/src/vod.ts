@@ -4,7 +4,14 @@ import { join, relative, sep } from "node:path"
 import type { AiBackend } from "@/ai"
 import type { ChatMessage } from "@/chat"
 import { cutFile } from "@/cutter"
-import { defaultDetectorOptions, spikeStrength, type DetectorOptions, type Spike } from "@/detector"
+import {
+  chatDeviation,
+  defaultDetectorOptions,
+  isChatSpike,
+  spikeStrength,
+  type DetectorOptions,
+  type Spike,
+} from "@/detector"
 import type { StoredClip } from "@/library"
 import {
   defaultLoudnessOptions,
@@ -42,6 +49,13 @@ export type VodOptions = {
 
 const MIN_CHAT_MESSAGES = 200
 
+// A VOD is ranked rather than gated: every moment that stands out at all is a candidate and the strongest ones win, so the bar sits lower than the live detector's and the learning period is shorter.
+export const vodDetectorOptions: DetectorOptions = {
+  ...defaultDetectorOptions,
+  threshold: 3,
+  warmupMs: 60_000,
+}
+
 const firstAfter = (times: number[], t: number) => {
   let lo = 0
   let hi = times.length
@@ -62,21 +76,26 @@ export const selectPeaks = (candidates: Spike[], separationMs: number) => {
 }
 
 export const chatSpikes = (chat: ChatMessage[], durationMs: number, options: DetectorOptions) => {
-  const { baselineMs, cooldownMs, minMessages, multiplier, warmupMs, windowMs } = options
+  const { baselineMs, cooldownMs, warmupMs, windowMs } = options
   const times = chat.map((m) => m.at).sort((a, b) => a - b)
+  const between = (from: number, to: number) => firstAfter(times, to) - firstAfter(times, from)
   const candidates: Spike[] = []
   for (let now = Math.max(warmupMs, windowMs + 2_000); now <= durationMs; now += 2_000) {
     const windowStart = now - windowMs
-    const baselineStart = Math.max(0, windowStart - baselineMs)
-    const messages = firstAfter(times, now) - firstAfter(times, windowStart)
-    const before = firstAfter(times, windowStart) - firstAfter(times, baselineStart)
-    const baseline = (before / (windowStart - baselineStart)) * windowMs
-    if (messages >= minMessages && messages >= baseline * multiplier) {
+    const messages = between(windowStart, now)
+    // The same windows the live detector keeps: as many full ones as fit in the baseline before this window.
+    const buckets = Math.floor(Math.min(baselineMs, windowStart) / windowMs)
+    const counts = Array.from({ length: buckets }, (_, bucket) =>
+      between(windowStart - (bucket + 1) * windowMs, windowStart - bucket * windowMs),
+    )
+    const norm = chatDeviation(messages, counts)
+    if (isChatSpike(messages, norm, options)) {
       candidates.push({
         at: windowStart,
-        baseline,
+        baseline: norm.baseline,
         detectedAt: now,
         signal: "chat",
+        strength: norm.strength,
         value: messages,
       })
     }
@@ -104,6 +123,16 @@ export const audioSpikes = (samples: LoudnessSample[], options: LoudnessOptions)
     }
   }
   return selectPeaks(candidates, cooldownMs)
+}
+
+// Tops up the chosen moments with the strongest extra ones, skipping any that sit on top of a moment already chosen. The two lists are ranked by different measures, so the chosen ones are never displaced.
+export const fillPeaks = (chosen: Spike[], extra: Spike[], max: number, separationMs: number) => {
+  const filled = [...chosen]
+  for (const candidate of [...extra].sort((a, b) => spikeStrength(b) - spikeStrength(a))) {
+    if (filled.length >= max) break
+    if (filled.every((s) => Math.abs(s.at - candidate.at) >= separationMs)) filled.push(candidate)
+  }
+  return filled.sort((a, b) => a.at - b.at)
 }
 
 export const pickBest = (spikes: Spike[], max: number) =>
@@ -203,31 +232,29 @@ export const processVod = async (options: VodOptions) => {
     }
 
     progress("Finding the best moments")
-    let spikes: Spike[]
+    const detector = { ...vodDetectorOptions, ...options.detector }
+    let best: Spike[] = []
     if (chat.length >= MIN_CHAT_MESSAGES) {
       log(`finding chat peaks in ${chat.length} messages...`)
-      spikes = chatSpikes(chat, durationMs, {
-        ...defaultDetectorOptions,
-        multiplier: 1.5,
-        warmupMs: 60_000,
-        ...options.detector,
-      })
+      best = pickBest(chatSpikes(chat, durationMs, detector), maxClips)
+      log(`chat gave ${best.length} of ${maxClips} moments`)
     } else {
-      log(
-        chat.length
-          ? "too little chat, using audio peaks instead..."
-          : "no chat replay, finding audio peaks...",
-      )
-      spikes = audioSpikes(await measureLoudness(file), {
+      log(chat.length ? "too little chat to judge by" : "no chat replay")
+    }
+    // A chat that is already flat out cannot rise much, so it may name fewer moments than were asked for; the loudest moments fill the rest.
+    if (best.length < maxClips) {
+      log("finding audio peaks...")
+      const audio = audioSpikes(await measureLoudness(file), {
         ...defaultLoudnessOptions,
         thresholdDb: 4,
         warmupMs: 60_000,
         ...options.loudness,
       })
+      const filled = fillPeaks(best, audio, maxClips, detector.cooldownMs)
+      log(`audio added ${filled.length - best.length} of ${audio.length} peaks`)
+      best = filled
     }
-
-    const best = pickBest(spikes, maxClips)
-    log(`found ${spikes.length} peaks, cutting the best ${best.length}`)
+    log(`cutting ${best.length} clips`)
 
     const clips: ClipMeta[] = []
     for (const [index, spike] of best.entries()) {

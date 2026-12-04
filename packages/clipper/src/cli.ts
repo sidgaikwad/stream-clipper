@@ -19,6 +19,7 @@ const { positionals, values } = parseArgs({
     out: { default: "clips", type: "string" },
     quality: { type: "string" },
     section: { type: "string" },
+    threshold: { type: "string" },
     warmup: { type: "string" },
   },
 })
@@ -29,14 +30,15 @@ Sources (mix and match, live channels run at the same time):
   xqc  or  twitch:xqc  or  https://twitch.tv/xqc            Twitch live (chat spikes)
   kick:xqc  or  https://kick.com/xqc                        Kick live (audio spikes)
   youtube:@IShowSpeed  or  https://youtube.com/@IShowSpeed  YouTube live (chat spikes)
-  https://youtube.com/watch?v=...                           YouTube VOD (chat replay)
+  https://youtube.com/watch?v=...                           YouTube VOD (chat replay, then audio)
   https://twitch.tv/videos/...  or  https://kick.com/<ch>/videos/...   VOD (audio spikes)
 
 Options:
   --ai claude|ollama|none   who rates clips (default: claude, your logged-in Claude CLI)
   --out <dir>               where clips are saved (default: ./clips)
-  --multiplier <n>          how many times busier than normal chat must be (default: 3 live, 1.5 VOD)
-  --min-messages <n>        minimum chat messages in 10s to count as a spike (default: 15)
+  --threshold <n>           how far above its own normal swing chat must rise; lower finds more (default: 4 live, 3 VOD)
+  --multiplier <n>          floor under that: chat must be at least this many times its normal pace (default: 1.2)
+  --min-messages <n>        floor under that: fewest chat messages in 10s that can count (default: 5)
   --audio-threshold <dB>    how much louder than normal audio must be (default: 8 live, 4 VOD)
   --warmup <seconds>        seconds to learn the normal pace first (default: 120 live, 60 VOD)
   --quality <list>          live stream quality preference (default: 720p60,720p,best)
@@ -80,6 +82,7 @@ const common = {
   detector: defined({
     minMessages: number(values["min-messages"]),
     multiplier: number(values.multiplier),
+    threshold: number(values.threshold),
     warmupMs,
   }),
   loudness: defined({ thresholdDb: number(values["audio-threshold"]), warmupMs }),

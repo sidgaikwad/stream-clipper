@@ -4,6 +4,7 @@ import type { Spike } from "../../../../packages/clipper/src/detector"
 import {
   audioSpikes,
   chatSpikes,
+  fillPeaks,
   pickBest,
   selectPeaks,
 } from "../../../../packages/clipper/src/vod"
@@ -12,7 +13,8 @@ const options = {
   baselineMs: 60_000,
   cooldownMs: 30_000,
   minMessages: 5,
-  multiplier: 3,
+  multiplier: 1.2,
+  threshold: 3,
   warmupMs: 30_000,
   windowMs: 10_000,
 }
@@ -28,6 +30,45 @@ describe("chatSpikes", () => {
     expect(spikes[0]).toMatchObject({ signal: "chat" })
     expect(spikes[0]!.at).toBeGreaterThanOrEqual(190_000)
     expect(spikes[0]!.at).toBeLessThanOrEqual(210_000)
+  })
+})
+
+describe("chatSpikes on a busy chat", () => {
+  test("finds a modest rise the old three-times rule could never reach", () => {
+    const steady = Array.from({ length: 6_000 }, (_, i) => message(i * 50))
+    const extra = Array.from({ length: 70 }, (_, i) => message(200_000 + i * 140))
+    const spikes = chatSpikes([...steady, ...extra], 300_000, options)
+    expect(spikes).toHaveLength(1)
+    expect(spikes[0]!.value / spikes[0]!.baseline).toBeLessThan(1.5)
+    expect(spikes[0]!.strength).toBeGreaterThan(3)
+  })
+})
+
+describe("fillPeaks", () => {
+  const spike = (at: number, signal: "audio" | "chat", strength: number): Spike => ({
+    at,
+    baseline: 0,
+    detectedAt: at + 10_000,
+    signal,
+    strength,
+    value: 0,
+  })
+
+  test("tops up with the strongest extra moments, in time order", () => {
+    const filled = fillPeaks(
+      [spike(100_000, "chat", 5)],
+      [spike(300_000, "audio", 6), spike(200_000, "audio", 9), spike(400_000, "audio", 7)],
+      3,
+      30_000,
+    )
+    expect(filled.map((s) => s.at)).toEqual([100_000, 200_000, 400_000])
+  })
+
+  test("skips a moment that sits on one already chosen, and never drops a chosen one", () => {
+    const chosen = [spike(100_000, "chat", 1)]
+    const filled = fillPeaks(chosen, [spike(110_000, "audio", 50)], 2, 30_000)
+    expect(filled).toEqual(chosen)
+    expect(fillPeaks(chosen, [spike(200_000, "audio", 50)], 1, 30_000)).toEqual(chosen)
   })
 })
 
