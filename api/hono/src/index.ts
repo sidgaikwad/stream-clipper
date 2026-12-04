@@ -9,6 +9,7 @@ import { HTTPException } from "hono/http-exception"
 import { logger } from "hono/logger"
 import { z } from "zod"
 
+import { startClipCleanup } from "@/lib/clip-cleanup"
 import { errorHandler, globalErrorResponses, jsonError } from "@/lib/error"
 import { startRecorder } from "@/lib/recorder"
 import { createServer, upgradeWebSocket } from "@/lib/server"
@@ -186,8 +187,9 @@ export type AppType = typeof routes
 export type { BatchAnswer, BatchOutcome, BatchRefusalCode } from "@/lib/batch"
 export type { ErrorCode } from "@/lib/error"
 
-// A no-op unless RECORDER_ENABLED and CLIPS_DIR are both set.
+// Both a no-op unless RECORDER_ENABLED and CLIPS_DIR are both set.
 startRecorder()
+startClipCleanup()
 
 // Bun.serve() shape locally and self-hosted, Node http.Server on Vercel; see @/lib/server.
 export default createServer(app)

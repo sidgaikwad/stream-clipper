@@ -81,6 +81,12 @@ export const listShorts = async (userId: string) => {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 }
 
+// Every clip any Short was made from, whoever owns it and whatever state it is in.
+export const shortClipIds = async () => {
+  await restore()
+  return new Set([...jobs.values()].flatMap((job) => job.clipIds))
+}
+
 export const findShort = async (userId: string, id: string) => {
   await restore()
   const job = jobs.get(id)

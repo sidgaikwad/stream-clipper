@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { clipPath, clipValues, parseRange } from "../../../../../api/hono/src/lib/clips"
+import {
+  clipPath,
+  clipValues,
+  expiredClips,
+  parseRange,
+  retentionCutoff,
+} from "../../../../../api/hono/src/lib/clips"
 
 const spike = {
   at: 1_000_000,
@@ -95,5 +101,37 @@ describe("parseRange", () => {
   test("flags a range past the end", () => {
     expect(parseRange("bytes=1000-", 1000)).toBe("unsatisfiable")
     expect(parseRange("bytes=50-10", 1000)).toBe("unsatisfiable")
+  })
+})
+
+describe("retentionCutoff", () => {
+  test("goes back the given number of days", () => {
+    expect(retentionCutoff(10 * 86_400_000, 7)).toBe(3 * 86_400_000)
+  })
+
+  test("keeps every clip at zero days", () => {
+    expect(retentionCutoff(10 * 86_400_000, 0)).toBeNull()
+  })
+})
+
+describe("expiredClips", () => {
+  const old = { fileKey: "twitch-xqc/2026-11-01_10-00-00/clip.mp4", savedAt: 100 }
+  const fresh = { fileKey: "twitch-xqc/2026-12-05_10-00-00/clip.mp4", savedAt: 900 }
+
+  test("picks the clips saved before the cutoff", () => {
+    expect(expiredClips([old, fresh], [], new Set(), 500)).toEqual([old.fileKey])
+  })
+
+  test("keeps a clip any owner made a Short from", () => {
+    const rows = [
+      { fileKey: old.fileKey, id: "row-1" },
+      { fileKey: old.fileKey, id: "row-2" },
+    ]
+    expect(expiredClips([old], rows, new Set(["row-2"]), 500)).toEqual([])
+    expect(expiredClips([old], rows, new Set(["row-3"]), 500)).toEqual([old.fileKey])
+  })
+
+  test("deletes a clip with no rows, one only ever on disk", () => {
+    expect(expiredClips([old], [], new Set(["row-1"]), 500)).toEqual([old.fileKey])
   })
 })
