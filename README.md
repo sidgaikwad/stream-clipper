@@ -33,6 +33,10 @@ Several live channels can run at once. A VOD is downloaded at up to 720p, scanne
 
 Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--multiplier`, or `--audio-threshold` to make detection more or less sensitive.
 
+### Dashboard
+
+Sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
+
 ### Clips in the API
 
 Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the API can read it. All three routes need a signed-in user and only ever answer that user's clips:
