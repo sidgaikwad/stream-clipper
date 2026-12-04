@@ -39,7 +39,7 @@ bun run clip "https://www.youtube.com/watch?v=..." --section 1:00:00-1:30:00
 
 A chat spike is judged against that chat's own normal: its usual pace over the last five minutes, and how much it usually swings. A 10 second window counts when it stands at least `--threshold` standard deviations above that (default 4 live, 3 for a VOD, where moments are ranked and the best are kept), so the same setting fits a chat of 2 messages a window and one of 200. Lower it to find more moments. Two floors sit under it: `--multiplier` (at least 1.2 times the normal pace) and `--min-messages` (at least 5 messages). A VOD whose chat names fewer moments than `--max-clips` is topped up with its loudest moments.
 
-Several live channels can run at once. A VOD is downloaded at up to 720p, scanned, and cut into its best `--max-clips` moments (default 10); the download is deleted afterwards unless you pass `--keep`.
+A live channel is watched from before it goes live, so its chat baseline is ready, but a spike only becomes a clip while the stream is being recorded: chat that spikes while the channel is offline is logged and skipped. Several live channels can run at once. A VOD is downloaded at up to 720p, scanned, and cut into its best `--max-clips` moments (default 10); the download is deleted afterwards unless you pass `--keep`.
 
 Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--threshold`, or `--audio-threshold` to make detection more or less sensitive.
 

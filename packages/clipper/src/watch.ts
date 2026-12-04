@@ -57,13 +57,18 @@ export const watch = (options: WatchOptions) => {
   })
   const measured = new Set<string>()
   let chat: ChatMessage[] = []
+  // Chat keeps talking while the channel is offline, but a spike then has no video to cut.
+  let recording = false
 
   const stopRecorder = startRecorder({
     bufferMs: 10 * 60_000,
     dir: segmentsDir,
     log,
     name,
-    onStatus: options.onStatus,
+    onStatus: (status) => {
+      recording = status === "live"
+      options.onStatus?.(status)
+    },
     quality,
     url,
   })
@@ -122,6 +127,10 @@ export const watch = (options: WatchOptions) => {
   }
 
   const onSpike = (spike: Spike) => {
+    if (!recording) {
+      log(`${spike.signal} spike while ${source.channel} is offline, not clipping`)
+      return
+    }
     log(
       spike.signal === "audio"
         ? `audio spike: ${spike.value.toFixed(1)} dB (normal ~${spike.baseline.toFixed(1)} dB), clipping`
