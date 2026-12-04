@@ -8,6 +8,7 @@ import {
   RiFilmLine,
   RiFireLine,
   RiHistoryLine,
+  RiLineChartLine,
   RiLiveLine,
   RiSmartphoneLine,
   type RemixiconComponentType,
@@ -247,6 +248,7 @@ const navItems: { icon: RemixiconComponentType; title: string; url: string }[] =
   { icon: RiHistoryLine, title: "Past streams", url: "/dashboard/vods" },
   { icon: RiSmartphoneLine, title: "Shorts", url: "/dashboard/shorts" },
   { icon: RiFireLine, title: "Hyped clips", url: "/dashboard/hyped" },
+  { icon: RiLineChartLine, title: "Viral clips", url: "/dashboard/viral" },
 ]
 
 export function DashboardNav() {
