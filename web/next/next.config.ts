@@ -60,6 +60,8 @@ const appDevHost = (() => {
 const nextConfig: NextConfig = {
   // Off because this repo writes its own agent guides: the root AGENTS.md is generated (skills-manager owns its skills tables) and CLAUDE.md is a symlink to it, so a second writer would fight both. Left on, `next dev` upserts a managed block whenever it detects an AI agent, and its own text says removing it from a diff only re-creates it. The Next 16.3 docs it points at are worth reading; see the AI agents note in web/next/content/docs/getting-started/working-with-agents.mdx.
   agentRules: false,
+  // Same reason as agentRules: since 16.5 `next dev` also writes a web/next/AGENTS.md telling agents to follow its upgrade reminders, a second guide this repo does not own.
+  experimental: { agentUpgrade: false },
   env: { NEXT_PUBLIC_IS_PRIVATE: String(isPrivate) },
   // Standalone is the Docker runner's input only. Vercel builds through a Next adapter, and since 16.3.0 an adapter build writes no .nft.json trace files, so the standalone copy step reads next-server.js.nft.json and fails the build with ENOENT.
   ...(!process.env.VERCEL && { output: "standalone" as const }),
