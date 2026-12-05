@@ -12,6 +12,7 @@ import {
   nextShort,
   restoredShort,
   savedShort,
+  THUMBNAIL_LAYOUTS,
   type FacecamBox,
   type ShortJob,
 } from "@/lib/shorts"
@@ -54,6 +55,9 @@ export const modelsDir = () => beside("models")
 
 export const shortVideo = (id: string) => join(shortsDir(), `${id}.mp4`)
 const shortMeta = (id: string) => join(shortsDir(), `${id}.json`)
+// The thumbnails made for a Short, counted from 1.
+export const shortThumbnail = (id: string, number: number) =>
+  join(shortsDir(), `${id}.thumb-${number}.jpg`)
 
 export const listBackgrounds = async () => {
   if (!shortsAvailable()) return []
@@ -95,8 +99,12 @@ export const findShort = async (userId: string, id: string) => {
   return job && job.userId === userId ? job : undefined
 }
 
+// Writes the record kept beside a finished Short's video, so it survives a restart.
+export const saveShort = (job: ShortJob) =>
+  Bun.write(shortMeta(job.id), JSON.stringify(savedShort(job), null, 2))
+
 // Loaded by name at run time: the engine needs sharp, a native module, which the bundled API must not try to pull in.
-const loadEngine = async () => {
+export const loadEngine = async () => {
   const name = "@packages/clipper/shorts"
   return (await import(name)) as typeof import("@packages/clipper/shorts")
 }
@@ -157,6 +165,18 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         signal: abort.signal,
         title: job.title ? job.title : undefined,
       })
+    } else if (job.template === "versus") {
+      const [top, bottom] = plan.entries
+      if (!top || !bottom) throw new Error("a versus needs two clips")
+      await engine.renderVersus({
+        edits,
+        log,
+        output,
+        secondsLong: plan.secondsPerEntry,
+        signal: abort.signal,
+        sides: [top, bottom],
+        title: job.title ? job.title : undefined,
+      })
     } else if (job.template === "smart") {
       job.progress = "Rendering"
       await engine.renderSmart({
@@ -212,7 +232,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         title: job.title,
       })
     }
-    await Bun.write(shortMeta(job.id), JSON.stringify(savedShort(job), null, 2))
+    await saveShort(job)
     finish(job, "done", null)
   } catch (error) {
     if (abort.signal.aborted) finish(job, "canceled", null)
@@ -251,5 +271,8 @@ export const removeShort = async (userId: string, id: string) => {
   plans.delete(id)
   await rm(shortVideo(id), { force: true })
   await rm(shortMeta(id), { force: true })
+  for (let number = 1; number <= THUMBNAIL_LAYOUTS.length; number += 1) {
+    await rm(shortThumbnail(id, number), { force: true })
+  }
   return true
 }

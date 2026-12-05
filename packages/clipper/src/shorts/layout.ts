@@ -215,6 +215,36 @@ export const splitOverlay = ({ font, title }: SplitOverlay) =>
 export const facecamOverlay = ({ font, title }: SplitOverlay) =>
   seamOverlay(font, FACECAM_HEIGHT, title)
 
+export type VersusOverlay = {
+  font: Font
+  // Who is on top, then who is under them.
+  names: [string, string]
+  title?: string
+}
+
+const VS_RADIUS = 72
+const NAME_HEIGHT = 84
+// A name stops short of the badge in the middle of the seam.
+const NAME_WIDTH = SHORT_WIDTH / 2 - VS_RADIUS - MARGIN - 24
+
+const namePill = (font: Font, name: string, y: number) => {
+  const fitted = fitText(font, name, 46, NAME_WIDTH - 64)
+  const width = textWidth(font, fitted.text, fitted.size) + 64
+  return `<rect x="${MARGIN}" y="${y}" width="${width.toFixed(1)}" height="${NAME_HEIGHT}" rx="${NAME_HEIGHT / 2}" fill="${INK}" fill-opacity="0.78"/><g fill="#fff">${textPath(font, fitted.text, fitted.size, MARGIN + 32, y + 58).svg}</g>`
+}
+
+// Two streamers on the same moment, one over the other: the seam between them with a VS badge on it, each one's name against the seam, and, optionally, a title on top.
+export const versusOverlay = ({ font, names, title }: VersusOverlay) => {
+  const seam = `<rect x="0" y="${SPLIT_HEIGHT - 4}" width="${SHORT_WIDTH}" height="8" fill="${INK}"/>`
+  const badge = `<circle cx="${SHORT_WIDTH / 2}" cy="${SPLIT_HEIGHT}" r="${VS_RADIUS}" fill="${ACCENT}" stroke="${INK}" stroke-width="8"/>`
+  const vsWidth = textWidth(font, "VS", 64)
+  const label = `<g fill="${INK}">${textPath(font, "VS", 64, (SHORT_WIDTH - vsWidth) / 2, SPLIT_HEIGHT + 23).svg}</g>`
+  const top = namePill(font, names[0], SPLIT_HEIGHT - 36 - NAME_HEIGHT)
+  const bottom = namePill(font, names[1], SPLIT_HEIGHT + 36)
+  const heading = title ? titleBlock(font, title, 76, 330) : ""
+  return svg(`${heading}${seam}${badge}${label}${top}${bottom}`)
+}
+
 // Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list. Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
 export const CAPTION_HEIGHT = 240
 export const CAPTION_TOP = {
@@ -225,6 +255,7 @@ export const CAPTION_TOP = {
   split: 640,
   story: 1000,
   top: 708,
+  versus: 580,
 } as const
 
 export type CaptionOverlay = {

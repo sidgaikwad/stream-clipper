@@ -11,6 +11,7 @@ import {
   renderSplit,
   renderStory,
   renderTop,
+  renderVersus,
   type Edits,
 } from "@/shorts/render"
 import { makeThumbnails, THUMBNAIL_LAYOUTS } from "@/shorts/thumbnail"
@@ -50,6 +51,8 @@ Templates (every Short is 1080x1920):
   smart   one clip filling the frame, the crop following the streamer's face (YuNet, run locally
           through uv), for just chatting and IRL
   split   one clip on the top half over background footage (gameplay) on the bottom half
+  versus  two clips of the same moment from two streamers, one over the other, lined up so both
+          moments land together, with both their sounds and each one's name
   facecam one clip as a stack: the streamer's camera cut out and filling the top, the gameplay
           filling the rest
 
@@ -61,9 +64,11 @@ Thumbnails: bun run short thumbnail <clip> [--title <text>] [--out <dir>] [--cla
 
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
-  --labels <a,b,c>      top and float: the name on each list row, first place first (default: each clip's streamer)
-  --seconds <n>         top, float and story: seconds shown per clip (default: 8)
-  --start <n>           top, float and story: seconds into each clip to start from (default: 2 before its moment)
+  --labels <a,b,c>      top and float: the name on each list row, first place first; versus: the
+                        name on each side, top first (default: each clip's streamer)
+  --seconds <n>         top, float and story: seconds shown per clip (default: 8); versus: how
+                        long it runs (default: 12)
+  --start <n>           top, float, story and versus: seconds into each clip to start from (default: 2 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
   --facecam <x,y,w,h>   facecam only: where the camera is, as fractions of the frame from its top
@@ -92,7 +97,9 @@ const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
 if (
   !template ||
-  !["facecam", "float", "full", "smart", "split", "story", "thumbnail", "top"].includes(template)
+  !["facecam", "float", "full", "smart", "split", "story", "thumbnail", "top", "versus"].includes(
+    template,
+  )
 ) {
   fail("pick a template")
 }
@@ -183,6 +190,24 @@ if (template === "top" || template === "float") {
     facecam: clampBox({ height: height!, width: width!, x: x!, y: y! }),
     log,
     output,
+    title: values.title,
+  })
+} else if (template === "versus") {
+  if (clips.length !== 2) fail("a versus takes exactly 2 clips")
+  const named = values.labels ? values.labels.split(",").map((label) => label.trim()) : []
+  const sides = await Promise.all(
+    clips.map(async (file, index) => ({
+      file,
+      label: named[index] ? named[index] : await streamerOf(file),
+      startMs: values.start === undefined ? undefined : Number(values.start) * 1000,
+    })),
+  )
+  await renderVersus({
+    edits: { ...edits, cuts: false },
+    log,
+    output,
+    secondsLong: values.seconds === undefined ? undefined : Number(values.seconds),
+    sides: [sides[0]!, sides[1]!],
     title: values.title,
   })
 } else if (template === "smart") {

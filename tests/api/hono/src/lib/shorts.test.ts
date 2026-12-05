@@ -6,6 +6,7 @@ import {
   isBackgroundFile,
   nextShort,
   restoredShort,
+  restoredThumbnails,
   savedShort,
   shortProblem,
   sortShorts,
@@ -27,6 +28,7 @@ const job = (id: string, status: ShortJob["status"], minute: number): ShortJob =
   progress: null,
   status,
   template: "float",
+  thumbnails: null,
   title: "Top 6",
   userId: "user-1",
 })
@@ -87,6 +89,16 @@ describe("shortProblem", () => {
 })
 
 describe("shortProblem with edits", () => {
+  test("takes exactly two clips for a versus, with no title and no fast cuts", () => {
+    expect(shortProblem({ entries: entries(2), template: "versus" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(3), template: "versus" }, [])).toBe(
+      "A versus takes exactly 2 clips.",
+    )
+    expect(
+      shortProblem({ edits: { cuts: true }, entries: entries(2), template: "versus" }, []),
+    ).toBe("Fast cuts do not work on a versus.")
+  })
+
   test("needs the camera box for a facecam stack, and no title", () => {
     const facecam = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
     expect(shortProblem({ entries: entries(1), facecam, template: "facecam" }, [])).toBeNull()
@@ -171,6 +183,49 @@ describe("savedShort and restoredShort", () => {
     const { edits: _edits, ...older } = savedShort(job("a", "done", 3))
     expect(restoredShort(older)?.edits).toEqual([])
     expect(restoredShort({ ...older, edits: ["cuts", "glitter"] })?.edits).toEqual(["cuts"])
+  })
+
+  test("keeps a Short's thumbnails and which one is chosen", () => {
+    const thumbnails = {
+      chosen: 2,
+      items: [
+        { atMs: 31_000, layout: "cover" as const, text: "NO WAY" },
+        { atMs: 33_500, layout: "framed" as const, text: "CHAT LOST IT" },
+        { atMs: 29_000, layout: "split" as const, text: "WAIT FOR IT" },
+      ],
+      madeAt: new Date(2026, 11, 5, 10, 40),
+      reason: null,
+      source: "ai" as const,
+    }
+    const saved = savedShort({ ...job("a", "done", 3), thumbnails })
+    expect(restoredShort(JSON.parse(JSON.stringify(saved)))?.thumbnails).toEqual(thumbnails)
+  })
+
+  test("reads a record written before thumbnails, or with a shape it does not know, as having none", () => {
+    const { thumbnails: _thumbnails, ...older } = savedShort(job("a", "done", 3))
+    expect(restoredShort(older)?.thumbnails).toBeNull()
+    expect(
+      restoredThumbnails({
+        items: [{ atMs: 1, layout: "glitter", text: "A" }],
+        madeAt: "2026-12-05T10:40:00.000Z",
+      }),
+    ).toBeNull()
+    expect(restoredThumbnails({ items: [], madeAt: "not a date" })).toBeNull()
+  })
+
+  test("drops a chosen number that has no thumbnail, and reads an unknown source as not Claude's", () => {
+    const restored = restoredThumbnails({
+      chosen: 5,
+      items: [{ atMs: 1, layout: "cover", text: "A" }],
+      madeAt: "2026-12-05T10:40:00.000Z",
+      reason: "Claude is not signed in on this machine.",
+      source: "magic",
+    })
+    expect(restored).toMatchObject({
+      chosen: null,
+      reason: "Claude is not signed in on this machine.",
+      source: "basic",
+    })
   })
 
   test("reads a record written before clip ids were kept", () => {
