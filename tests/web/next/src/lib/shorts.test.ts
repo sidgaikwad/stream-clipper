@@ -44,6 +44,15 @@ describe("draftProblem", () => {
     expect(draftProblem({ ...draft, title: " " }, [])).toBe("Give the Short a title.")
   })
 
+  test("takes one clip and a title for a smart crop", () => {
+    const smart = { ...draft, entryCount: 1, template: "smart" as const, title: "She saw it" }
+    expect(draftProblem(smart, [])).toBeNull()
+    expect(draftProblem({ ...smart, title: "" }, [])).toBe("Give the Short a title.")
+    expect(draftProblem({ ...smart, entryCount: 2 }, [])).toBe(
+      "This template takes exactly 1 clip.",
+    )
+  })
+
   test("needs the camera marked for a facecam stack, and no title", () => {
     const stack = { ...draft, entryCount: 1, template: "facecam" as const, title: "" }
     expect(draftProblem(stack, [])).toBe("Mark where the streamer's camera is.")
