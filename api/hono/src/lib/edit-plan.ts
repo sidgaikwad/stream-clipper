@@ -35,6 +35,11 @@ export const TEMPLATE_GUIDE: Record<ShortTemplate, { max: number; min: number; t
     min: 1,
     text: "one clip played whole with a title above it, good for a rant or a cold open",
   },
+  smart: {
+    max: 1,
+    min: 1,
+    text: "one clip filling the screen, its crop following the streamer's face, for just chatting and IRL moments where the person moves around; a facecam in a corner is too small to follow, so not for gameplay",
+  },
   split: {
     max: 1,
     min: 1,
