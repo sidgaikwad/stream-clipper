@@ -6,6 +6,7 @@ import {
   filterViral,
   finishStory,
   idleFetch,
+  sameChannel,
   sortViral,
   storyPrompt,
   trackedOnly,
@@ -236,6 +237,11 @@ describe("idleFetch", () => {
     expect(idleFetch().skipped).toBe(0)
     expect(idleFetch().status).toBe("idle")
   })
+
+  test("is for every streamer and added nobody", () => {
+    expect(idleFetch().channel).toBeNull()
+    expect(idleFetch().added).toBe(false)
+  })
 })
 
 const listed = (fileKey: string, overrides: Partial<ViralMeta>) => ({
@@ -270,6 +276,26 @@ describe("filterViral", () => {
 
   test("narrows to one platform", () => {
     expect(keys(filterViral(clips, { platform: "kick" }))).toEqual(["c"])
+  })
+
+  test("narrows to one streamer on one platform, any case", () => {
+    const pokimane = { name: "pokimane", platform: "twitch" }
+    expect(keys(filterViral(clips, { channel: { name: "XQC", platform: "kick" } }))).toEqual(["c"])
+    expect(keys(filterViral(clips, { channel: pokimane }))).toEqual(["a", "b"])
+    expect(keys(filterViral(clips, { channel: { name: "xqc", platform: "twitch" } }))).toEqual([])
+  })
+
+  test("keeps the other filters with a streamer", () => {
+    const channel = { name: "pokimane", platform: "twitch" }
+    expect(keys(filterViral(clips, { channel, minViews: 10_000 }))).toEqual(["b"])
+  })
+})
+
+describe("sameChannel", () => {
+  test("is the same handle on the same platform, whatever the case", () => {
+    const speed = { name: "@IShowSpeed", platform: "youtube" }
+    expect(sameChannel(speed, { name: "@ishowspeed", platform: "youtube" })).toBe(true)
+    expect(sameChannel(speed, { name: "@IShowSpeed", platform: "kick" })).toBe(false)
   })
 })
 

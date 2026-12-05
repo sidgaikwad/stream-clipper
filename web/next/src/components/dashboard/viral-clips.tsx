@@ -8,6 +8,7 @@ import {
   RiRefreshLine,
   RiScissorsCutLine,
   RiStopCircleLine,
+  RiUserLine,
 } from "@remixicon/react"
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InferResponseType } from "hono/client"
@@ -32,6 +33,7 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
@@ -43,6 +45,8 @@ import { config } from "@/lib/config"
 import { clipEditorHref } from "@/lib/edit-plans"
 import { deletedLine, deleteInBatches } from "@/lib/selection"
 import {
+  channelInput,
+  channelLabel,
   DEFAULT_MIN_VIEWS,
   fetchLine,
   formatViews,
@@ -63,6 +67,7 @@ const PER_PAGE = 24
 const PLATFORMS = Object.keys(PLATFORM_LABELS) as Platform[]
 const LIST_KEY = ["viral"]
 const FETCH_KEY = ["viral-fetch"]
+const STREAMERS_KEY = ["channels", "viral"]
 // How often a running fetch is re-read, so the count climbs as clips land.
 const FETCH_REFRESH_MS = 2_000
 
@@ -215,9 +220,13 @@ function ViralCard({
   )
 }
 
-// The clips that took off for the signed-in user's streamers: fetch the latest top ones over a views floor, find and sort them, watch them, delete what is not worth keeping, and have each one's story broken down into a template to reuse.
+// The clips that took off for the signed-in user's streamers: fetch the latest top ones over a views floor, for everyone or one streamer, find and sort them, watch them, delete what is not worth keeping, and have each one's story broken down into a template to reuse.
 export function ViralClips() {
   const queryClient = useQueryClient()
+  const streamerList = React.useId()
+  // One streamer, typed the way the Streamers page takes one; a fetch then gets just theirs, adding them paused if they are not tracked.
+  const [streamer, setStreamer] = React.useState("")
+  const channel = useDebouncedValue(streamer.trim())
   const [platform, setPlatform] = React.useState<Platform | null>(null)
   const [range, setRange] = React.useState<ViralRange>("7d")
   const [minViews, setMinViews] = React.useState(DEFAULT_MIN_VIEWS)
@@ -228,7 +237,7 @@ export function ViralClips() {
   const [selectingAll, setSelectingAll] = React.useState(false)
   const selection = useSelection()
   const { dir, sort } = toViralOrder(order)
-  const listKey = [...LIST_KEY, platform, minViews, q, sort, dir]
+  const listKey = [...LIST_KEY, channel, platform, minViews, q, sort, dir]
 
   // A change of filter clears the picks, so a card no longer on screen is never deleted by surprise.
   const filterKey = listKey.join("|")
@@ -241,6 +250,7 @@ export function ViralClips() {
       const { data, error } = await unwrap(
         apiClient.v1.viral.$get({
           query: {
+            channel: channel ? channel : undefined,
             dir,
             minViews: `${minViews}`,
             page: `${pageParam}`,
@@ -256,6 +266,16 @@ export function ViralClips() {
     },
     initialPageParam: 1,
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
+  })
+
+  // The streamers already tracked, paused ones too, suggested as the box is typed in.
+  const streamers = useQuery({
+    queryFn: async () => {
+      const { data, error } = await unwrap(apiClient.v1.channels.$get({ query: {} }))
+      if (error) throw new Error(error.message)
+      return data.channels
+    },
+    queryKey: STREAMERS_KEY,
   })
 
   const fetchState = useQuery({
@@ -287,13 +307,22 @@ export function ViralClips() {
   const startFetch = useMutation({
     mutationFn: async () => {
       const { data, error } = await unwrap(
-        apiClient.v1.viral.fetch.$post({ json: { minViews, range, top: 5 } }),
+        apiClient.v1.viral.fetch.$post({
+          json: { channel: channel ? channel : undefined, minViews, range, top: 5 },
+        }),
       )
       if (error) throw new Error(error.message)
       return data.fetch
     },
     onError: (error) => toast.add({ title: error.message, type: "error" }),
-    onSuccess: (state) => queryClient.setQueryData(FETCH_KEY, state),
+    onSuccess: async (state) => {
+      queryClient.setQueryData(FETCH_KEY, state)
+      // A streamer added paused shows on the Streamers page, and the list now counts them as tracked.
+      if (state.added) {
+        await queryClient.invalidateQueries({ queryKey: ["channels"] })
+        await queryClient.invalidateQueries({ queryKey: LIST_KEY })
+      }
+    },
   })
 
   const stopFetch = useMutation({
@@ -334,9 +363,28 @@ export function ViralClips() {
 
   const rows = clips.data ? clips.data.pages.flatMap((page) => page.clips) : []
   const total = clips.data ? clips.data.pages[0].total : 0
+  // The streamer the list was narrowed to, as the API read the box, and whether they are tracked.
+  const picked = clips.data ? clips.data.pages[0].channel : null
   const running = fetchState.data?.status === "running"
+  const fetching = running ? fetchState.data?.channel : null
   const floorLabel = MIN_VIEWS_LABELS.find(([floor]) => floor === minViews)?.[1] ?? ""
-  const filtered = Boolean(platform || q || minViews)
+  const filtered = Boolean(channel || platform || q || minViews)
+  const fetchName = picked ? picked.name : channel
+  // Narrowed to one streamer and nothing else that could hide their clips but the views floor.
+  const onlyStreamer = picked && !platform && !q ? picked : null
+  const emptyTitle = onlyStreamer
+    ? `No viral clips from ${channelLabel(onlyStreamer)} yet`
+    : filtered
+      ? "No viral clips match"
+      : "No viral clips yet"
+  const emptyDescription =
+    picked && !picked.tracked
+      ? `${picked.name} is not one of your streamers. Fetch ${picked.name}'s top clips adds them, paused so they are not recorded, and downloads their most viewed ones.`
+      : onlyStreamer
+        ? `Fetch ${onlyStreamer.name}'s top clips downloads their most viewed ones${minViews ? ", or lower the views floor" : ""}.`
+        : filtered
+          ? "Try another search, streamer, platform or views floor."
+          : "Fetch top clips downloads the most viewed clips of every streamer you track."
 
   return (
     <>
@@ -375,7 +423,11 @@ export function ViralClips() {
             ) : (
               <Button disabled={startFetch.isPending} onClick={() => startFetch.mutate()}>
                 {startFetch.isPending ? <Spinner /> : <RiDownloadCloudLine />}
-                Fetch top clips
+                <span>
+                  Fetch
+                  {fetchName && <span className="hidden sm:inline">{` ${fetchName}'s`}</span>}
+                  {" top clips"}
+                </span>
               </Button>
             )}
           </>
@@ -385,7 +437,9 @@ export function ViralClips() {
         <Alert className="mb-6">
           <Spinner />
           <AlertTitle>
-            Fetching the top 5 of each streamer you track
+            {fetching
+              ? `Fetching the top 5 of ${channelLabel(fetching)}`
+              : "Fetching the top 5 of each streamer you track"}
             {minViews ? `, ${floorLabel} only` : ""}
           </AlertTitle>
           <AlertDescription>{fetchLine(fetchState.data)}</AlertDescription>
@@ -393,6 +447,24 @@ export function ViralClips() {
       )}
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <SearchInput label="Search titles and streamers" value={search} onChange={setSearch} />
+        <InputGroup className="w-full sm:w-64">
+          <InputGroupAddon>
+            <RiUserLine />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="Streamer"
+            list={streamerList}
+            placeholder="Streamer or channel link"
+            type="search"
+            value={streamer}
+            onChange={(event) => setStreamer(event.target.value)}
+          />
+        </InputGroup>
+        <datalist id={streamerList}>
+          {streamers.data?.map((row) => (
+            <option key={row.id} value={channelInput(row)} label={channelLabel(row)} />
+          ))}
+        </datalist>
         <ToggleGroup
           aria-label="Platform"
           variant="outline"
@@ -446,12 +518,8 @@ export function ViralClips() {
       ) : rows.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>{filtered ? "No viral clips match" : "No viral clips yet"}</EmptyTitle>
-            <EmptyDescription>
-              {filtered
-                ? "Try another search, platform or views floor."
-                : "Fetch top clips downloads the most viewed clips of every streamer you track."}
-            </EmptyDescription>
+            <EmptyTitle>{emptyTitle}</EmptyTitle>
+            <EmptyDescription>{emptyDescription}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (

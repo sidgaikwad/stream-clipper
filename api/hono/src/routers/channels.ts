@@ -6,7 +6,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
-import { channelFromInput } from "@/lib/channels"
+import { readChannel } from "@/lib/channels"
 import {
   ApiError,
   authErrorResponses,
@@ -169,14 +169,7 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", createSchema, invalid),
     async (c) => {
-      const parsed = channelFromInput(c.req.valid("json").source)
-      if (!parsed) {
-        throw new ApiError(
-          400,
-          "VALIDATION_ERROR",
-          "Enter a channel like xqc, kick:xqc, youtube:@handle, or a channel link.",
-        )
-      }
+      const parsed = readChannel(c.req.valid("json").source)
       // The unique constraint is the authority, so two adds of the same channel cannot both land; the loser gets no row back.
       const [created] = await db
         .insert(channel)

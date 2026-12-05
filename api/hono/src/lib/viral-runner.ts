@@ -32,6 +32,7 @@ import {
   viralFolderOf,
   viralStorySchema,
   type StoryAnswer,
+  type ViralChannel,
   type ViralFetch,
 } from "@/lib/viral"
 import { viralDir } from "@/lib/viral-files"
@@ -67,9 +68,38 @@ const trackedChannels = (userId: string) =>
     .where(eq(channel.userId, userId))
     .orderBy(asc(channel.platform), asc(channel.name))
 
+// The streamer a fetch asks for, put on this person's list paused when they are not on it, so the recorder leaves them alone and their clips count as this person's. Added says whether this put them there.
+const trackPaused = async (userId: string, wanted: ViralChannel) => {
+  const [tracked] = await db
+    .select({ name: channel.name, platform: channel.platform })
+    .from(channel)
+    .where(
+      and(
+        eq(channel.userId, userId),
+        eq(channel.platform, wanted.platform),
+        eq(sql`lower(${channel.name})`, wanted.name.toLowerCase()),
+      ),
+    )
+    .limit(1)
+  if (tracked) return { added: false, row: tracked }
+  // The unique constraint settles two adds at once: the loser gets no row back and fetches the same channel.
+  const [inserted] = await db
+    .insert(channel)
+    .values({ ...wanted, enabled: false, userId })
+    .onConflictDoNothing()
+    .returning({ name: channel.name, platform: channel.platform })
+  return { added: Boolean(inserted), row: inserted ?? wanted }
+}
+
 export const viralFetchState = (userId: string) => fetches.get(userId) ?? idleFetch()
 
-export type FetchOptions = { minViews: number; range: ViralRange; top: number }
+export type FetchOptions = {
+  // Just this streamer, tracked from now on if they were not; every streamer tracked when left out.
+  channel?: ViralChannel
+  minViews: number
+  range: ViralRange
+  top: number
+}
 
 // A stop kills the download under way, and a failure that only says so is not counted as one.
 const runFetch = async (
@@ -110,13 +140,16 @@ const runFetch = async (
   state.status = signal.aborted ? "stopped" : "done"
 }
 
-// Downloads the top clips of every channel this person tracks, paused ones included. A second ask while one runs answers the running one.
+// Downloads the top clips of every channel this person tracks, paused ones included, or of the one asked for. A second ask while one runs answers the running one.
 export const startViralFetch = async (userId: string, options: FetchOptions) => {
   const running = fetches.get(userId)
   if (running?.status === "running") return running
-  const rows = await trackedChannels(userId)
+  const picked = options.channel ? await trackPaused(userId, options.channel) : null
+  const rows = picked ? [picked.row] : await trackedChannels(userId)
   const state: ViralFetch = {
     ...idleFetch(),
+    added: picked ? picked.added : false,
+    channel: picked ? picked.row : null,
     channelsTotal: rows.length,
     startedAt: new Date(),
     status: "running",
@@ -144,8 +177,13 @@ export const stopViralFetch = async (userId: string) => {
   return viralFetchState(userId)
 }
 
-export const listViral = async (userId: string) =>
-  trackedOnly(await readViralLibrary(viralDir()), await trackedChannels(userId))
+// This person's viral clips with the channels they track, which decide whose clips are theirs.
+export const viralLibrary = async (userId: string) => {
+  const channels = await trackedChannels(userId)
+  return { channels, clips: trackedOnly(await readViralLibrary(viralDir()), channels) }
+}
+
+export const listViral = async (userId: string) => (await viralLibrary(userId)).clips
 
 // One of this person's viral clips by id, with the paths of its video and meta. Undefined when the id is bad, the clip is gone, or its channel is not tracked.
 export const findViral = async (userId: string, id: string) => {
