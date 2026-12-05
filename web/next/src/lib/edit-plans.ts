@@ -56,11 +56,12 @@ export type DraftClip = {
   reviewTitle: string | null
 }
 
-// What the Shorts editor is filled with when a suggestion is opened in it. Fast cuts go on wherever the template takes them, and captions always: both keep a scroller watching.
+// What the Shorts editor is filled with when a suggestion is opened in it. Fast cuts go on wherever the template takes them, captions always, and the suggested hook as hook text: all three keep a scroller watching.
 export type ShortDraft = {
   captions: boolean
   cuts: boolean
   entries: { clip: DraftClip; label: string; start: number | null }[]
+  hook: string
   intro: string
   outro: string
   template: ShortTemplateId
@@ -85,6 +86,7 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
       label: clip.channelName.replace(/^@/, ""),
       start: clip.startSeconds,
     })),
+    hook: suggestion.hook,
     intro: suggestion.voiceover.intro,
     outro: suggestion.voiceover.outro,
     template,

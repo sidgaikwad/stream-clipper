@@ -136,6 +136,10 @@ describe("draftFrom", () => {
     ).toBe(false)
   })
 
+  test("carries the suggested hook into the hook text", () => {
+    expect(draftFrom(suggestion()).hook).toBe("He had one HP")
+  })
+
   test("captions always, fast cuts wherever the template takes them", () => {
     expect(draftFrom(suggestion())).toMatchObject({ captions: true, cuts: true })
     expect(draftFrom(suggestion({ template: "float" }))).toMatchObject({

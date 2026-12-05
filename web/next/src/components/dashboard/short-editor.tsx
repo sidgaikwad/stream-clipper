@@ -338,6 +338,9 @@ function Editor({ start }: { start: Start }) {
   const [facecam, setFacecam] = React.useState<FacecamBox | null>(null)
   const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
   const [coldOpen, setColdOpen] = React.useState(false)
+  const [hook, setHook] = React.useState(draft ? Boolean(draft.hook) : false)
+  const [hookText, setHookText] = React.useState(draft ? draft.hook : "")
+  const [hookWrittenBy, setHookWrittenBy] = React.useState<string | null>(null)
   const [captions, setCaptions] = React.useState(draft ? draft.captions : false)
   const [voiceover, setVoiceover] = React.useState(draft ? draft.voiceover : false)
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
@@ -407,6 +410,7 @@ function Editor({ start }: { start: Start }) {
               captions,
               coldOpen: coldOpen && !ordered,
               cuts: cuts && format.cuts,
+              hookText: hook ? { text: hookText.trim() } : undefined,
               voiceover: voiceover
                 ? { intro: intro.trim(), outro: outro.trim(), voice }
                 : undefined,
@@ -424,6 +428,27 @@ function Editor({ start }: { start: Start }) {
     onSuccess: async () => {
       toast.add({ title: "Rendering. It shows up under Your Shorts.", type: "success" })
       await queryClient.invalidateQueries({ queryKey: SHORTS_KEY })
+    },
+  })
+
+  const writeHook = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await unwrap(
+        apiClient.v1.shorts["hook-text"].$post({
+          json: { clipIds: used.map((entry) => entry.clip.id), template, title: title.trim() },
+        }),
+      )
+      if (error) throw new Error(error.message)
+      return data.hookText
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (written) => {
+      setHookText(written.text)
+      setHookWrittenBy(
+        written.source === "ai"
+          ? "Written by Claude from the clips and their chat. Edit it as you like."
+          : `A plain line from the clips, since Claude could not write one. ${written.reason ? written.reason : ""}`.trim(),
+      )
     },
   })
 
@@ -704,6 +729,45 @@ function Editor({ start }: { start: Start }) {
               onCheckedChange={setColdOpen}
             />
           </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="edit-hook">Hook text</FieldLabel>
+              <FieldDescription>
+                A few big words over the first two seconds that give a scroller a reason to stay.
+                Claude learns from the hooks of your viral clip breakdowns.
+              </FieldDescription>
+            </FieldContent>
+            <Switch id="edit-hook" checked={hook} onCheckedChange={setHook} />
+          </Field>
+          {hook && (
+            <>
+              <Field>
+                <FieldLabel htmlFor="hook-text">Hook</FieldLabel>
+                <Input
+                  id="hook-text"
+                  maxLength={60}
+                  placeholder="Nobody saw this shot coming"
+                  value={hookText}
+                  onChange={(event) => setHookText(event.target.value)}
+                />
+                <FieldDescription>
+                  {hookWrittenBy
+                    ? hookWrittenBy
+                    : "3 to 6 words. Leave it empty and it is written when the Short renders."}
+                </FieldDescription>
+              </Field>
+              <div>
+                <Button
+                  variant="outline"
+                  disabled={used.length === 0 || writeHook.isPending}
+                  onClick={() => writeHook.mutate()}
+                >
+                  {writeHook.isPending ? <Spinner /> : <RiSparklingLine />}
+                  Write with Claude
+                </Button>
+              </div>
+            </>
+          )}
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="edit-captions">Captions</FieldLabel>

@@ -232,6 +232,7 @@ export const EDIT_LABELS = {
   captions: "Captions",
   coldOpen: "Cold open",
   cuts: "Fast cuts",
+  hookText: "Hook text",
   voiceover: "Voiceover",
 } as const
 
