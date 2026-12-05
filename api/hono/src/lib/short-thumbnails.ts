@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/error"
 import { whyNoAi } from "@/lib/short-copy"
 import { findShort, loadEngine, saveShort, shortThumbnail } from "@/lib/short-runner"
 import { THUMBNAIL_LAYOUTS, type ShortJob, type ShortThumbnails } from "@/lib/shorts"
+import { viralStoryOfClip } from "@/lib/viral-runner"
 
 declare global {
   var thumbnailsMaking: Set<string> | undefined
@@ -19,21 +20,22 @@ const making = (globalThis.thumbnailsMaking ??= new Set<string>())
 
 export const makingThumbnails = (id: string) => making.has(id)
 
-// The clip a Short's thumbnails are taken from: its first, which is first place in a countdown.
+// The clip a Short's thumbnails are taken from: its first, which is first place in a countdown. A copy of a viral clip brings that clip's breakdown along, for Claude to write the words from.
 const sourceClip = async (job: ShortJob) => {
   const clipId = job.clipIds[0]
   if (!clipId) {
     throw new ApiError(400, "VALIDATION_ERROR", "This Short was made before its clips were kept.")
   }
   const [row] = await db
-    .select({ fileKey: clip.fileKey })
+    .select({ fileKey: clip.fileKey, signal: clip.signal })
     .from(clip)
     .where(and(eq(clip.id, clipId), eq(clip.userId, job.userId)))
   const file = row && env.CLIPS_DIR ? clipPath(env.CLIPS_DIR, row.fileKey) : null
-  if (!file || !(await Bun.file(file).exists())) {
+  if (!row || !file || !(await Bun.file(file).exists())) {
     throw new ApiError(400, "VALIDATION_ERROR", "The clip this Short was made from is gone.")
   }
-  return file
+  const story = row.signal === "viral" ? await viralStoryOfClip(row.fileKey) : null
+  return { file, story }
 }
 
 const draft = (id: string, number: number) => `${shortThumbnail(id, number)}.new`
@@ -45,12 +47,12 @@ export const makeShortThumbnails = async (job: ShortJob): Promise<ShortThumbnail
   }
   making.add(job.id)
   try {
-    const file = await sourceClip(job)
+    const { file, story } = await sourceClip(job)
     const engine = await loadEngine()
     const outputs = THUMBNAIL_LAYOUTS.map((_, index) => draft(job.id, index + 1))
     const made = await engine
       .makeThumbnails({
-        choose: engine.claudeChooser({ clip: file, title: job.title }),
+        choose: engine.claudeChooser({ clip: file, story, title: job.title }),
         clip: file,
         outputs,
         title: job.title,

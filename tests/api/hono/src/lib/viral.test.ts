@@ -13,6 +13,7 @@ import {
   viralClipKey,
   viralClipValues,
   viralFolderOf,
+  viralFolderOfClip,
   viralId,
   viralStorySchema,
 } from "../../../../../api/hono/src/lib/viral"
@@ -60,6 +61,26 @@ describe("viralClipKey", () => {
     const key = viralClipKey("youtube/@Valkyrae/gH53wo7vSt4")
     expect(key).toBe("viral-youtube-@Valkyrae/gH53wo7vSt4/clip.mp4")
     expect(clipFolder("/clips", key)).toBe("/clips/viral-youtube-@Valkyrae/gH53wo7vSt4")
+  })
+})
+
+describe("viralFolderOfClip", () => {
+  test("reads a copy's viral folder back from its key", () => {
+    for (const folder of ["youtube/@Valkyrae/gH53wo7vSt4", "kick/some-streamer/clip_01"]) {
+      expect(viralFolderOfClip(viralClipKey(folder))).toBe(folder)
+    }
+  })
+
+  test("gives nothing for a clip that is not a viral copy, or a key that could climb out", () => {
+    for (const key of [
+      "twitch-xqc/2026-12-05_10-00-00/clip.mp4",
+      "viral-vimeo-a/b/clip.mp4",
+      "viral-twitch-../b/clip.mp4",
+      "viral-twitch-a/b/c/clip.mp4",
+      "viral-twitch-a/b/meta.json",
+    ]) {
+      expect(viralFolderOfClip(key)).toBeNull()
+    }
   })
 })
 

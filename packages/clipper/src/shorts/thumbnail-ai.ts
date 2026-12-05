@@ -12,6 +12,7 @@ import {
   type ThumbnailChooser,
   type ThumbnailPick,
 } from "@/shorts/thumbnail"
+import type { ViralStory } from "@/viral"
 
 // Where in a frame its subject is, as Claude names it: a cell of a 3 by 3 grid. Claude places a subject far better by name than by coordinates.
 export const REGIONS = [
@@ -93,8 +94,15 @@ export const searchArea = (cell: Area): Area => {
 const CHAT_WINDOW_MS = 10_000
 const MAX_CHAT_LINES = 30
 
-// What Claude is told about the clip besides its frames: whose it is, what the Short is called, and what chat said at the moment.
-export const thumbnailContext = (title: string, meta: ClipMeta | null) => {
+// The parts of a viral clip's breakdown that say what pulled viewers in, which is what a thumbnail's words have to do again.
+export type ThumbnailStory = Pick<ViralStory, "hook" | "payoff" | "whyItWorked">
+
+// What Claude is told about the clip besides its frames: whose it is, what the Short is called, what chat said at the moment, and for a clip that went viral, its breakdown.
+export const thumbnailContext = (
+  title: string,
+  meta: ClipMeta | null,
+  story: ThumbnailStory | null = null,
+) => {
   const lines: string[] = []
   if (meta?.channel) lines.push(`Streamer: ${meta.channel.replace(/^@/, "")}`)
   if (title.trim()) lines.push(`The Short's title: ${title.trim()}`)
@@ -108,6 +116,16 @@ export const thumbnailContext = (title: string, meta: ClipMeta | null) => {
           .filter((message) => Math.abs(message.at - spikeAt) <= CHAT_WINDOW_MS)
           .slice(-MAX_CHAT_LINES)
   if (chat.length) lines.push("Chat at the moment:", ...chat.map((message) => message.text))
+  if (story) {
+    lines.push(
+      "This clip went viral. Its breakdown, to write each pick's text from:",
+      ...[
+        ["What hooks viewers", story.hook],
+        ["The payoff", story.payoff],
+        ["Why it worked", story.whyItWorked],
+      ].flatMap(([label, text]) => (text?.trim() ? [`${label}: ${text.trim()}`] : [])),
+    )
+  }
   return lines.join("\n")
 }
 
@@ -178,10 +196,18 @@ const readNotes = async (clip: string) => {
 
 // Claude looks over the frames and picks, reading only the folder they are in through the CLI's Read tool; the face is then placed by the skin in the cell Claude named, or around it, or in the cell with the most skin, or else at the middle of Claude's cell.
 export const claudeChooser =
-  ({ clip, title }: { clip: string; title: string }): ThumbnailChooser =>
+  ({
+    clip,
+    story = null,
+    title,
+  }: {
+    clip: string
+    story?: ThumbnailStory | null
+    title: string
+  }): ThumbnailChooser =>
   async (frames, work, signal) => {
     await contactSheet(frames, join(work, "sheet.jpg"))
-    const context = thumbnailContext(title, await readNotes(clip))
+    const context = thumbnailContext(title, await readNotes(clip), story)
     const timeout = AbortSignal.timeout(CLAUDE_TIMEOUT_MS)
     const answer = await askClaude<ClaudeThumbnails>(
       thumbnailPrompt(frames.length, context),
