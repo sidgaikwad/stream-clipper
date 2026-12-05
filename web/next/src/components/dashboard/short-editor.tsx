@@ -46,7 +46,6 @@ import { config } from "@/lib/config"
 import {
   DEFAULT_VOICE,
   draftProblem,
-  MAX_COUNTDOWN,
   moveEntry,
   SHORT_TEMPLATES,
   suggestedTitle,
@@ -61,7 +60,7 @@ type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clip
 type Entry = {
   clip: Clip
   label: string
-  // Seconds into the clip where its part of a countdown starts; null starts it just before the clip's moment, found when it renders.
+  // Seconds into the clip where its part of a countdown or story starts; null starts it just before the clip's moment, found when it renders.
   start: number | null
 }
 
@@ -81,6 +80,17 @@ function TemplateSketch({ id }: { id: ShortTemplateId }) {
         <>
           <div className="bg-foreground/15 absolute inset-x-0 top-4 h-7" />
           <div className="bg-foreground/60 absolute top-12 right-1 h-6 w-5 rounded-sm" />
+        </>
+      )}
+      {id === "story" && (
+        <>
+          <div className="bg-foreground/15 absolute inset-0" />
+          <div className="bg-foreground/60 absolute inset-x-2 top-4 h-1.5 rounded-sm" />
+          <div className="absolute inset-x-1.5 top-7 flex gap-0.5">
+            <div className="bg-foreground/60 h-0.5 flex-1 rounded-full" />
+            <div className="bg-foreground/30 h-0.5 flex-1 rounded-full" />
+            <div className="bg-foreground/30 h-0.5 flex-1 rounded-full" />
+          </div>
         </>
       )}
       {id === "full" && (
@@ -106,6 +116,7 @@ function EntryRow({
   onChange,
   onMove,
   onRemove,
+  ordered,
   total,
 }: {
   countdown: boolean
@@ -114,6 +125,8 @@ function EntryRow({
   onChange: (next: Entry) => void
   onMove: (to: number) => void
   onRemove: () => void
+  // Part of a Short of several clips, which can be moved and started anywhere.
+  ordered: boolean
   total: number
 }) {
   const video = React.useRef<HTMLVideoElement>(null)
@@ -129,23 +142,25 @@ function EntryRow({
       />
       <ItemContent>
         <ItemTitle>
-          {countdown && <Badge>#{index + 1}</Badge>}
+          {ordered && <Badge>{countdown ? `#${index + 1}` : `Part ${index + 1}`}</Badge>}
           <span className="line-clamp-1">{clipTitle(entry.clip)}</span>
         </ItemTitle>
         <ItemDescription>
           {entry.clip.channelName} · {formatDuration(entry.clip.durationMs)}
         </ItemDescription>
-        {countdown && (
+        {ordered && (
           <div className="flex flex-wrap items-end gap-2">
-            <Field className="w-44">
-              <FieldLabel htmlFor={`label-${entry.clip.id}`}>Name on the list</FieldLabel>
-              <Input
-                id={`label-${entry.clip.id}`}
-                maxLength={40}
-                value={entry.label}
-                onChange={(event) => onChange({ ...entry, label: event.target.value })}
-              />
-            </Field>
+            {countdown && (
+              <Field className="w-44">
+                <FieldLabel htmlFor={`label-${entry.clip.id}`}>Name on the list</FieldLabel>
+                <Input
+                  id={`label-${entry.clip.id}`}
+                  maxLength={40}
+                  value={entry.label}
+                  onChange={(event) => onChange({ ...entry, label: event.target.value })}
+                />
+              </Field>
+            )}
             <Field className="w-28">
               <FieldLabel htmlFor={`start-${entry.clip.id}`}>Starts at</FieldLabel>
               <Input
@@ -174,10 +189,10 @@ function EntryRow({
         )}
       </ItemContent>
       <ItemActions>
-        {countdown && (
+        {ordered && (
           <>
             <Button
-              aria-label="Move up the ranking"
+              aria-label={countdown ? "Move up the ranking" : "Play earlier"}
               variant="ghost"
               size="icon"
               disabled={index === 0}
@@ -186,7 +201,7 @@ function EntryRow({
               <RiArrowUpLine />
             </Button>
             <Button
-              aria-label="Move down the ranking"
+              aria-label={countdown ? "Move down the ranking" : "Play later"}
               variant="ghost"
               size="icon"
               disabled={index === total - 1}
@@ -220,7 +235,9 @@ export function ShortEditor() {
   const [intro, setIntro] = React.useState("")
   const [outro, setOutro] = React.useState("")
   const [writtenBy, setWrittenBy] = React.useState<string | null>(null)
-  const countdown = templateOf(template).countdown
+  const { countdown, maxClips } = templateOf(template)
+  // A countdown or a story: several clips, each with its own start, in an order that matters.
+  const ordered = maxClips > 1
 
   const clips = useQuery({
     queryFn: async () => {
@@ -243,9 +260,8 @@ export function ShortEditor() {
   })
 
   const footage = backgrounds.data ? backgrounds.data : []
-  const limit = countdown ? MAX_COUNTDOWN : 1
-  // A countdown keeps every clip; a single-clip template shows only the first, so switching back loses nothing.
-  const used = entries.slice(0, limit)
+  // Clips over the template's limit are kept but left out, so switching back to a template that takes more loses nothing.
+  const used = entries.slice(0, maxClips)
   const problem = draftProblem({ background, entryCount: used.length, template, title }, footage)
 
   // Until the title is typed by hand it follows the template and the number of clips.
@@ -268,7 +284,7 @@ export function ShortEditor() {
             entries: used.map((entry) => ({
               clipId: entry.clip.id,
               label: entry.label.trim() ? entry.label.trim() : undefined,
-              startSeconds: countdown && entry.start !== null ? entry.start : undefined,
+              startSeconds: ordered && entry.start !== null ? entry.start : undefined,
             })),
             edits: {
               captions,
@@ -356,9 +372,9 @@ export function ShortEditor() {
 
       <section aria-labelledby="clips-heading" className="mb-8">
         <h2 id="clips-heading" className="mb-3 font-medium">
-          2. {countdown ? "Add clips, best first" : "Add the clip"}
+          {`2. ${countdown ? "Add clips, best first" : ordered ? "Add clips in story order" : "Add the clip"}`}
         </h2>
-        {countdown && used.length > 0 && (
+        {ordered && used.length > 0 && (
           <p className="text-muted-foreground mb-3 text-sm">
             Each clip starts 2 seconds before its moment. Scrub one and press Start here to pick
             your own.
@@ -372,6 +388,7 @@ export function ShortEditor() {
                 countdown={countdown}
                 entry={entry}
                 index={index}
+                ordered={ordered}
                 total={used.length}
                 onChange={(next) =>
                   setEntries(entries.map((item) => (item.clip.id === next.clip.id ? next : item)))
@@ -399,10 +416,10 @@ export function ShortEditor() {
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
-        ) : used.length >= limit ? (
+        ) : used.length >= maxClips ? (
           <p className="text-muted-foreground text-sm">
-            {countdown
-              ? `A countdown takes at most ${MAX_COUNTDOWN} clips.`
+            {ordered
+              ? `${countdown ? "A countdown" : "A story"} takes at most ${maxClips} clips.`
               : "This template takes one clip. Remove it to pick another."}
           </p>
         ) : (
@@ -448,7 +465,13 @@ export function ShortEditor() {
             <Input
               id="short-title"
               maxLength={80}
-              placeholder={template === "split" ? "He did not see that coming" : "Top 6 moments"}
+              placeholder={
+                template === "split"
+                  ? "He did not see that coming"
+                  : template === "story"
+                    ? "Wait for the ending"
+                    : "Top 6 moments"
+              }
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value)
@@ -456,7 +479,7 @@ export function ShortEditor() {
               }}
             />
           </Field>
-          {countdown && (
+          {ordered && (
             <Field className="sm:w-48">
               <FieldLabel htmlFor="short-seconds">Seconds per clip</FieldLabel>
               <Input
@@ -505,8 +528,10 @@ export function ShortEditor() {
               <FieldLabel htmlFor="edit-cuts">Fast cuts</FieldLabel>
               <FieldDescription>
                 {countdown
-                  ? "Works on one-clip templates."
-                  : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
+                  ? "Does not work on a countdown."
+                  : ordered
+                    ? "Drops the dead air from each part with jump cuts and punches in on the payoff."
+                    : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
               </FieldDescription>
             </FieldContent>
             <Switch

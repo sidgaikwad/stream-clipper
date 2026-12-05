@@ -2,46 +2,66 @@ import type { InferRequestType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 
-export type ShortTemplateId = "float" | "full" | "split" | "top"
+export type ShortTemplateId = "float" | "full" | "split" | "story" | "top"
 
 export type ShortTemplate = {
-  // A countdown takes several clips in rank order; the others take one.
+  // A countdown ranks its clips and names each on a list; a story plays them in order with no list.
   countdown: boolean
   description: string
   id: ShortTemplateId
+  maxClips: number
+  minClips: number
   name: string
 }
 
-// In the order the picker shows them: the two countdowns, then the two single-clip formats.
+export const MIN_COUNTDOWN = 2
+export const MAX_COUNTDOWN = 10
+export const MAX_STORY = 4
+
+// In the order the picker shows them: the two countdowns, the story, then the two single-clip formats.
 export const SHORT_TEMPLATES: ShortTemplate[] = [
   {
     countdown: true,
     description: "The clip fills the screen and the ranked list floats bottom-left in white.",
     id: "float",
+    maxClips: MAX_COUNTDOWN,
+    minClips: MIN_COUNTDOWN,
     name: "Top list, floating",
   },
   {
     countdown: true,
     description: "The whole clip on top, with a big place number and the list under it.",
     id: "top",
+    maxClips: MAX_COUNTDOWN,
+    minClips: MIN_COUNTDOWN,
     name: "Top list, under the clip",
   },
   {
     countdown: false,
-    description: "One clip played whole with a title above it. Good for a rant or a story.",
+    description:
+      "2 to 4 clips from one stream back to back, full screen: the setup, the build-up, the payoff.",
+    id: "story",
+    maxClips: MAX_STORY,
+    minClips: 2,
+    name: "Story",
+  },
+  {
+    countdown: false,
+    description: "One clip played whole with a title above it. Good for a rant.",
     id: "full",
+    maxClips: 1,
+    minClips: 1,
     name: "Full clip",
   },
   {
     countdown: false,
     description: "The clip on the top half, your gameplay footage looping on the bottom half.",
     id: "split",
+    maxClips: 1,
+    minClips: 1,
     name: "Clip over gameplay",
   },
 ]
-
-export const MIN_COUNTDOWN = 2
-export const MAX_COUNTDOWN = 10
 
 export const templateOf = (id: ShortTemplateId) =>
   SHORT_TEMPLATES.find((template) => template.id === id) ?? SHORT_TEMPLATES[0]
@@ -56,9 +76,11 @@ export type ShortDraft = {
 // What still stands between the draft and a render, in the words the API uses for the same check. Null when it is ready.
 export function draftProblem(draft: ShortDraft, backgrounds: string[]): string | null {
   const template = templateOf(draft.template)
-  if (template.countdown) {
-    if (draft.entryCount < MIN_COUNTDOWN) return `Add at least ${MIN_COUNTDOWN} clips.`
-    if (draft.entryCount > MAX_COUNTDOWN) return `A countdown takes at most ${MAX_COUNTDOWN} clips.`
+  if (template.maxClips > 1) {
+    if (draft.entryCount < template.minClips) return `Add at least ${template.minClips} clips.`
+    if (draft.entryCount > template.maxClips) {
+      return `${template.countdown ? "A countdown" : "A story"} takes at most ${template.maxClips} clips.`
+    }
   } else if (draft.entryCount !== 1) {
     return draft.entryCount ? "This template takes exactly 1 clip." : "Add a clip."
   }
