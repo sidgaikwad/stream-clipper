@@ -3,7 +3,15 @@ import { parseArgs } from "node:util"
 
 import type { ClipMeta } from "@/output"
 import { stamp } from "@/output"
-import { renderFull, renderSplit, renderStory, renderTop, type Edits } from "@/shorts/render"
+import { clampBox } from "@/shorts/layout"
+import {
+  renderFacecam,
+  renderFull,
+  renderSplit,
+  renderStory,
+  renderTop,
+  type Edits,
+} from "@/shorts/render"
 import { DEFAULT_VOICE, isVoice, VOICES } from "@/shorts/voice"
 
 const { positionals, values } = parseArgs({
@@ -12,6 +20,7 @@ const { positionals, values } = parseArgs({
     background: { type: "string" },
     captions: { type: "boolean" },
     cuts: { type: "boolean" },
+    facecam: { type: "string" },
     labels: { type: "string" },
     models: { type: "string" },
     out: { type: "string" },
@@ -35,6 +44,8 @@ Templates (every Short is 1080x1920):
           frame, with a title on top: the setup, the build-up, then the payoff
   full    one clip played whole, with a title above it
   split   one clip on the top half over background footage (gameplay) on the bottom half
+  facecam one clip as a stack: the streamer's camera cut out and filling the top, the gameplay
+          filling the rest
 
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
@@ -43,12 +54,14 @@ Options:
   --start <n>           top, float and story: seconds into each clip to start from (default: 2 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
+  --facecam <x,y,w,h>   facecam only: where the camera is, as fractions of the frame from its top
+                        left corner (0.72,0.6,0.26,0.36 is a box in the lower right)
   --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)
 
 Edits (each is off unless given):
   --cuts                full and split: cut the clip down to its moment, drop the dead air,
-                        and punch in on the peak; story: drop the dead air from each part and
-                        punch in on the payoff
+                        and punch in on the peak; facecam: the same without the punch in;
+                        story: drop the dead air from each part and punch in on the payoff
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
   --outro <text>        a line read at the end, after the moment
@@ -65,7 +78,7 @@ const fail = (message: string): never => {
 const cwd = process.env.INIT_CWD ?? process.cwd()
 const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
-if (!template || !["float", "full", "split", "story", "top"].includes(template)) {
+if (!template || !["facecam", "float", "full", "split", "story", "top"].includes(template)) {
   fail("pick a template")
 }
 if (!clips.length) fail("no clip given")
@@ -124,6 +137,19 @@ if (template === "top" || template === "float") {
     })),
     secondsPerPart: values.seconds === undefined ? undefined : Number(values.seconds),
     title: values.title ?? "Wait for the ending",
+  })
+} else if (template === "facecam") {
+  const [x, y, width, height] = (values.facecam ?? "").split(",").map(Number)
+  if ([x, y, width, height].some((value) => value === undefined || !Number.isFinite(value))) {
+    fail("facecam needs --facecam <x,y,w,h>")
+  }
+  await renderFacecam({
+    clip: clips[0]!,
+    edits,
+    facecam: clampBox({ height: height!, width: width!, x: x!, y: y! }),
+    log,
+    output,
+    title: values.title,
   })
 } else if (template === "full") {
   const streamer = await streamerOf(clips[0]!)

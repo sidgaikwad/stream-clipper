@@ -113,6 +113,18 @@ const createSchema = z.object({
     )
     .min(1)
     .max(MAX_ENTRIES),
+  // facecam only: where the streamer's camera is, as fractions of the clip's frame from its top left corner.
+  facecam: z
+    .object({
+      height: z.number().min(0.05).max(1),
+      width: z.number().min(0.05).max(1),
+      x: z.number().min(0).max(0.95),
+      y: z.number().min(0).max(0.95),
+    })
+    .refine((box) => box.x + box.width <= 1.001 && box.y + box.height <= 1.001, {
+      message: "The box must sit inside the frame.",
+    })
+    .optional(),
   secondsPerEntry: z.number().int().min(3).max(20).default(8),
   subtitle: z.string().trim().max(40).optional(),
   template: z.enum(SHORT_TEMPLATES),
@@ -287,7 +299,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; full and split take one clip, and split also needs background footage. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; full, split and facecam take one clip, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -390,6 +402,7 @@ const { data, error } = await unwrap(
             : null,
         },
         entries,
+        facecam: request.facecam,
         secondsPerEntry: request.secondsPerEntry,
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })

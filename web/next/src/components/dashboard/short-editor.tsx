@@ -13,6 +13,7 @@ import { cn } from "cn"
 import type { InferResponseType } from "hono/client"
 import * as React from "react"
 
+import { FacecamPicker } from "@/components/dashboard/facecam-picker"
 import { InstagramAccounts } from "@/components/dashboard/instagram-post"
 import { SHORTS_KEY, ShortList } from "@/components/dashboard/short-list"
 import { YoutubeChannels } from "@/components/dashboard/youtube-upload"
@@ -51,6 +52,7 @@ import {
   suggestedTitle,
   templateOf,
   VOICE_OPTIONS,
+  type FacecamBox,
   type ShortTemplateId,
   type VoiceId,
 } from "@/lib/shorts"
@@ -103,6 +105,12 @@ function TemplateSketch({ id }: { id: ShortTemplateId }) {
         <>
           <div className="bg-foreground/15 absolute inset-x-0 top-0 h-1/2" />
           <div className="bg-foreground/30 absolute inset-x-0 bottom-0 h-1/2" />
+        </>
+      )}
+      {id === "facecam" && (
+        <>
+          <div className="bg-foreground/45 absolute inset-x-0 top-0 h-3/8" />
+          <div className="bg-foreground/15 absolute inset-x-0 bottom-0 h-5/8" />
         </>
       )}
     </div>
@@ -228,6 +236,7 @@ export function ShortEditor() {
   const [titleEdited, setTitleEdited] = React.useState(false)
   const [seconds, setSeconds] = React.useState(8)
   const [background, setBackground] = React.useState("")
+  const [facecam, setFacecam] = React.useState<FacecamBox | null>(null)
   const [cuts, setCuts] = React.useState(false)
   const [captions, setCaptions] = React.useState(false)
   const [voiceover, setVoiceover] = React.useState(false)
@@ -238,6 +247,8 @@ export function ShortEditor() {
   const { countdown, maxClips } = templateOf(template)
   // A countdown or a story: several clips, each with its own start, in an order that matters.
   const ordered = maxClips > 1
+  // The title is a pill on the seam of a stacked template, and can be left off.
+  const titleOptional = template === "facecam" || template === "split"
 
   const clips = useQuery({
     queryFn: async () => {
@@ -262,7 +273,10 @@ export function ShortEditor() {
   const footage = backgrounds.data ? backgrounds.data : []
   // Clips over the template's limit are kept but left out, so switching back to a template that takes more loses nothing.
   const used = entries.slice(0, maxClips)
-  const problem = draftProblem({ background, entryCount: used.length, template, title }, footage)
+  const problem = draftProblem(
+    { background, entryCount: used.length, facecam: facecam !== null, template, title },
+    footage,
+  )
 
   // Until the title is typed by hand it follows the template and the number of clips.
   const follow = (nextTemplate: ShortTemplateId, count: number) => {
@@ -281,6 +295,7 @@ export function ShortEditor() {
         apiClient.v1.shorts.$post({
           json: {
             background: template === "split" ? background : undefined,
+            facecam: template === "facecam" && facecam ? facecam : undefined,
             entries: used.map((entry) => ({
               clipId: entry.clip.id,
               label: entry.label.trim() ? entry.label.trim() : undefined,
@@ -403,6 +418,16 @@ export function ShortEditor() {
             ))}
           </ItemGroup>
         )}
+        {template === "facecam" && used[0] && (
+          <Field className="mb-3">
+            <FieldLabel>Where is the streamer&apos;s camera?</FieldLabel>
+            <FieldDescription>
+              Scrub to a frame where it shows, then drag a box around it, or start from a corner.
+              The box fills the top of the Short and the gameplay fills the rest.
+            </FieldDescription>
+            <FacecamPicker box={facecam} src={clipVideo(used[0].clip.id)} onChange={setFacecam} />
+          </Field>
+        )}
         {clips.isPending ? (
           <Spinner />
         ) : clips.isError ? (
@@ -460,13 +485,13 @@ export function ShortEditor() {
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="short-title">
-              {template === "split" ? "Title (optional)" : "Title"}
+              {titleOptional ? "Title (optional)" : "Title"}
             </FieldLabel>
             <Input
               id="short-title"
               maxLength={80}
               placeholder={
-                template === "split"
+                titleOptional
                   ? "He did not see that coming"
                   : template === "story"
                     ? "Wait for the ending"
@@ -531,7 +556,9 @@ export function ShortEditor() {
                   ? "Does not work on a countdown."
                   : ordered
                     ? "Drops the dead air from each part with jump cuts and punches in on the payoff."
-                    : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
+                    : template === "facecam"
+                      ? "Cuts the clip down to its moment and drops the dead air with jump cuts, keeping the whole frame so the camera stays in its box."
+                      : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
               </FieldDescription>
             </FieldContent>
             <Switch

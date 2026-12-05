@@ -4,7 +4,9 @@ import {
   concatList,
   coverArgs,
   editArgs,
+  facecamArgs,
   finishArgs,
+  gameplayX,
   framedArgs,
   mixArgs,
   splitArgs,
@@ -54,6 +56,26 @@ describe("splitArgs", () => {
     expect(args[args.indexOf("-filter_complex") + 1]).toContain("[top][bottom]vstack=inputs=2")
     expect(args.filter((arg) => arg === "0:a")).toHaveLength(1)
     expect(args).not.toContain("1:a")
+  })
+})
+
+describe("facecamArgs", () => {
+  const facecam = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+
+  test("cuts the camera out to fill the top band and stacks the gameplay under it", () => {
+    const args = facecamArgs({ ...cut, facecam })
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("crop=w=iw*0.2500:h=ih*0.3000:x=iw*0.7200:y=ih*0.6500")
+    expect(graph).toContain("crop=1080:720[top]")
+    expect(graph).toContain("crop=w=1080:h=1200:")
+    expect(graph).toContain("[top][bottom]vstack=inputs=2")
+    expect(args).toContain("0:a")
+  })
+
+  test("moves the gameplay crop off a camera to one side, and leaves a middle one in", () => {
+    expect(gameplayX(facecam)).toBe("max(0\\,min((iw-1080)/2\\,iw*0.7200-1080))")
+    expect(gameplayX({ ...facecam, x: 0.03 })).toBe("min(iw-1080\\,max((iw-1080)/2\\,iw*0.2800))")
+    expect(gameplayX({ ...facecam, x: 0.4 })).toBe("(iw-1080)/2")
   })
 })
 

@@ -18,6 +18,7 @@ import {
   concatList,
   coverArgs,
   editArgs,
+  facecamArgs,
   finishArgs,
   framedArgs,
   mixArgs,
@@ -26,7 +27,10 @@ import {
 import {
   CAPTION_TOP,
   captionOverlay,
+  clampBox,
+  facecamOverlay,
   floatingOverlay,
+  type FrameBox,
   FULL_CLIP_Y,
   fullOverlay,
   splitOverlay,
@@ -90,6 +94,17 @@ export type SplitRenderOptions = {
   background: string
   clip: string
   edits?: Edits
+  log?: (message: string) => void
+  output: string
+  signal?: AbortSignal
+  title?: string
+}
+
+export type FacecamRenderOptions = {
+  clip: string
+  edits?: Edits
+  // Where the streamer's camera sits in the clip.
+  facecam: FrameBox
   log?: (message: string) => void
   output: string
   signal?: AbortSignal
@@ -219,12 +234,15 @@ const editedClip = async (
   work: string,
   signal?: AbortSignal,
   log?: (message: string) => void,
+  // False keeps every cut at the whole frame, for a template that cuts a fixed box out of it.
+  zoom = true,
 ) => {
   if (!edits?.cuts) return clip
   log?.("Cutting the clip")
   const plan = await planClip(clip)
+  const cuts = zoom ? plan.cuts : plan.cuts.map((cut) => ({ ...cut, zoom: 1 }))
   const output = join(work, "edited.mp4")
-  await ffmpeg(editArgs({ clip, cuts: plan.cuts, output, ...(await probeSize(clip)) }), signal)
+  await ffmpeg(editArgs({ clip, cuts, output, ...(await probeSize(clip)) }), signal)
   return output
 }
 
@@ -494,6 +512,46 @@ export const renderFull = ({ clip, edits, log, output, signal, subtitle, title }
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.full,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
+    }
+    return output
+  })
+
+// The streamer's camera on top and the gameplay under it. Fast cuts keep the whole frame on every cut, since a punch in would move the camera out of its box.
+export const renderFacecam = ({
+  clip,
+  edits,
+  facecam,
+  log,
+  output,
+  signal,
+  title,
+}: FacecamRenderOptions) =>
+  withWork(output, async (work) => {
+    const source = await editedClip(clip, edits, work, signal, log, false)
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    log?.("Rendering")
+    const overlay = join(work, "overlay.png")
+    await rasterize(facecamOverlay({ font: await loadFont(), title }), overlay)
+    await ffmpeg(
+      facecamArgs({
+        clip: source,
+        durationMs: await probeDurationMs(source),
+        facecam: clampBox(facecam),
+        output: rendered,
+        overlay,
+      }),
+      signal,
+    )
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.facecam,
         edits,
         input: rendered,
         log,

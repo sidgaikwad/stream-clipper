@@ -1,5 +1,5 @@
 export const SHORT_EDITS = ["captions", "cuts", "voiceover"] as const
-export const SHORT_TEMPLATES = ["float", "full", "split", "story", "top"] as const
+export const SHORT_TEMPLATES = ["facecam", "float", "full", "split", "story", "top"] as const
 export const SHORT_STATUSES = ["canceled", "done", "failed", "queued", "running"] as const
 
 export type ShortEdit = (typeof SHORT_EDITS)[number]
@@ -36,10 +36,19 @@ export type ShortEntry = {
   startSeconds?: number
 }
 
+// Where the streamer's camera sits in a clip, as fractions of its frame.
+export type FacecamBox = {
+  height: number
+  width: number
+  x: number
+  y: number
+}
+
 export type ShortRequest = {
   background?: string
   edits?: { cuts?: boolean }
   entries: ShortEntry[]
+  facecam?: FacecamBox
   template: ShortTemplate
   title?: string
 }
@@ -109,7 +118,11 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   if (new Set(request.entries.map((entry) => entry.clipId)).size !== count) {
     return "The same clip is in the list twice."
   }
-  if (request.template !== "split" && !request.title?.trim()) return "Give the Short a title."
+  const titled = request.template !== "facecam" && request.template !== "split"
+  if (titled && !request.title?.trim()) return "Give the Short a title."
+  if (request.template === "facecam" && !request.facecam) {
+    return "Mark where the streamer's camera is."
+  }
   if (request.template === "split") {
     if (!request.background) return "Pick the background footage for the bottom half."
     if (!backgrounds.includes(request.background)) {

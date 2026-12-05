@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  boxBetween,
   deleteShortsWarning,
   draftProblem,
+  isFacecamBox,
   moveEntry,
   SHORT_TEMPLATES,
   shortOrders,
@@ -11,7 +13,13 @@ import {
   toShortOrder,
 } from "../../../../../web/next/src/lib/shorts"
 
-const draft = { background: "", entryCount: 6, template: "float" as const, title: "Top 6" }
+const draft = {
+  background: "",
+  entryCount: 6,
+  facecam: false,
+  template: "float" as const,
+  title: "Top 6",
+}
 
 describe("draftProblem", () => {
   test("lets a complete draft through", () => {
@@ -34,6 +42,12 @@ describe("draftProblem", () => {
       "This template takes exactly 1 clip.",
     )
     expect(draftProblem({ ...draft, title: " " }, [])).toBe("Give the Short a title.")
+  })
+
+  test("needs the camera marked for a facecam stack, and no title", () => {
+    const stack = { ...draft, entryCount: 1, template: "facecam" as const, title: "" }
+    expect(draftProblem(stack, [])).toBe("Mark where the streamer's camera is.")
+    expect(draftProblem({ ...stack, facecam: true }, [])).toBeNull()
   })
 
   test("takes 2 to 4 clips for a story", () => {
@@ -97,5 +111,29 @@ describe("deleteShortsWarning", () => {
   test("says posts stay up", () => {
     expect(deleteShortsWarning(1)).toContain("stays up")
     expect(deleteShortsWarning(4)).toContain("Posts already on YouTube or Instagram stay up")
+  })
+})
+
+describe("boxBetween", () => {
+  test("is the same box whichever way it was dragged", () => {
+    const box = { height: 0.25, width: 0.25, x: 0.5, y: 0.5 }
+    expect(boxBetween({ x: 0.5, y: 0.5 }, { x: 0.75, y: 0.75 })).toEqual(box)
+    expect(boxBetween({ x: 0.75, y: 0.75 }, { x: 0.5, y: 0.5 })).toEqual(box)
+  })
+
+  test("stops at the edges of the frame", () => {
+    expect(boxBetween({ x: 0.75, y: 0.5 }, { x: 1.4, y: -0.2 })).toEqual({
+      height: 0.5,
+      width: 0.25,
+      x: 0.75,
+      y: 0,
+    })
+  })
+})
+
+describe("isFacecamBox", () => {
+  test("takes a stray click for no box", () => {
+    expect(isFacecamBox({ height: 0.3, width: 0.25, x: 0.7, y: 0.6 })).toBe(true)
+    expect(isFacecamBox({ height: 0.01, width: 0.3, x: 0.7, y: 0.6 })).toBe(false)
   })
 })
