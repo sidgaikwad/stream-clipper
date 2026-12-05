@@ -63,7 +63,9 @@ import {
   suggestedTitle,
   templateOf,
   VOICE_OPTIONS,
-  type FacecamBox,
+  type DrawnBox,
+  facecamFor,
+  facecamNote,
   voicedPlaces,
   type ShortTemplateId,
   type VoiceId,
@@ -338,7 +340,7 @@ function Editor({ start }: { start: Start }) {
   const [titleEdited, setTitleEdited] = React.useState(Boolean(draft))
   const [seconds, setSeconds] = React.useState(8)
   const [background, setBackground] = React.useState("")
-  const [facecam, setFacecam] = React.useState<FacecamBox | null>(null)
+  const [drawn, setDrawn] = React.useState<DrawnBox | null>(null)
   const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
   const [coldOpen, setColdOpen] = React.useState(false)
   const [hook, setHook] = React.useState(draft ? Boolean(draft.hook) : false)
@@ -371,6 +373,17 @@ function Editor({ start }: { start: Start }) {
     queryKey: ["clips", "short-editor"],
   })
 
+  // Only the facecam stack reads them, for the box saved for each streamer.
+  const streamers = useQuery({
+    enabled: template === "facecam",
+    queryFn: async () => {
+      const { data, error } = await unwrap(apiClient.v1.channels.$get({ query: {} }))
+      if (error) throw new Error(error.message)
+      return data.channels
+    },
+    queryKey: ["channels", "short-editor"],
+  })
+
   const backgrounds = useQuery({
     queryFn: async () => {
       const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())
@@ -383,6 +396,22 @@ function Editor({ start }: { start: Start }) {
   const footage = backgrounds.data ? backgrounds.data : []
   // Clips over the template's limit are kept but left out, so switching back to a template that takes more loses nothing.
   const used = entries.slice(0, maxClips)
+  const camClip = template === "facecam" ? used[0]?.clip : undefined
+  // Matched by platform and handle, the way an imported clip is linked to its streamer.
+  const camChannel = camClip
+    ? streamers.data?.find(
+        (row) => row.platform === camClip.platform && row.name === camClip.channelName,
+      )
+    : undefined
+  const facecam = camClip ? facecamFor(camClip.id, drawn, camChannel?.facecam ?? null) : null
+  const camNote = camClip
+    ? facecamNote({
+        drawn: drawn?.clipId === camClip.id,
+        saved: Boolean(camChannel?.facecam),
+        streamer: camClip.channelName.replace(/^@/, ""),
+        tracked: Boolean(camChannel),
+      })
+    : null
   const problem = draftProblem(
     { background, entryCount: used.length, facecam: facecam !== null, template, title },
     footage,
@@ -576,7 +605,12 @@ function Editor({ start }: { start: Start }) {
               Scrub to a frame where it shows, then drag a box around it, or start from a corner.
               The box fills the top of the Short and the gameplay fills the rest.
             </FieldDescription>
-            <FacecamPicker box={facecam} src={clipVideo(used[0].clip.id)} onChange={setFacecam} />
+            <FacecamPicker
+              box={facecam}
+              src={clipVideo(used[0].clip.id)}
+              onChange={(box) => setDrawn({ box, clipId: used[0]!.clip.id })}
+            />
+            {camNote && <FieldDescription>{camNote}</FieldDescription>}
           </Field>
         )}
         {clips.isPending ? (
