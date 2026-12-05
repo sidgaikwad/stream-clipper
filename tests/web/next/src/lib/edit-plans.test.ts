@@ -67,18 +67,27 @@ describe("clipEditorHref", () => {
     expect(clipEditorHref("9a1d6f0e")).toBe("/dashboard/shorts?clip=9a1d6f0e")
     expect(clipEditorHref("a/b")).toBe("/dashboard/shorts?clip=a%2Fb")
   })
+
+  test("carries a title to start from, and leaves out a blank one", () => {
+    const href = clipEditorHref("9a1d6f0e", " [Streamer] can't believe [what happened] ")
+    const params = new URL(href, "http://localhost").searchParams
+    expect(params.get("clip")).toBe("9a1d6f0e")
+    expect(params.get("title")).toBe("[Streamer] can't believe [what happened]")
+    expect(clipEditorHref("9a1d6f0e", "  ")).toBe("/dashboard/shorts?clip=9a1d6f0e")
+  })
 })
 
 describe("clipDraft", () => {
+  const clip = {
+    channelName: "@Valkyrae",
+    durationMs: 31_000,
+    id: "9a1d6f0e",
+    platform: "youtube" as const,
+    reviewScore: null,
+    reviewTitle: "she was right all along",
+  }
+
   test("plays the one clip whole and leaves the title and every edit to the person", () => {
-    const clip = {
-      channelName: "@Valkyrae",
-      durationMs: 31_000,
-      id: "9a1d6f0e",
-      platform: "youtube" as const,
-      reviewScore: null,
-      reviewTitle: "she was right all along",
-    }
     expect(clipDraft(clip)).toEqual({
       captions: false,
       cuts: false,
@@ -91,6 +100,14 @@ describe("clipDraft", () => {
       title: "",
       voiceover: false,
     })
+  })
+
+  test("starts from the title it was opened with, cut to what the API takes", () => {
+    expect(clipDraft(clip, " [Streamer] can't believe [what happened] ").title).toBe(
+      "[Streamer] can't believe [what happened]",
+    )
+    expect(clipDraft(clip, "x".repeat(100)).title).toHaveLength(80)
+    expect(clipDraft(clip, "   ").title).toBe("")
   })
 })
 

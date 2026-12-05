@@ -60,6 +60,7 @@ import {
   DEFAULT_VOICE,
   draftProblem,
   linesByClip,
+  MAX_TITLE,
   moveEntry,
   openingLabel,
   placeLines,
@@ -281,7 +282,7 @@ function EntryRow({
 
 // Where the editor starts: blank, filled in from a suggestion, holding one clip, or blank because what was asked for is gone.
 type Start =
-  | { draft: ShortDraft; from: "clip"; signal: string }
+  | { draft: ShortDraft; from: "clip"; signal: string; titled: boolean }
   | { draft: ShortDraft; from: "suggestion"; suggestion: EditSuggestion }
   | { missing: "clip" | "suggestion" }
   | null
@@ -310,13 +311,22 @@ function StartNote({ start }: { start: Start }) {
   }
   if (start.from === "clip") {
     if (start.signal !== "viral") return null
+    // A breakdown's title idea is a pattern, with [brackets] around the parts to swap.
+    const pattern = /\[[^\]]+\]/.test(start.draft.title)
     return (
       <Alert className="mb-8">
         <AlertTitle>Added from Viral clips</AlertTitle>
         <AlertDescription>
-          It is in your clips now. Make it yours: pick a template, set where it starts, add hook
-          text, captions and a voiceover, then render. The finished Short shows up under Your
-          Shorts, ready to download or post.
+          <p>
+            It is in your clips now. Make it yours: pick a template, set where it starts, add hook
+            text, captions and a voiceover, then render. The finished Short shows up under Your
+            Shorts, ready to download or post.
+          </p>
+          <p>
+            {start.titled
+              ? `The title is the title idea from its breakdown${pattern ? ": swap the parts in [brackets] for your own words" : ""}.`
+              : "Break it down on Viral clips first, and Edit in Shorts starts the title from its title idea."}
+          </p>
         </AlertDescription>
       </Alert>
     )
@@ -339,8 +349,16 @@ function StartNote({ start }: { start: Start }) {
   )
 }
 
-// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip.
-export function ShortEditor({ clipId, suggestionId }: { clipId?: string; suggestionId?: string }) {
+// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip under the title given.
+export function ShortEditor({
+  clipId,
+  suggestionId,
+  title,
+}: {
+  clipId?: string
+  suggestionId?: string
+  title?: string
+}) {
   const plan = useQuery({
     enabled: Boolean(suggestionId),
     queryFn: async () => {
@@ -372,7 +390,12 @@ export function ShortEditor({ clipId, suggestionId }: { clipId?: string; suggest
   if (clipId) {
     if (opened.isPending) return <Spinner />
     const start: Start = opened.data
-      ? { draft: clipDraft(opened.data), from: "clip", signal: opened.data.signal }
+      ? {
+          draft: clipDraft(opened.data, title),
+          from: "clip",
+          signal: opened.data.signal,
+          titled: Boolean(title?.trim()),
+        }
       : { missing: "clip" }
     return <Editor key={`clip:${clipId}`} start={start} />
   }
@@ -727,7 +750,7 @@ function Editor({ start }: { start: Start }) {
             </FieldLabel>
             <Input
               id="short-title"
-              maxLength={80}
+              maxLength={MAX_TITLE}
               placeholder={
                 stacked
                   ? "Who took it worse?"
