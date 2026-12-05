@@ -307,7 +307,7 @@ export const captionOverlay = ({ active, font, words }: CaptionOverlay) => {
 }
 
 // The hook is drawn on a band the width of the frame over the first seconds: over the clip where it has room (over the camera on facecam), otherwise under the title, and always above the captions.
-export const HOOK_HEIGHT = 300
+export const HOOK_HEIGHT = 260
 export const HOOK_TOP = {
   facecam: 330,
   float: 440,
@@ -316,6 +316,7 @@ export const HOOK_TOP = {
   split: 290,
   story: 480,
   top: 360,
+  versus: 320,
 } as const
 
 export type HookOverlay = {

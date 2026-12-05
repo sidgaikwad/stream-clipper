@@ -727,6 +727,7 @@ export const renderVersus = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.versus,
+        hookTop: HOOK_TOP.versus,
         edits,
         input: rendered,
         log,
