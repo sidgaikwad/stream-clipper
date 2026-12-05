@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   boxBetween,
+  defaultSeconds,
   deleteShortsWarning,
   draftProblem,
   facecamFor,
@@ -204,11 +205,10 @@ describe("voicedPlaces", () => {
     expect(voicedPlaces("story", 3)).toEqual([2, 3])
   })
 
-  test("voices nothing on a one-clip template, a versus or a list still short of clips", () => {
+  test("voices nothing on a one-clip template or a list still short of clips", () => {
     expect(voicedPlaces("full", 1)).toEqual([])
     expect(voicedPlaces("float", 1)).toEqual([])
     expect(voicedPlaces("story", 1)).toEqual([])
-    expect(voicedPlaces("versus", 2)).toEqual([])
   })
 })
 
@@ -298,5 +298,26 @@ describe("linesByClip", () => {
     const lines = ["And number one.", "Number two."]
     expect(linesByClip(lines, [1, 2])).toEqual(lines)
     expect(placeLines(linesByClip(["b", "c"], [2, 3]), [2, 3])).toEqual(["b", "c"])
+  })
+})
+
+describe("versus voiceover fields", () => {
+  test("voices both sides, with a field for each and an opening line before the moment", () => {
+    expect(voicedPlaces("versus", 2)).toEqual([1, 2])
+    expect(voicedPlaces("versus", 1)).toEqual([])
+    expect(voiceFields("versus", 2).map((field) => field.label)).toEqual([
+      "Line for the top",
+      "Line for the bottom",
+    ])
+    expect(openingLabel("versus", 2)).toBe("Opening line, before the moment")
+  })
+
+  test("puts both written lines back on their sides", () => {
+    expect(linesByClip(["Top", "Bottom"], [1, 2])).toEqual(["Top", "Bottom"])
+  })
+
+  test("gives a versus the time for both reactions and their lines", () => {
+    expect(defaultSeconds("versus")).toBe(12)
+    expect(defaultSeconds("float")).toBe(8)
   })
 })
