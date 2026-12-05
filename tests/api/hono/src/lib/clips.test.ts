@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  clipFolder,
   clipPath,
   clipValues,
   expiredClips,
   heldClipIds,
   parseRange,
   retentionCutoff,
+  searchWords,
 } from "../../../../../api/hono/src/lib/clips"
 
 const spike = {
@@ -170,5 +172,34 @@ describe("expiredClips", () => {
 
   test("deletes a clip with no rows, one only ever on disk", () => {
     expect(expiredClips([old], [], new Set(["row-1"]), 500)).toEqual([old.fileKey])
+  })
+})
+
+describe("clipFolder", () => {
+  test("is the folder of a clip shaped <stream>/<time>/clip.mp4", () => {
+    expect(clipFolder("/clips", "twitch-xqc/2026-12-05_10-00-00/clip.mp4")).toBe(
+      "/clips/twitch-xqc/2026-12-05_10-00-00",
+    )
+  })
+
+  test("refuses any key that would remove more than one clip", () => {
+    expect(clipFolder("/clips", "clip.mp4")).toBeNull()
+    expect(clipFolder("/clips", "twitch-xqc/clip.mp4")).toBeNull()
+    expect(clipFolder("/clips", "../x/clip.mp4")).toBeNull()
+    expect(clipFolder("/clips", "twitch-xqc/../clip.mp4")).toBeNull()
+    expect(clipFolder("/clips", "twitch-xqc//clip.mp4")).toBeNull()
+    expect(clipFolder("/clips", "twitch-xqc/2026/meta.json")).toBeNull()
+  })
+})
+
+describe("searchWords", () => {
+  test("splits on spaces, lowercases, and drops blanks", () => {
+    expect(searchWords("  Clutch   XQC ")).toEqual(["clutch", "xqc"])
+    expect(searchWords("")).toEqual([])
+    expect(searchWords(undefined)).toEqual([])
+  })
+
+  test("keeps at most 8 words", () => {
+    expect(searchWords("a b c d e f g h i j")).toHaveLength(8)
   })
 })

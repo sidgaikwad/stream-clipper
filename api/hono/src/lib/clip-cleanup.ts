@@ -4,9 +4,9 @@ import { dirname } from "node:path"
 import { readLibrary } from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
-import { inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 
-import { clipPath, expiredClips, heldClipIds, retentionCutoff } from "@/lib/clips"
+import { clipFolder, clipPath, expiredClips, heldClipIds, retentionCutoff } from "@/lib/clips"
 import { postedShorts } from "@/lib/instagram-runner"
 import { recorderAvailable } from "@/lib/recorder"
 import { shortClips } from "@/lib/short-runner"
@@ -43,6 +43,36 @@ export const cleanUpClips = async (now = Date.now()) => {
     if (file) await rm(dirname(file), { force: true, recursive: true })
   }
   return expired.length
+}
+
+// Deletes this person's clips by id and answers which ids were theirs. Their rows go in one transaction; a video goes too once nobody else has a row over it, since a clip is shared by everyone who tracked the stream when it was cut.
+export const deleteClips = async (userId: string, ids: string[]) => {
+  const { deleted, orphans } = await db.transaction(async (tx) => {
+    const owned = await tx
+      .delete(clip)
+      .where(and(eq(clip.userId, userId), inArray(clip.id, ids)))
+      .returning({ fileKey: clip.fileKey, id: clip.id })
+    const keys = [...new Set(owned.map((row) => row.fileKey))]
+    const shared = keys.length
+      ? await tx
+          .selectDistinct({ fileKey: clip.fileKey })
+          .from(clip)
+          .where(inArray(clip.fileKey, keys))
+      : []
+    const kept = new Set(shared.map((row) => row.fileKey))
+    return {
+      deleted: new Set(owned.map((row) => row.id)),
+      orphans: keys.filter((key) => !kept.has(key)),
+    }
+  })
+  const root = env.CLIPS_DIR
+  if (root) {
+    for (const key of orphans) {
+      const folder = clipFolder(root, key)
+      if (folder) await rm(folder, { force: true, recursive: true })
+    }
+  }
+  return deleted
 }
 
 // Only where the recorder runs, since that is what fills the disk. Sweeps at boot and every hour after.

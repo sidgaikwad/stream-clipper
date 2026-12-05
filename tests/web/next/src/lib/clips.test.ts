@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  CLIP_ORDERS,
   clipTitle,
+  deleteClipsWarning,
   formatDuration,
   sourceLink,
   spikeLabel,
+  toClipOrder,
 } from "../../../../../web/next/src/lib/clips"
 
 describe("formatDuration", () => {
@@ -46,5 +49,33 @@ describe("sourceLink", () => {
 
   test("answers nothing for a live clip", () => {
     expect(sourceLink({ sourceOffsetMs: null, sourceUrl: null })).toBeNull()
+  })
+})
+
+describe("toClipOrder", () => {
+  test("reads each order and falls back to newest", () => {
+    expect(toClipOrder("reviewScore-desc")).toEqual({ dir: "desc", sort: "reviewScore" })
+    expect(toClipOrder("channelName-asc")).toEqual({ dir: "asc", sort: "channelName" })
+    expect(toClipOrder("nonsense")).toEqual({ dir: "desc", sort: "createdAt" })
+    expect(new Set(CLIP_ORDERS.map(([key]) => key)).size).toBe(CLIP_ORDERS.length)
+  })
+})
+
+describe("deleteClipsWarning", () => {
+  test("says the videos go", () => {
+    expect(deleteClipsWarning(1, 0)).toBe("The video is deleted from disk.")
+    expect(deleteClipsWarning(3, 0)).toBe("The videos are deleted from disk.")
+  })
+
+  test("warns when some were made into Shorts", () => {
+    expect(deleteClipsWarning(1, 1)).toBe(
+      "The video is deleted from disk. It was made into a Short: that Short keeps playing, but Suggest title no longer reads its chat.",
+    )
+    expect(deleteClipsWarning(2, 1)).toBe(
+      "The videos are deleted from disk. 1 of them was made into a Short: that Short keeps playing, but Suggest title no longer reads its chat.",
+    )
+    expect(deleteClipsWarning(5, 2)).toBe(
+      "The videos are deleted from disk. 2 of them were made into Shorts: those Shorts keep playing, but Suggest title no longer reads their chat.",
+    )
   })
 })

@@ -3,12 +3,14 @@ import type { Session } from "@packages/auth"
 import { readLibrary } from "@packages/clipper"
 import { channel, clip, CLIP_PLATFORMS, CLIP_SIGNALS, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, eq, ilike, or, sql } from "drizzle-orm"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
-import { clipPath, clipValues } from "@/lib/clips"
+import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome } from "@/lib/batch"
+import { deleteClips } from "@/lib/clip-cleanup"
+import { clipPath, clipValues, searchWords } from "@/lib/clips"
 import {
   ApiError,
   authErrorResponses,
@@ -16,6 +18,8 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
+import { shortClips } from "@/lib/short-runner"
+import { escapeLike } from "@/lib/sql"
 import { videoResponse, videoResponses } from "@/lib/stream"
 
 const clipSchema = z.object({
@@ -24,6 +28,8 @@ const clipSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-11-03T14:22:54.000Z" }),
   durationMs: z.number().meta({ example: 49000 }),
   id: z.string().meta({ example: "9a1d6f0e-0c1b-4a53-8d0c-1f5f1c1f7a22" }),
+  // Whether a Short was made from this clip: deleting it leaves the Short's video playing, but writing that Short's title and description no longer reads its chat.
+  inShort: z.boolean().meta({ example: false }),
   platform: z.enum(CLIP_PLATFORMS).meta({ example: "kick" }),
   reviewReason: z.string().nullable().meta({ example: "Chat erupts after a clutch play." }),
   reviewScore: z.number().nullable().meta({ example: 8 }),
@@ -44,13 +50,18 @@ const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(24),
   platform: z.enum(CLIP_PLATFORMS).optional(),
-  sort: z.enum(["createdAt", "reviewScore"]).default("createdAt"),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(["channelName", "createdAt", "durationMs", "reviewScore"]).default("createdAt"),
 })
 
 const sortColumns = {
+  channelName: clip.channelName,
   createdAt: clip.createdAt,
+  durationMs: clip.durationMs,
   reviewScore: clip.reviewScore,
 }
+
+const deleteBodySchema = batchInput({})
 
 const invalid = (result: { success: boolean; error?: unknown }) => {
   if (!result.success) {
@@ -71,7 +82,8 @@ export const clipsRouter = new Hono<{
     "/",
     describeRoute({
       tags: ["Clips"],
-      description: "List your clips, newest first by default, optionally one platform only",
+      description:
+        "List your clips, newest first by default. `q` finds every word in the AI title, the streamer's name or the AI's reason; `platform` narrows; `sort` orders by `createdAt`, `reviewScore`, `durationMs` or `channelName`",
       ...({
         "x-codeSamples": [
           {
@@ -102,10 +114,20 @@ const { data, error } = await unwrap(
     }),
     sValidator("query", listQuerySchema, invalid),
     async (c) => {
-      const { dir, page, perPage, platform, sort } = c.req.valid("query")
+      const { dir, page, perPage, platform, q, sort } = c.req.valid("query")
+      // Every word has to turn up in the AI title, the streamer's name, or the AI's reason.
+      const words = searchWords(q).map((word) => {
+        const like = `%${escapeLike(word)}%`
+        return or(
+          ilike(clip.reviewTitle, like),
+          ilike(clip.channelName, like),
+          ilike(clip.reviewReason, like),
+        )
+      })
       const where = and(
         eq(clip.userId, c.get("user").id),
         platform ? eq(clip.platform, platform) : undefined,
+        ...words,
       )
 
       const [rows, total] = await Promise.all([
@@ -138,7 +160,17 @@ const { data, error } = await unwrap(
         db.$count(clip, where),
       ])
 
-      const data = { clips: rows, ...paging({ page, perPage, total }) }
+      const inShorts = new Set((await shortClips()).flatMap((short) => short.clipIds))
+      const clips = rows.map(({ channelId, channelName, createdAt, durationMs, id, ...rest }) => ({
+        channelId,
+        channelName,
+        createdAt,
+        durationMs,
+        id,
+        inShort: inShorts.has(id),
+        ...rest,
+      }))
+      const data = { clips, ...paging({ page, perPage, total }) }
       return c.json({ data })
     },
   )
@@ -198,6 +230,42 @@ const { data, error } = await unwrap(apiClient.v1.clips.import.$post())`,
 
       const data = { found: stored.length, imported: inserted.length }
       return c.json({ data })
+    },
+  )
+  .post(
+    "/delete",
+    describeRoute({
+      tags: ["Clips"],
+      description:
+        "Delete your clips by id, one outcome each. A video leaves the disk once nobody else has the clip; a Short made from one keeps playing",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.clips.delete.$post({ json: { ids: [id] } }))`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: { "application/json": { schema: resolver(batchResponseSchema) } },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+      },
+    }),
+    sValidator("json", deleteBodySchema, invalid),
+    async (c) => {
+      const ids = uniqueIds(c.req.valid("json").ids)
+      const deleted = await deleteClips(c.get("user").id, ids)
+      const results: BatchOutcome[] = ids.map((id) =>
+        deleted.has(id) ? { id, ok: true } : refused(id, "NOT_FOUND", "This clip is already gone."),
+      )
+      return c.json({ data: { results } })
     },
   )
   .get(

@@ -153,7 +153,7 @@ A post uploads the video, waits while Instagram processes it (checking every 15 
 
 ### Dashboard
 
-Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: filter by platform, rank by AI score, download a clip, or jump to its moment in the source VOD. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
+Start it with `bun run dashboard` (see [Development](#development)), sign in and open `/dashboard` to see your clips as a grid of players: search the AI titles, streamer names and AI reasons, filter by platform, order them (newest, oldest, top or lowest rated, longest, streamer A to Z), download a clip, or jump to its moment in the source VOD. Delete one with its bin, or tick clips and delete them from the bar over the grid, where **Select all** reaches every clip the search and filter match. Deleting a clip a Short was made from says so first: the Short keeps playing, but Suggest title no longer reads that clip's chat. **Import from disk** brings in whatever `bun run clip` has saved under `CLIPS_DIR` since the last import.
 
 `/dashboard/streamers` is where you choose who gets recorded: add a streamer by name or link, or in one click from the suggested female gaming streamers (all of them at once with Add all), see who is live, pause one with its switch, or remove it. A suggestion leaves the row once you track it. The list re-reads its statuses every 10 seconds. With the recorder on (see [Recorder](#recorder)), a clip from a tracked streamer appears under Clips by itself.
 
@@ -167,15 +167,16 @@ Start it with `bun run dashboard` (see [Development](#development)), sign in and
 
 ### Clips in the API
 
-Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the API can read it. All three routes need a signed-in user and only ever answer that user's clips:
+Set `CLIPS_DIR` in `.env` to the absolute path of that `clips/` folder and the API can read it. Every route needs a signed-in user and only ever acts on that user's clips:
 
-| Route                         | What it does                                                                        |
-| ----------------------------- | ----------------------------------------------------------------------------------- |
-| `GET /api/v1/clips`           | Lists clips, newest first; `platform` filters, `sort=reviewScore` ranks by AI score |
-| `GET /api/v1/clips/:id/video` | Streams the MP4, with `Range` support so a player can seek                          |
-| `POST /api/v1/clips/import`   | Adds every clip in `CLIPS_DIR` that is not in the database yet; safe to repeat      |
+| Route                         | What it does                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/clips`           | Lists clips, newest first. `q` finds every word in the AI title, the streamer name or the AI reason, `platform` filters, `sort` (`createdAt`, `reviewScore`, `durationMs`, `channelName`) and `dir` order, `page` and `perPage` page. Each clip says whether a Short was made from it (`inShort`) |
+| `GET /api/v1/clips/:id/video` | Streams the MP4, with `Range` support so a player can seek                                                                                                                                                                                                                                        |
+| `POST /api/v1/clips/import`   | Adds every clip in `CLIPS_DIR` that is not in the database yet; safe to repeat                                                                                                                                                                                                                    |
+| `POST /api/v1/clips/delete`   | Deletes clips by `ids` (up to 100 a request), one outcome each. A video leaves the disk once nobody else has the clip                                                                                                                                                                             |
 
-A clip row stores its video as a path under `CLIPS_DIR`, never a URL. Leave `CLIPS_DIR` blank on a host that has no clips on disk (Vercel): listing still works, and the other two routes answer 404.
+A clip row stores its video as a path under `CLIPS_DIR`, never a URL. Leave `CLIPS_DIR` blank on a host that has no clips on disk (Vercel): listing and deleting still work, and the video and import routes answer 404.
 
 ### Streamers in the API
 

@@ -33,6 +33,20 @@ export const clipPath = (root: string, fileKey: string) => {
   return path.startsWith(base + sep) ? path : null
 }
 
+// The folder holding one clip, its video and its meta. Null for any key not shaped <stream>/<time>/clip.mp4, so a bad row can never have a whole stream folder, or the clips root, removed.
+export const clipFolder = (root: string, fileKey: string) => {
+  const parts = fileKey.split("/")
+  if (parts.length !== 3 || parts[2] !== "clip.mp4" || parts.some((part) => /^\.*$/.test(part))) {
+    return null
+  }
+  const file = clipPath(root, fileKey)
+  return file ? file.slice(0, -"/clip.mp4".length) : null
+}
+
+// The words of a search, each to be found somewhere in a clip.
+export const searchWords = (q: string | undefined) =>
+  (q ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
+
 const DAY_MS = 24 * 60 * 60_000
 
 // Clips saved before this moment are past keeping. Null when clips are kept forever.

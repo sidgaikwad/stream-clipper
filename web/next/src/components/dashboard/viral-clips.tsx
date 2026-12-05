@@ -14,7 +14,7 @@ import * as React from "react"
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { SearchInput } from "@/components/dashboard/search-input"
-import { SelectionBar, useSelection } from "@/components/dashboard/selection"
+import { loadAllPages, SelectionBar, useSelection } from "@/components/dashboard/selection"
 import { PageHeader } from "@/components/shell/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -281,14 +281,8 @@ export function ViralClips() {
   const selectAll = async () => {
     setSelectingAll(true)
     try {
-      let data = clips.data
-      let more = clips.hasNextPage
-      while (more) {
-        const next = await clips.fetchNextPage()
-        data = next.data
-        more = next.hasNextPage
-      }
-      selection.replace(data?.pages.flatMap((page) => page.clips.map((clip) => clip.id)) ?? [])
+      const pages = await loadAllPages(clips)
+      selection.replace(pages.flatMap((page) => page.clips.map((clip) => clip.id)))
     } finally {
       setSelectingAll(false)
     }
