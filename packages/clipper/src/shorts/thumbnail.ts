@@ -59,8 +59,9 @@ export type ThumbnailPick = {
 }
 
 export const DEFAULT_ZOOM = 1.1
-// Past this a frame is blown up so far it turns soft.
+// Past either of these a frame is blown up so far it turns soft: twice in, or a crop under 540 pixels of the source tall.
 export const MAX_ZOOM = 2
+const MIN_CROP_HEIGHT = 540
 
 // What a variant is drawn from: a pick, its layout, and for the split layout the frame before the moment.
 export type ThumbnailDesign = {
@@ -154,17 +155,29 @@ export const basicPicks = (
   }))
 }
 
-// One design per layout, best pick first. The split layout pairs its pick with the earliest frame, the calm before the moment.
-export const designs = (frames: ThumbnailFrame[], picks: ThumbnailPick[]): ThumbnailDesign[] => {
+// One design per layout, best pick first. The split layout pairs its pick with the calm before the moment: the frame given, or else the earliest.
+export const designs = (
+  frames: ThumbnailFrame[],
+  picks: ThumbnailPick[],
+  calm?: number,
+): ThumbnailDesign[] => {
   if (!picks.length) return []
   return THUMBNAIL_LAYOUTS.map((layout, index) => {
     const pick = picks[index % picks.length]!
     const frame = frames[pick.frame]!
     if (layout !== "split") return { frame, layout, pick }
-    const before = pick.frame === 0 ? frames.at(-1)! : frames[0]!
+    const fallback = pick.frame === 0 ? frames.length - 1 : 0
+    const before = frames[calm !== undefined && calm !== pick.frame ? calm : fallback]
     return { before, frame, layout, pick }
   })
 }
+
+// AI picks first, then the best of the rest, so every layout gets a frame of its own.
+export const fillPicks = (chosen: ThumbnailPick[], basic: ThumbnailPick[]) =>
+  [...chosen, ...basic.filter((pick) => !chosen.some((other) => other.frame === pick.frame))].slice(
+    0,
+    THUMBNAIL_LAYOUTS.length,
+  )
 
 export type Crop = { height: number; left: number; top: number; width: number }
 
@@ -199,39 +212,53 @@ export const inCrop = (crop: Crop, frame: { height: number; width: number }, foc
 const CAP_HEIGHT = 0.72
 const LEADING = 1.04
 
-// Two lines broken where they come out closest in width.
-export const balancedLines = (font: Font, text: string, size: number) => {
+// The words broken into at most `count` lines, where the widest line comes out narrowest.
+export const balancedLines = (font: Font, text: string, count: number) => {
   const words = text.split(/\s+/).filter(Boolean)
   let best = [words.join(" ")]
   let widest = Infinity
-  for (let cut = 1; cut < words.length; cut += 1) {
-    const lines = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")]
-    const width = Math.max(...lines.map((line) => textWidth(font, line, size)))
-    if (width < widest) {
-      best = lines
-      widest = width
+  const walk = (start: number, left: number, taken: string[]) => {
+    if (left === 1) {
+      const lines = [...taken, words.slice(start).join(" ")]
+      const width = Math.max(...lines.map((line) => textWidth(font, line, 1)))
+      if (width < widest) {
+        best = lines
+        widest = width
+      }
+      return
+    }
+    for (let end = start + 1; end <= words.length - left + 1; end += 1) {
+      walk(end, left - 1, [...taken, words.slice(start, end).join(" ")])
     }
   }
+  if (words.length) walk(0, Math.min(count, words.length), [])
   return best
 }
 
-// A single line is kept down to this share of the full size before the words go to two lines.
-const ONE_LINE_SHARE = 0.75
+// One line is kept down to 75% of the full size, two down to 55%, then three take what fits, down to 35%; past that the words are cut.
+const LINE_SHARES = [0.75, 0.55, 0.35]
+const blockHeight = (lines: number, size: number) =>
+  size * CAP_HEIGHT + (lines - 1) * size * LEADING
 
-// One line when it fits near the full size, otherwise two balanced lines at the largest size that fits; past half the size the words are cut to fit.
-export const fitHeadline = (font: Font, text: string, size: number, maxWidth: number) => {
+// The fewest balanced lines that keep the words big, within the width and, when given, the height.
+export const fitHeadline = (
+  font: Font,
+  text: string,
+  size: number,
+  maxWidth: number,
+  maxHeight = Infinity,
+) => {
   const upper = text.trim().replace(/\s+/g, " ").toUpperCase()
-  const single = Math.min(size, (maxWidth / Math.max(textWidth(font, upper, 1), 1e-6)) * 0.995)
-  if (single >= size * ONE_LINE_SHARE) return { lines: [upper], size: Math.floor(single) }
-  const minSize = Math.round(size * 0.5)
-  for (let tried = size; tried >= minSize; tried -= 4) {
-    const lines = balancedLines(font, upper, tried)
-    if (lines.every((line) => textWidth(font, line, tried) <= maxWidth)) {
-      return { lines, size: tried }
-    }
+  for (const [index, share] of LINE_SHARES.entries()) {
+    const lines = balancedLines(font, upper, index + 1)
+    const widest = Math.max(...lines.map((line) => textWidth(font, line, 1)), 1e-6)
+    const tallest = maxHeight / blockHeight(lines.length, 1)
+    const fitted = Math.floor(Math.min(size, (maxWidth / widest) * 0.995, tallest))
+    if (fitted >= size * share) return { lines, size: fitted }
   }
+  const minSize = Math.round(size * LINE_SHARES.at(-1)!)
   return {
-    lines: balancedLines(font, upper, minSize).map(
+    lines: balancedLines(font, upper, LINE_SHARES.length).map(
       (line) => fitText(font, line, minSize, maxWidth, minSize).text,
     ),
     size: minSize,
@@ -245,12 +272,13 @@ export const headline = (
   {
     centerX,
     centerY,
+    maxHeight,
     maxWidth,
     size,
-  }: { centerX: number; centerY: number; maxWidth: number; size: number },
+  }: { centerX: number; centerY: number; maxHeight?: number; maxWidth: number; size: number },
 ) => {
-  const fitted = fitHeadline(font, text, size, maxWidth)
-  const height = fitted.size * CAP_HEIGHT + (fitted.lines.length - 1) * fitted.size * LEADING
+  const fitted = fitHeadline(font, text, size, maxWidth, maxHeight)
+  const height = blockHeight(fitted.lines.length, fitted.size)
   const top = centerY - height / 2
   const shadow = (fitted.size * 0.05).toFixed(1)
   return fitted.lines
@@ -349,22 +377,14 @@ const MARGIN = 0.065
 // Where the words sit, down the picture: inside the 3:4 and 1:1 crops Instagram's grid and feed take from the middle of a Reel's cover.
 const TEXT_Y = 0.28
 
-// The frame filling the picture, pushed in on the subject, the words over a dark wash at the top.
+// The frame filling the picture, pushed in on the subject, the words over a dark wash at the top. No mark: the subject already fills the picture.
 const cover = async (sharp: Sharp, font: Font, design: ThumbnailDesign, size: ThumbnailSize) => {
-  const zoom = clamp(design.pick.zoom, 1, MAX_ZOOM)
-  const { crop, image } = cropped(sharp, design.frame, design.pick.focus, size, zoom)
-  const at = inCrop(crop, design.frame, design.pick.focus)
-  const subject = { x: at.x * size.width, y: at.y * size.height }
-  const radius = size.width * 0.14
+  const sharpest = Math.max(1, Math.min(MAX_ZOOM, design.frame.height / MIN_CROP_HEIGHT))
+  const zoom = clamp(design.pick.zoom, 1, sharpest)
+  const { image } = cropped(sharp, design.frame, design.pick.focus, size, zoom)
   const overlay = svgOf(
     size,
     shade(size, 0, TEXT_Y * size.height * 2.2) +
-      markSvg(design.pick.mark, subject, radius, {
-        height: size.height,
-        left: 0,
-        top: 0,
-        width: size.width,
-      }) +
       headline(font, design.pick.text, {
         centerX: size.width / 2,
         centerY: TEXT_Y * size.height,
@@ -443,6 +463,7 @@ const split = async (sharp: Sharp, font: Font, design: ThumbnailDesign, size: Th
       headline(font, design.pick.text, {
         centerX: size.width / 2,
         centerY: size.height / 2,
+        maxHeight: band * 0.82,
         maxWidth: size.width * (1 - MARGIN * 2),
         size: Math.round(textSize(size) * 0.85),
       }),
@@ -473,27 +494,165 @@ export const composeThumbnail = async (
   return output
 }
 
+const SHEET_COLUMNS = 4
+const TILE = { height: 270, width: 480 }
+const SHEET_GAP = 8
+
+// The frames on one numbered grid, in time order, for an AI to look over in a single read; faint lines split each frame into the 3 by 3 grid it names places by.
+export const contactSheet = async (frames: ThumbnailFrame[], output: string) => {
+  const sharp = await loadSharp()
+  const font = await loadFont()
+  const rows = Math.ceil(frames.length / SHEET_COLUMNS)
+  const size = {
+    height: rows * TILE.height + (rows + 1) * SHEET_GAP,
+    width: SHEET_COLUMNS * TILE.width + (SHEET_COLUMNS + 1) * SHEET_GAP,
+  }
+  const place = (index: number) => ({
+    left: SHEET_GAP + (index % SHEET_COLUMNS) * (TILE.width + SHEET_GAP),
+    top: SHEET_GAP + Math.floor(index / SHEET_COLUMNS) * (TILE.height + SHEET_GAP),
+  })
+  const tiles = await Promise.all(
+    frames.map(async (frame, index) => ({
+      input: await sharp(frame.file).resize(TILE.width, TILE.height, { fit: "cover" }).toBuffer(),
+      ...place(index),
+    })),
+  )
+  const labels = frames
+    .map((_, index) => {
+      const { left, top } = place(index)
+      const number = `${index + 1}`
+      const width = textWidth(font, number, 44) + 28
+      const grid = [1, 2]
+        .map(
+          (third) =>
+            `<line x1="${left + (TILE.width * third) / 3}" y1="${top}" x2="${left + (TILE.width * third) / 3}" y2="${top + TILE.height}"/><line x1="${left}" y1="${top + (TILE.height * third) / 3}" x2="${left + TILE.width}" y2="${top + (TILE.height * third) / 3}"/>`,
+        )
+        .join("")
+      return `<g stroke="#fff" stroke-opacity="0.35" stroke-width="2">${grid}</g><rect x="${left + 10}" y="${top + 10}" width="${width.toFixed(1)}" height="60" rx="12" fill="${INK}" fill-opacity="0.85"/><g fill="#fff">${textPath(font, number, 44, left + 24, top + 57).svg}</g>`
+    })
+    .join("")
+  await sharp({ create: { background: INK, channels: 3, ...size } })
+    .composite([...tiles, { input: Buffer.from(svgOf(size, labels)) }])
+    .jpeg({ quality: 85 })
+    .toFile(output)
+  return output
+}
+
 const seconds = (ms: number) => (Math.max(0, ms) / 1000).toFixed(3)
+
+// Frames are studied from a copy this size, which is plenty for both measures and quick.
+const SMALL = { height: 270, width: 480 }
+
+// Where the eye goes in a small copy, by sharp's attention finder (detail, color, skin), as fractions of the frame. The crop is narrow and as tall as the copy, so the point is read in the copy's own pixels.
+const attention = async (sharp: Sharp, small: Buffer): Promise<Focus> => {
+  const { info } = await sharp(small)
+    .resize(Math.round(SMALL.width * 0.32), SMALL.height, { fit: "cover", position: "attention" })
+    .toBuffer({ resolveWithObject: true })
+  return {
+    x: clamp((info.attentionX ?? SMALL.width / 2) / SMALL.width, 0, 1),
+    y: clamp((info.attentionY ?? SMALL.height / 2) / SMALL.height, 0, 1),
+  }
+}
+
+const smallCopy = (sharp: Sharp, file: string) =>
+  sharp(file).resize(SMALL.width, SMALL.height, { fit: "fill" }).toBuffer()
+
+// A part of a frame, as fractions of its width and height from the top left.
+export type Area = { height: number; left: number; top: number; width: number }
+
+// Skin by its color, a test that holds across skin tones: a blue difference of 77 to 127 and a red difference of 133 to 173 in YCbCr.
+export const isSkin = (r: number, g: number, b: number) => {
+  const cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b
+  const cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b
+  return cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173
+}
+
+// Less skin than this share of an area is taken to be no face at all.
+const MIN_SKIN_SHARE = 0.03
+
+type Skin = { count: number; share: number; x: number; y: number }
+
+// How much of an area of raw RGB pixels is skin, and the middle of it, as fractions of the whole picture.
+export const skinIn = (
+  pixels: Uint8Array,
+  size: { height: number; width: number },
+  area: Area,
+  channels = 3,
+): Skin => {
+  const left = clamp(Math.round(area.left * size.width), 0, size.width)
+  const top = clamp(Math.round(area.top * size.height), 0, size.height)
+  const right = clamp(Math.round((area.left + area.width) * size.width), left, size.width)
+  const bottom = clamp(Math.round((area.top + area.height) * size.height), top, size.height)
+  let count = 0
+  let sumX = 0
+  let sumY = 0
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const at = (y * size.width + x) * channels
+      if (isSkin(pixels[at]!, pixels[at + 1]!, pixels[at + 2]!)) {
+        count += 1
+        sumX += x + 0.5
+        sumY += y + 0.5
+      }
+    }
+  }
+  const pixelsIn = Math.max(1, (right - left) * (bottom - top))
+  return {
+    count,
+    share: count / pixelsIn,
+    x: count ? sumX / count / size.width : 0,
+    y: count ? sumY / count / size.height : 0,
+  }
+}
+
+// The nine cells of a 3 by 3 grid over a frame.
+export const GRID_CELLS: Area[] = Array.from({ length: 9 }, (_, index) => ({
+  height: 1 / 3,
+  left: (index % 3) / 3,
+  top: Math.floor(index / 3) / 3,
+  width: 1 / 3,
+}))
+
+// Where a face most likely is in raw RGB pixels: the middle of the skin in the first of the areas that holds enough of it, or else in the cell of the frame that holds the most; null when no cell does.
+export const findFace = (
+  pixels: Uint8Array,
+  size: { height: number; width: number },
+  areas: Area[],
+  channels = 3,
+): Focus | null => {
+  for (const area of areas) {
+    const skin = skinIn(pixels, size, area, channels)
+    if (skin.share >= MIN_SKIN_SHARE) return { x: skin.x, y: skin.y }
+  }
+  const best = GRID_CELLS.map((cell) => skinIn(pixels, size, cell, channels)).toSorted(
+    (a, b) => b.share - a.share,
+  )[0]!
+  return best.share >= MIN_SKIN_SHARE ? { x: best.x, y: best.y } : null
+}
+
+// Where a face most likely is in a frame, looking first in the areas given.
+export const faceIn = async (frame: Pick<ThumbnailFrame, "file">, areas: Area[]) => {
+  const sharp = await loadSharp()
+  const { data, info } = await sharp(frame.file)
+    .resize(SMALL.width, SMALL.height, { fit: "fill" })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  return findFace(data, info, areas, info.channels)
+}
 
 const LAPLACIAN = [0, 1, 0, 1, -4, 1, 0, 1, 0]
 
 // How crisp a frame is and where the eye goes in it, both read from a small copy.
 const study = async (sharp: Sharp, file: string) => {
   const meta = await sharp(file).metadata()
-  const small = await sharp(file).resize(480, 270, { fit: "fill" }).toBuffer()
+  const small = await smallCopy(sharp, file)
   const edges = await sharp(small)
     .greyscale()
     .convolve({ height: 3, kernel: LAPLACIAN, offset: 128, width: 3 })
     .stats()
-  const { info } = await sharp(small)
-    .resize(152, 270, { fit: "cover", position: "attention" })
-    .toBuffer({ resolveWithObject: true })
-  const focus = {
-    x: clamp((info.attentionX ?? 240) / 480, 0, 1),
-    y: clamp((info.attentionY ?? 135) / 270, 0, 1),
-  }
   return {
-    focus,
+    focus: await attention(sharp, small),
     height: meta.height ?? 0,
     sharpness: edges.channels[0]!.stdev,
     width: meta.width ?? 0,
@@ -556,7 +715,19 @@ export type Thumbnail = {
   text: string
 }
 
+// What a chooser answers: a pick per layout, best first, and the calm frame for the split layout.
+export type ThumbnailChoice = { calm?: number; picks: ThumbnailPick[] }
+
+// Looks at the frames, saved in `work`, and picks; Claude does it in thumbnail-ai.ts.
+export type ThumbnailChooser = (
+  frames: ThumbnailFrame[],
+  work: string,
+  signal?: AbortSignal,
+) => Promise<ThumbnailChoice>
+
 export type ThumbnailOptions = {
+  // Picks the frames and writes the words; without one, or when it fails, they are picked by loudness and sharpness.
+  choose?: ThumbnailChooser
   clip: string
   log?: (message: string) => void
   // Where each variant is saved, one per layout: cover, framed, split.
@@ -566,28 +737,56 @@ export type ThumbnailOptions = {
   title: string
 }
 
+export type ThumbnailResult = {
+  // Why the chooser's picks were not used; null when they were or there was no chooser.
+  error: unknown
+  source: "ai" | "basic"
+  thumbnails: Thumbnail[]
+}
+
 // Thumbnails for a clip: real frames around its moment, punched up, pushed in, and lettered, one per layout.
-export const makeThumbnails = async ({ clip, log, outputs, signal, title }: ThumbnailOptions) => {
+export const makeThumbnails = async ({
+  choose,
+  clip,
+  log,
+  outputs,
+  signal,
+  title,
+}: ThumbnailOptions): Promise<ThumbnailResult> => {
   const work = await mkdtemp(join(tmpdir(), "thumbnail-"))
   try {
     log?.("Taking frames")
     const frames = await grabFrames({ clip, signal, work })
-    const picks = basicPicks(frames, title)
+    const basic = basicPicks(frames, title)
+    let choice: ThumbnailChoice = { picks: basic }
+    let error: unknown = null
+    let source: ThumbnailResult["source"] = "basic"
+    if (choose) {
+      log?.("Picking frames")
+      try {
+        const chosen = await choose(frames, work, signal)
+        choice = { calm: chosen.calm, picks: fillPicks(chosen.picks, basic) }
+        source = "ai"
+      } catch (problem) {
+        signal?.throwIfAborted()
+        error = problem
+      }
+    }
     log?.("Drawing thumbnails")
-    const made: Thumbnail[] = []
-    for (const [index, design] of designs(frames, picks).entries()) {
+    const thumbnails: Thumbnail[] = []
+    for (const [index, design] of designs(frames, choice.picks, choice.calm).entries()) {
       const output = outputs[index]
       if (!output) break
       signal?.throwIfAborted()
       await composeThumbnail(design, output)
-      made.push({
+      thumbnails.push({
         atMs: design.frame.atMs,
         file: output,
         layout: design.layout,
         text: design.pick.text,
       })
     }
-    return made
+    return { error, source, thumbnails }
   } finally {
     await rm(work, { force: true, recursive: true })
   }

@@ -102,10 +102,12 @@ Both AI models run on this machine, for free. The voice is [Kokoro](https://hugg
 | `framed` | The frame as a rounded card over a blurred, darkened copy of itself, the words above it      |
 | `split`  | The calm before the moment over the reaction, the words on a dark band between the two       |
 
-A `--title` of up to four words is the text; otherwise they read stock lines (`NO WAY`, `WAIT FOR IT`, `CHAT LOST IT`). They are saved under `shorts/` (`--out <dir>` changes that). The words sit 28% down, inside the 3:4 and 1:1 middle crops Instagram takes for its grid and feed.
+Without Claude, a `--title` of up to four words is the text; otherwise they read stock lines (`NO WAY`, `WAIT FOR IT`, `CHAT LOST IT`). They are saved under `shorts/` (`--out <dir>` changes that). The words sit 28% down, inside the 3:4 and 1:1 middle crops Instagram takes for its grid and feed.
+
+With `--claude`, Claude picks instead, through the signed-in `claude` CLI on haiku. The 12 frames go on one numbered contact sheet, and the CLI may use only its Read tool, run in the folder the frames are in (a read anywhere else is refused). From the sheet, the title, and the clip's AI notes and chat at the moment (`meta.json`), Claude picks the three strongest reactions, a calm frame for `split`, and 2 to 4 words for each, and names where the face is (a cell of the 3 by 3 grid drawn faintly on the sheet) and how big. The face is then placed by its skin color inside that cell, around it, or, when Claude named a cell with none, in the cell with the most; its size sets how far the picture pushes in: up to twice, and never so far that under 540 pixels of the source fill the height. It may add an arrow pointing at the face on `framed` or `split`. It takes about half a minute; if Claude is not signed in or fails, the loudest, sharpest frames are used and the reason is printed.
 
 ```bash
-bun run short thumbnail clips/a/clip.mp4 --title "He lost it"
+bun run short thumbnail clips/a/clip.mp4 --title "Did that just happen" --claude
 ```
 
 Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed: the bundled API (Docker, Vercel) loads the engine by name at run time and cannot render.
