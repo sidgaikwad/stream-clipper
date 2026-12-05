@@ -81,6 +81,17 @@ describe("shortProblem", () => {
 })
 
 describe("shortProblem with edits", () => {
+  test("needs the camera box for a facecam stack, and no title", () => {
+    const facecam = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+    expect(shortProblem({ entries: entries(1), facecam, template: "facecam" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(1), template: "facecam" }, [])).toBe(
+      "Mark where the streamer's camera is.",
+    )
+    expect(shortProblem({ entries: entries(2), facecam, template: "facecam" }, [])).toBe(
+      "This template takes exactly 1 clip.",
+    )
+  })
+
   test("keeps fast cuts off a countdown", () => {
     const cuts = { cuts: true }
     expect(

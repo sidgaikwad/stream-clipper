@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test"
 import {
   CAPTION_HEIGHT,
   captionOverlay,
+  clampBox,
+  facecamOverlay,
   floatingOverlay,
   fullOverlay,
   splitOverlay,
@@ -66,6 +68,30 @@ describe("splitOverlay", () => {
   test("always draws the seam, and the title pill only with a title", () => {
     expect(count(splitOverlay({ font }), /<rect /g)).toBe(1)
     expect(count(splitOverlay({ font, title: "No way" }), /<rect /g)).toBe(2)
+  })
+})
+
+describe("facecamOverlay", () => {
+  test("draws the seam where the camera meets the gameplay, and the pill only with a title", () => {
+    expect(facecamOverlay({ font })).toContain('y="716"')
+    expect(count(facecamOverlay({ font, title: "No way" }), /<rect /g)).toBe(2)
+  })
+})
+
+describe("clampBox", () => {
+  test("keeps a box inside the frame and no smaller than the least worth cutting", () => {
+    expect(clampBox({ height: 0.3, width: 0.25, x: 0.9, y: -0.1 })).toEqual({
+      height: 0.3,
+      width: 0.25,
+      x: 0.75,
+      y: 0,
+    })
+    expect(clampBox({ height: 0.01, width: 2, x: 0.2, y: 0.2 })).toEqual({
+      height: 0.05,
+      width: 1,
+      x: 0,
+      y: 0.2,
+    })
   })
 })
 

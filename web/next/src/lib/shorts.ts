@@ -2,7 +2,7 @@ import type { InferRequestType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 
-export type ShortTemplateId = "float" | "full" | "split" | "story" | "top"
+export type ShortTemplateId = "facecam" | "float" | "full" | "split" | "story" | "top"
 
 export type ShortTemplate = {
   // A countdown ranks its clips and names each on a list; a story plays them in order with no list.
@@ -18,7 +18,7 @@ export const MIN_COUNTDOWN = 2
 export const MAX_COUNTDOWN = 10
 export const MAX_STORY = 4
 
-// In the order the picker shows them: the two countdowns, the story, then the two single-clip formats.
+// In the order the picker shows them: the two countdowns, the story, then the single-clip formats.
 export const SHORT_TEMPLATES: ShortTemplate[] = [
   {
     countdown: true,
@@ -61,7 +61,48 @@ export const SHORT_TEMPLATES: ShortTemplate[] = [
     minClips: 1,
     name: "Clip over gameplay",
   },
+  {
+    countdown: false,
+    description: "The streamer's camera cut out on top, their gameplay under it, both large.",
+    id: "facecam",
+    maxClips: 1,
+    minClips: 1,
+    name: "Facecam stack",
+  },
 ]
+
+// Where the streamer's camera sits in a clip, as fractions of its frame from the top left corner.
+export type FacecamBox = { height: number; width: number; x: number; y: number }
+
+// A box drawn smaller than this either way is taken as a stray click.
+export const MIN_FACECAM = 0.05
+
+// The box between where a drag started and where it is now, in either direction, kept inside the frame.
+export function boxBetween(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): FacecamBox {
+  const clamp = (value: number) => Math.min(1, Math.max(0, value))
+  const left = clamp(Math.min(from.x, to.x))
+  const top = clamp(Math.min(from.y, to.y))
+  return {
+    height: clamp(Math.max(from.y, to.y)) - top,
+    width: clamp(Math.max(from.x, to.x)) - left,
+    x: left,
+    y: top,
+  }
+}
+
+// A starting box in each corner, where most streamers keep their camera, to draw over until it fits.
+export const FACECAM_CORNERS: { box: FacecamBox; name: string }[] = [
+  { box: { height: 0.32, width: 0.26, x: 0.02, y: 0.03 }, name: "Top left" },
+  { box: { height: 0.32, width: 0.26, x: 0.72, y: 0.03 }, name: "Top right" },
+  { box: { height: 0.32, width: 0.26, x: 0.02, y: 0.65 }, name: "Bottom left" },
+  { box: { height: 0.32, width: 0.26, x: 0.72, y: 0.65 }, name: "Bottom right" },
+]
+
+export const isFacecamBox = (box: FacecamBox) =>
+  box.width >= MIN_FACECAM && box.height >= MIN_FACECAM
 
 export const templateOf = (id: ShortTemplateId) =>
   SHORT_TEMPLATES.find((template) => template.id === id) ?? SHORT_TEMPLATES[0]
@@ -69,6 +110,8 @@ export const templateOf = (id: ShortTemplateId) =>
 export type ShortDraft = {
   background: string
   entryCount: number
+  // Whether the streamer's camera has been marked, for the facecam template.
+  facecam: boolean
   template: ShortTemplateId
   title: string
 }
@@ -84,7 +127,9 @@ export function draftProblem(draft: ShortDraft, backgrounds: string[]): string |
   } else if (draft.entryCount !== 1) {
     return draft.entryCount ? "This template takes exactly 1 clip." : "Add a clip."
   }
-  if (draft.template !== "split" && !draft.title.trim()) return "Give the Short a title."
+  const titled = draft.template !== "facecam" && draft.template !== "split"
+  if (titled && !draft.title.trim()) return "Give the Short a title."
+  if (draft.template === "facecam" && !draft.facecam) return "Mark where the streamer's camera is."
   if (draft.template === "split") {
     if (!backgrounds.length) return "Put a gameplay video in the backgrounds folder first."
     if (!backgrounds.includes(draft.background)) return "Pick the background footage."
