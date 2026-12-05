@@ -20,6 +20,11 @@ const MAX_NOTE = 200
 
 // What each template is, as the planner is told. Every template has to be described here, so a new one is suggested from the day it lands.
 export const TEMPLATE_GUIDE: Record<ShortTemplate, { max: number; min: number; text: string }> = {
+  facecam: {
+    max: 1,
+    min: 1,
+    text: "one clip with the streamer's camera cut out on top and their gameplay under it, both large, for a moment their face sells; the camera is marked by hand in the editor",
+  },
   float: {
     max: MAX_ENTRIES,
     min: 2,
