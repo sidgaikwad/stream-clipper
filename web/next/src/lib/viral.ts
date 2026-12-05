@@ -1,3 +1,4 @@
+import { PLATFORM_LABELS } from "@/lib/clips"
 import { MAX_HOOK_CHARS, MAX_HOOK_WORDS, MAX_LINE_WORDS, MIN_HOOK_WORDS } from "@/lib/shorts"
 
 export type ViralRange = "24h" | "30d" | "7d" | "all"
@@ -94,7 +95,18 @@ export function formatViews(views: number): string {
   return `${format.format(Math.max(0, views))} ${views === 1 ? "view" : "views"}`
 }
 
+export type ViralChannel = { name: string; platform: keyof typeof PLATFORM_LABELS }
+
+// "xqc on Kick": a streamer named with their platform, since one handle can be on more than one.
+export const channelLabel = ({ name, platform }: ViralChannel) =>
+  `${name} on ${PLATFORM_LABELS[platform]}`
+
+// What a streamer suggestion fills the box with: the form the API reads back as that one channel.
+export const channelInput = ({ name, platform }: ViralChannel) => `${platform}:${name}`
+
 export type FetchState = {
+  added: boolean
+  channel: ViralChannel | null
   channelsDone: number
   channelsTotal: number
   current: string | null
@@ -112,6 +124,16 @@ export function fetchLine(state: FetchState): string {
   const saved = `${plural(state.saved, "new clip")} saved`
   const failed = state.failed ? `, ${state.failed} failed` : ""
   const skipped = state.skipped ? `, ${state.skipped} under the views floor left out` : ""
+  if (state.channel && state.status !== "idle") {
+    const who = channelLabel(state.channel)
+    const added = state.added ? " Added to your streamers, paused, so they are not recorded." : ""
+    const counts = `${saved}${skipped}${failed}.`
+    if (state.status === "running") return `Checking ${who}. ${counts}${added}`
+    if (state.status === "stopped") {
+      return `Stopped checking ${who}. ${counts} Fetch again to pick up where it stopped.${added}`
+    }
+    return `Checked ${who}. ${counts}${added}`
+  }
   if (state.status === "running") {
     const where = state.current ? `, now ${state.current.replace(/^\w+:/, "")}` : ""
     return `Checked ${state.channelsDone} of ${plural(state.channelsTotal, "streamer")}${where}. ${saved}${skipped}${failed}.`

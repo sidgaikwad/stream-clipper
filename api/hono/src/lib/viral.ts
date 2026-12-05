@@ -1,7 +1,14 @@
-import type { ViralMeta, ViralStory } from "@packages/clipper"
+import type { Platform, ViralMeta, ViralStory } from "@packages/clipper"
+
+// One streamer on one platform, the way a fetch or the list is narrowed to them.
+export type ViralChannel = { name: string; platform: Platform }
 
 // How a viral clip fetch stands for one person. Kept in memory: a restart forgets it, and the clips it saved stay on disk.
 export type ViralFetch = {
+  // Whether this fetch put its one streamer on the list, paused, since they were not tracked.
+  added: boolean
+  // The one streamer it fetches; null for every streamer tracked.
+  channel: ViralChannel | null
   channelsDone: number
   channelsTotal: number
   current: string | null
@@ -22,6 +29,8 @@ export const VIRAL_SORTS = ["createdAt", "savedAt", "views"] as const
 export type ViralSort = (typeof VIRAL_SORTS)[number]
 
 export const idleFetch = (): ViralFetch => ({
+  added: false,
+  channel: null,
   channelsDone: 0,
   channelsTotal: 0,
   current: null,
@@ -98,6 +107,12 @@ export const viralClipValues = ({
 const channelKey = ({ name, platform }: { name: string; platform: string }) =>
   `${platform}:${name.toLowerCase()}`
 
+// The same streamer on the same platform, whatever case the handle was typed in.
+export const sameChannel = (
+  a: { name: string; platform: string },
+  b: { name: string; platform: string },
+) => channelKey(a) === channelKey(b)
+
 // The viral clips of the channels this person tracks. The files are shared, so whose they are is decided by the channel list.
 export const trackedOnly = <T extends { meta: Pick<ViralMeta, "channel" | "platform"> }>(
   clips: T[],
@@ -114,13 +129,26 @@ type Listed = {
   meta: Pick<ViralMeta, "channel" | "createdAt" | "platform" | "savedAt" | "title" | "views">
 }
 
-// The clips someone is looking for: one platform, at least so many views, and every word they typed somewhere in the title or the streamer's name.
+// The clips someone is looking for: one streamer, one platform, at least so many views, and every word they typed somewhere in the title or the streamer's name.
 export const filterViral = <T extends Listed>(
   clips: T[],
-  { minViews = 0, platform, q = "" }: { minViews?: number; platform?: string; q?: string },
+  {
+    channel,
+    minViews = 0,
+    platform,
+    q = "",
+  }: {
+    channel?: { name: string; platform: string }
+    minViews?: number
+    platform?: string
+    q?: string
+  },
 ) => {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   return clips.filter(({ meta }) => {
+    if (channel && !sameChannel(channel, { name: meta.channel, platform: meta.platform })) {
+      return false
+    }
     if (platform && meta.platform !== platform) return false
     if (meta.views < minViews) return false
     const text = `${meta.title} ${meta.channel}`.toLowerCase()

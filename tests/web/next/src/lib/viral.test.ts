@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  channelInput,
+  channelLabel,
   DEFAULT_MIN_VIEWS,
   fetchLine,
   formatViews,
@@ -17,6 +19,8 @@ import {
 } from "../../../../../web/next/src/lib/viral"
 
 const state = (overrides: Partial<FetchState> = {}): FetchState => ({
+  added: false,
+  channel: null,
   channelsDone: 0,
   channelsTotal: 0,
   current: null,
@@ -154,6 +158,36 @@ describe("fetchLine when stopped or leaving clips out", () => {
     expect(fetchLine(state({ channelsTotal: 2, saved: 1, skipped: 4, status: "done" }))).toBe(
       "Checked 2 streamers. 1 new clip saved, 4 under the views floor left out.",
     )
+  })
+})
+
+describe("fetchLine for one streamer", () => {
+  const speed = { name: "ishowspeed", platform: "twitch" } as const
+
+  test("names who it is checking and says when it added them paused", () => {
+    const running = state({ added: true, channel: speed, channelsTotal: 1, status: "running" })
+    expect(fetchLine(running)).toBe(
+      "Checking ishowspeed on Twitch. 0 new clips saved. Added to your streamers, paused, so they are not recorded.",
+    )
+  })
+
+  test("sums up a finished or stopped fetch of one streamer", () => {
+    const done = state({ channel: speed, channelsDone: 1, saved: 3, skipped: 2, status: "done" })
+    expect(fetchLine(done)).toBe(
+      "Checked ishowspeed on Twitch. 3 new clips saved, 2 under the views floor left out.",
+    )
+    expect(fetchLine(state({ channel: speed, saved: 1, status: "stopped" }))).toBe(
+      "Stopped checking ishowspeed on Twitch. 1 new clip saved. Fetch again to pick up where it stopped.",
+    )
+  })
+})
+
+describe("channelLabel and channelInput", () => {
+  test("name a streamer with their platform, and fill the box the way the API reads it", () => {
+    const valkyrae = { name: "@Valkyrae", platform: "youtube" } as const
+    expect(channelLabel(valkyrae)).toBe("@Valkyrae on YouTube")
+    expect(channelInput(valkyrae)).toBe("youtube:@Valkyrae")
+    expect(channelInput({ name: "xqc", platform: "kick" })).toBe("kick:xqc")
   })
 })
 

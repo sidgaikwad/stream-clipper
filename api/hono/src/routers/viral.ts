@@ -7,6 +7,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
 import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome } from "@/lib/batch"
+import { readChannel } from "@/lib/channels"
 import {
   ApiError,
   authErrorResponses,
@@ -18,6 +19,7 @@ import { paging, pagingFields } from "@/lib/paging"
 import { videoResponse, videoResponses } from "@/lib/stream"
 import {
   filterViral,
+  sameChannel,
   sortViral,
   VIRAL_MIN_VIEWS,
   VIRAL_SORTS,
@@ -28,11 +30,11 @@ import {
   addViralClip,
   deleteViral,
   findViral,
-  listViral,
   startViralFetch,
   stopViralFetch,
   viralAvailable,
   viralFetchState,
+  viralLibrary,
   writeViralStory,
 } from "@/lib/viral-runner"
 
@@ -69,7 +71,14 @@ const viralClipSchema = z.object({
   views: z.number().meta({ example: 453 }),
 })
 
+const channelFields = {
+  name: z.string().meta({ example: "pokimane" }),
+  platform: z.enum(CLIP_PLATFORMS).meta({ example: "twitch" }),
+}
+
 const fetchSchema = z.object({
+  added: z.boolean().meta({ example: false }),
+  channel: z.object(channelFields).nullable().meta({ example: null }),
   channelsDone: z.number().meta({ example: 3 }),
   channelsTotal: z.number().meta({ example: 12 }),
   current: z.string().nullable().meta({ example: "twitch:pokimane" }),
@@ -87,7 +96,11 @@ const fetchSchema = z.object({
 
 const minViews = z.coerce.number().int().min(0).max(1_000_000_000)
 
+// What the Streamers page takes: a bare Twitch name, kick:name, youtube:@handle, or a channel link.
+const channelInput = z.string().trim().min(1).max(200)
+
 const listQuerySchema = z.object({
+  channel: channelInput.optional(),
   dir: z.enum(["asc", "desc"]).default("desc"),
   minViews: minViews.default(0),
   page: z.coerce.number().int().min(1).max(10000).default(1),
@@ -98,6 +111,7 @@ const listQuerySchema = z.object({
 })
 
 const fetchBodySchema = z.object({
+  channel: channelInput.optional(),
   minViews: minViews.default(VIRAL_MIN_VIEWS),
   range: z.enum(VIRAL_RANGES).default("7d"),
   top: z.number().int().min(1).max(20).default(5),
@@ -157,7 +171,7 @@ export const viralRouter = new Hono<{
     describeRoute({
       tags: ["Viral"],
       description:
-        "List the downloaded viral clips of the streamers you track, most viewed first by default; narrow by platform, a views floor, or words in the title or streamer name",
+        "List the downloaded viral clips of the streamers you track, most viewed first by default; narrow by one streamer (channel, typed the way the Streamers page takes it), platform, a views floor, or words in the title or streamer name. channel answers back the streamer read from it and whether you track them",
       ...({
         "x-codeSamples": [
           {
@@ -165,7 +179,7 @@ export const viralRouter = new Hono<{
             label: "hono/client",
             source: `import { apiClient, unwrap } from "@/lib/api/client"
 
-const { data, error } = await unwrap(apiClient.v1.viral.$get({ query: {} }))`,
+const { data, error } = await unwrap(apiClient.v1.viral.$get({ query: { channel: "kick:xqc" } }))`,
           },
         ],
       } as object),
@@ -176,7 +190,14 @@ const { data, error } = await unwrap(apiClient.v1.viral.$get({ query: {} }))`,
             "application/json": {
               schema: resolver(
                 z.object({
-                  data: z.object({ clips: z.array(viralClipSchema), ...pagingFields }),
+                  data: z.object({
+                    clips: z.array(viralClipSchema),
+                    channel: z
+                      .object({ ...channelFields, tracked: z.boolean().meta({ example: true }) })
+                      .nullable()
+                      .meta({ example: null }),
+                    ...pagingFields,
+                  }),
                 }),
               ),
             },
@@ -188,13 +209,29 @@ const { data, error } = await unwrap(apiClient.v1.viral.$get({ query: {} }))`,
     }),
     sValidator("query", listQuerySchema, invalid),
     async (c) => {
-      const { dir, minViews, page, perPage, platform, q, sort } = c.req.valid("query")
-      const all = viralAvailable() ? await listViral(c.get("user").id) : []
-      const rows = sortViral(filterViral(all, { minViews, platform, q }), sort, dir)
+      const {
+        channel: typed,
+        dir,
+        minViews,
+        page,
+        perPage,
+        platform,
+        q,
+        sort,
+      } = c.req.valid("query")
+      const picked = typed === undefined ? undefined : readChannel(typed)
+      const library = viralAvailable()
+        ? await viralLibrary(c.get("user").id)
+        : { channels: [], clips: [] }
+      const filters = { channel: picked, minViews, platform, q }
+      const rows = sortViral(filterViral(library.clips, filters), sort, dir)
       const clips = rows
         .slice((page - 1) * perPage, page * perPage)
         .map((row) => toClip(row.fileKey, row.meta))
-      return c.json({ data: { clips, ...paging({ page, perPage, total: rows.length }) } })
+      const channel = picked
+        ? { ...picked, tracked: library.channels.some((row) => sameChannel(row, picked)) }
+        : null
+      return c.json({ data: { clips, channel, ...paging({ page, perPage, total: rows.length }) } })
     },
   )
   .get(
@@ -222,7 +259,7 @@ const { data, error } = await unwrap(apiClient.v1.viral.fetch.$get())`,
     describeRoute({
       tags: ["Viral"],
       description:
-        "Download the most viewed clips of every streamer you track, paused ones included, leaving out any under minViews (10,000 by default). Runs in the background; a clip saved before is skipped",
+        "Download the most viewed clips of every streamer you track, paused ones included, leaving out any under minViews (10,000 by default). With channel, typed the way the Streamers page takes it, only that streamer's; one you do not track is added to your streamers paused, so they are never recorded, and added says so. Runs in the background; a clip saved before is skipped",
       ...({
         "x-codeSamples": [
           {
@@ -231,7 +268,9 @@ const { data, error } = await unwrap(apiClient.v1.viral.fetch.$get())`,
             source: `import { apiClient, unwrap } from "@/lib/api/client"
 
 const { data, error } = await unwrap(
-  apiClient.v1.viral.fetch.$post({ json: { minViews: 10000, range: "7d", top: 5 } }),
+  apiClient.v1.viral.fetch.$post({
+    json: { channel: "kick:xqc", minViews: 10000, range: "7d", top: 5 },
+  }),
 )`,
           },
         ],
@@ -245,8 +284,10 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", fetchBodySchema, invalid),
     async (c) => {
+      const { channel, ...options } = c.req.valid("json")
+      const picked = channel === undefined ? undefined : readChannel(channel)
       if (!viralAvailable()) throw unavailable()
-      const state = await startViralFetch(c.get("user").id, c.req.valid("json"))
+      const state = await startViralFetch(c.get("user").id, { ...options, channel: picked })
       return c.json({ data: { fetch: toFetch(state) } })
     },
   )
