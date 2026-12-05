@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { clipFolder } from "../../../../../api/hono/src/lib/clips"
 import {
   basicStory,
   filterViral,
@@ -9,6 +10,8 @@ import {
   storyPrompt,
   trackedOnly,
   transcriptText,
+  viralClipKey,
+  viralClipValues,
   viralFolderOf,
   viralId,
   viralStorySchema,
@@ -49,6 +52,55 @@ describe("viralId and viralFolderOf", () => {
       expect(viralFolderOf(Buffer.from(folder).toString("base64url"))).toBeNull()
     }
     expect(viralFolderOf("not base64 at all!")).toBeNull()
+  })
+})
+
+describe("viralClipKey", () => {
+  test("gives the copy a stream folder of its own in the shape a clip delete removes", () => {
+    const key = viralClipKey("youtube/@Valkyrae/gH53wo7vSt4")
+    expect(key).toBe("viral-youtube-@Valkyrae/gH53wo7vSt4/clip.mp4")
+    expect(clipFolder("/clips", key)).toBe("/clips/viral-youtube-@Valkyrae/gH53wo7vSt4")
+  })
+})
+
+describe("viralClipValues", () => {
+  test("names the clip by its title, keeps its views and links back to the original", () => {
+    expect(
+      viralClipValues({
+        channelId: "c1",
+        durationMs: 30_000,
+        fileKey: "viral-twitch-pokimane/2978435372/clip.mp4",
+        meta: meta({ title: "  she was right all along " }),
+        userId: "u1",
+      }),
+    ).toEqual({
+      channelId: "c1",
+      channelName: "pokimane",
+      durationMs: 30_000,
+      fileKey: "viral-twitch-pokimane/2978435372/clip.mp4",
+      platform: "twitch",
+      reviewReason: null,
+      reviewScore: null,
+      reviewTitle: "she was right all along",
+      signal: "viral",
+      sourceOffsetMs: null,
+      sourceUrl: "https://www.twitch.tv/pokimane/clip/x",
+      spikeBaseline: 0,
+      spikeValue: 12_345,
+      startedAt: null,
+      userId: "u1",
+    })
+  })
+
+  test("leaves an untitled clip unnamed, so it reads as a clip from its streamer", () => {
+    const values = viralClipValues({
+      channelId: null,
+      durationMs: 1,
+      fileKey: "k",
+      meta: meta({ title: " " }),
+      userId: "u1",
+    })
+    expect(values.reviewTitle).toBeNull()
   })
 })
 
