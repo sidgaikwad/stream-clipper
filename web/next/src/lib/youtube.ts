@@ -78,6 +78,17 @@ export function uploadLine(upload: {
   return `On ${upload.channelTitle}, ${PRIVACY_LABELS[privacy].toLowerCase()}${held}`
 }
 
+// What became of the Short's chosen thumbnail on an upload.
+export function thumbnailNote(thumbnail: {
+  error: string | null
+  status: "failed" | "set" | "waiting"
+}): string {
+  if (thumbnail.status === "waiting")
+    return "Thumbnail goes up once YouTube has processed the video."
+  if (thumbnail.status === "set") return "Thumbnail set."
+  return `Thumbnail not set: ${thumbnail.error ? thumbnail.error : "unknown error"}`
+}
+
 // The message the API's callback leaves in the address after connecting, read once and then cleared.
 export function connectResult(search: string): { message: string; ok: boolean } | null {
   const params = new URLSearchParams(search)

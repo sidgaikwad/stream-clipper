@@ -33,7 +33,13 @@ describe("captionFromSuggestion", () => {
 })
 
 describe("postLine", () => {
-  const post = { error: null, progress: null, status: "queued" as const, username: "clips" }
+  const post = {
+    cover: null,
+    error: null,
+    progress: null,
+    status: "queued" as const,
+    username: "clips",
+  }
 
   test("follows a Reel through its states", () => {
     expect(postLine(post)).toBe("Waiting to post to @clips")
@@ -44,6 +50,15 @@ describe("postLine", () => {
       "Reel on @clips failed: Invalid token",
     )
     expect(postLine({ ...post, status: "done" })).toBe("Reel on @clips")
+  })
+
+  test("says whether the chosen thumbnail became the cover", () => {
+    expect(postLine({ ...post, cover: "sent", status: "done" })).toBe(
+      "Reel on @clips, with the chosen thumbnail as its cover",
+    )
+    expect(postLine({ ...post, cover: "unreachable", status: "done" })).toBe(
+      "Reel on @clips. Instagram picked the cover: it only takes one from a public link, and this server has no public address",
+    )
   })
 })
 

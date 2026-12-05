@@ -153,6 +153,8 @@ export type ContainerStatus = "ERROR" | "EXPIRED" | "FINISHED" | "IN_PROGRESS" |
 export const createReelContainer = async (input: {
   accessToken: string
   caption: string
+  // A public link to the cover image, which Instagram fetches itself; without one it takes a frame of the video.
+  coverUrl?: string
   igUserId: string
   signal?: AbortSignal
 }) => {
@@ -161,6 +163,7 @@ export const createReelContainer = async (input: {
     {
       access_token: input.accessToken,
       caption: input.caption,
+      ...(input.coverUrl ? { cover_url: input.coverUrl } : {}),
       media_type: "REELS",
       upload_type: "resumable",
     },
@@ -225,3 +228,33 @@ export const permalinkOf = async (accessToken: string, mediaId: string) => {
   ).catch(() => ({ permalink: undefined }))
   return body.permalink ?? null
 }
+
+// Whether Instagram could fetch from an address: https, and not this machine or a private network. Instagram takes a cover only as a link it fetches, never as uploaded bytes.
+export const isPublicUrl = (url: string) => {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (parsed.protocol !== "https:") return false
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+  if (host.startsWith("[") || host === "0.0.0.0") return false
+  const ip = host.split(".").map(Number)
+  if (ip.length === 4 && ip.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)) {
+    const [a, b] = ip as [number, number]
+    return !(
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    )
+  }
+  return true
+}
+
+// Where Instagram can fetch a cover from this server, or null when the server cannot be reached from the internet.
+export const coverLink = (base: string, token: string) =>
+  isPublicUrl(base) ? `${base.replace(/\/$/, "")}/api/instagram/cover/${token}` : null

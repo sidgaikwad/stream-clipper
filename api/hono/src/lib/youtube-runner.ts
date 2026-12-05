@@ -7,16 +7,20 @@ import { and, eq } from "drizzle-orm"
 
 import { connectStates } from "@/lib/connect"
 import { findShort, shortsAvailable, shortsDir, shortVideo } from "@/lib/short-runner"
+import { chosenThumbnailBytes } from "@/lib/short-thumbnails"
 import { onShutdown } from "@/lib/shutdown"
 import { errorSummary } from "@/lib/vods"
 import {
   exchangeCode,
   myChannel,
   refreshAccess,
+  restoredThumbnail,
   revokeToken,
+  sendThumbnailWhenProcessed,
   uploadVideo,
   YOUTUBE_PRIVACY,
   type OAuthClient,
+  type UploadThumbnail,
   type YoutubePrivacy,
 } from "@/lib/youtube"
 
@@ -35,6 +39,8 @@ export type Upload = {
   requestedPrivacy: YoutubePrivacy
   shortId: string
   status: UploadStatus
+  // The Short's chosen thumbnail, sent once YouTube has processed the video; null when none was chosen.
+  thumbnail: UploadThumbnail | null
   title: string
   userId: string
   videoId: string | null
@@ -132,6 +138,7 @@ export const restoredUpload = (value: unknown): Upload | null => {
     requestedPrivacy: requested,
     shortId: String(record.shortId),
     status: "done",
+    thumbnail: restoredThumbnail(record.thumbnail),
     title: String(record.title),
     userId: String(record.userId),
     videoId: String(record.videoId),
@@ -167,6 +174,22 @@ export const listUploads = async (userId: string) => {
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 }
 
+const saveUpload = async (upload: Upload) => {
+  await mkdir(uploadsDir(), { recursive: true })
+  await Bun.write(uploadRecord(upload.id), JSON.stringify(saved(upload), null, 2))
+}
+
+// Sends the thumbnail once YouTube has processed the video and records how it went.
+const finishThumbnail = async (
+  upload: Upload,
+  accessToken: string,
+  videoId: string,
+  image: Blob,
+) => {
+  upload.thumbnail = await sendThumbnailWhenProcessed({ accessToken, image, videoId })
+  await saveUpload(upload).catch(() => undefined)
+}
+
 const run = async (upload: Upload, plan: UploadPlan) => {
   const abort = new AbortController()
   aborts.set(upload.id, abort)
@@ -182,6 +205,8 @@ const run = async (upload: Upload, plan: UploadPlan) => {
     if (!channel) throw new Error("That channel is no longer connected.")
     const file = Bun.file(shortVideo(upload.shortId))
     if (!(await file.exists())) throw new Error("The Short's video file is gone.")
+    const bytes = await chosenThumbnailBytes(upload.userId, upload.shortId)
+    const image = bytes ? new Blob([bytes], { type: "image/jpeg" }) : null
     const accessToken = await refreshAccess(client, channel.refreshToken)
     const result = await uploadVideo({
       accessToken,
@@ -195,13 +220,16 @@ const run = async (upload: Upload, plan: UploadPlan) => {
     upload.privacy = result.privacy
     upload.videoId = result.videoId
     upload.status = "done"
-    await mkdir(uploadsDir(), { recursive: true })
-    await Bun.write(uploadRecord(upload.id), JSON.stringify(saved(upload), null, 2))
+    upload.finishedAt = new Date()
+    if (image) upload.thumbnail = { error: null, status: "waiting" }
+    await saveUpload(upload)
+    // The next upload need not wait while YouTube processes this one.
+    if (image) void finishThumbnail(upload, accessToken, result.videoId, image)
   } catch (error) {
     upload.error = abort.signal.aborted ? "Stopped before it finished." : errorSummary(error)
     upload.status = "failed"
   } finally {
-    upload.finishedAt = new Date()
+    upload.finishedAt ??= new Date()
     aborts.delete(upload.id)
   }
 }
@@ -251,6 +279,7 @@ export const enqueueUpload = async (input: {
     requestedPrivacy: input.privacy,
     shortId: input.shortId,
     status: "queued",
+    thumbnail: null,
     title: input.title.trim(),
     userId: input.userId,
     videoId: null,

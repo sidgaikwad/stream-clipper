@@ -155,19 +155,20 @@ The API can upload a finished Short to your own YouTube channels. It needs a Goo
 3. Under **Clients**, create an OAuth client of type **Web application** with the authorized redirect URI `HONO_APP_URL` followed by `/api/youtube/callback` (with `bun run dashboard` on the defaults, `http://localhost:4310/api/youtube/callback`).
 4. Put its ID and secret in `.env` as `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`, then restart.
 
-| Route                                 | What it does                                                                                                                                                |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/v1/youtube/channels`        | Lists your connected channels, and `configured`: whether the client above is set                                                                            |
-| `POST /api/v1/youtube/connect`        | Answers Google's consent page; pick the channel there. Google returns to `/api/youtube/callback`, which stores the channel and goes back to the Shorts page |
-| `DELETE /api/v1/youtube/channels/:id` | Disconnects a channel and asks Google to revoke the access                                                                                                  |
-| `GET /api/v1/youtube/uploads`         | Lists your uploads with their status and YouTube link                                                                                                       |
-| `POST /api/v1/youtube/uploads`        | Uploads a finished Short from `{ shortId, channelId, title, description, privacy, tags }`, one upload at a time                                             |
+| Route                                 | What it does                                                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v1/youtube/channels`        | Lists your connected channels, and `configured`: whether the client above is set                                                                                         |
+| `POST /api/v1/youtube/connect`        | Answers Google's consent page; pick the channel there. Google returns to `/api/youtube/callback`, which stores the channel and goes back to the Shorts page              |
+| `DELETE /api/v1/youtube/channels/:id` | Disconnects a channel and asks Google to revoke the access                                                                                                               |
+| `GET /api/v1/youtube/uploads`         | Lists your uploads with their status and YouTube link                                                                                                                    |
+| `POST /api/v1/youtube/uploads`        | Uploads a finished Short from `{ shortId, channelId, title, description, privacy, tags }`, one upload at a time, then its chosen [thumbnail](#thumbnails), if it has one |
 
 Things YouTube decides, not this app:
 
 - **Uploads stay private until your Google project passes YouTube's audit.** Every video uploaded through the API from an unaudited project created after July 2020 is locked to private, whatever privacy you ask for; the upload's `privacy` says what YouTube applied. Apply with the [audit and quota extension form](https://support.google.com/youtube/contact/yt_api_form) once uploads work.
 - **While the consent screen is in Testing, a connection lasts 7 days.** Reconnect, or publish the app to In production.
 - **Uploads per day are capped** by the project's quota; its Quotas page in Google Cloud has the number.
+- **A custom thumbnail needs a verified channel.** It is an intermediate feature, unlocked by verifying a phone number at [youtube.com/verify](https://www.youtube.com/verify), and YouTube opened Shorts thumbnails to some channels before others. The thumbnail is sent once YouTube has finished processing the video (checking every 15 seconds, sending it anyway after 20 minutes), since one sent sooner may not stick to a Short. Each upload's `thumbnail` says `waiting`, `set`, or `failed` with YouTube's reason, and the dashboard shows it. YouTube center-crops a Short's thumbnail to 9:16 and shows it where Shorts appear as tiles: the channel's Shorts tab, search, and the shelves and grids. The Shorts player itself opens on the video. `thumbnails.set` costs 50 quota units, on the `youtube.upload` scope a connected channel already granted.
 
 The refresh token is stored unencrypted in `youtube_channel`, which is acceptable while the database is on your own machine and must change before this is hosted for anyone else.
 
@@ -187,9 +188,12 @@ While the app is in development mode only people with a role on it can connect, 
 | `POST /api/v1/instagram/connect`        | Answers the Facebook Login page; Facebook returns to `/api/instagram/callback`, which stores every Instagram professional account linked to a Page you manage and goes back to the Shorts page |
 | `DELETE /api/v1/instagram/accounts/:id` | Disconnects an account here                                                                                                                                                                    |
 | `GET /api/v1/instagram/posts`           | Lists your Reels with their status and Instagram link                                                                                                                                          |
-| `POST /api/v1/instagram/posts`          | Posts a finished Short from `{ shortId, accountId, caption }`, one at a time                                                                                                                   |
+| `POST /api/v1/instagram/posts`          | Posts a finished Short from `{ shortId, accountId, caption }`, one at a time, with its chosen [thumbnail](#thumbnails) as the cover when Instagram can fetch it (below)                        |
+| `GET /api/instagram/cover/:token`       | The cover of a Reel being posted, public, for Instagram to fetch: each link is unguessable and works until its post is done, an hour at most                                                   |
 
 A post uploads the video, waits while Instagram processes it (checking every 15 seconds, up to 10 minutes), publishes it and reads back its link. Instagram allows 50 posts through the API in 24 hours, and a caption of 2,200 characters with at most 30 hashtags and 20 @mentions. The account keeps its Page's token, which Meta issues with no expiry; like the YouTube one it is stored unencrypted, which is acceptable while the database is on your own machine.
+
+**Covers.** Instagram takes a Reel's cover only as a link it fetches itself (`cover_url`), never as uploaded bytes. So the chosen thumbnail becomes the cover only when `HONO_APP_URL` is a public `https` address. In that case the post hands Instagram a one-off link to it. On a server only this machine can reach (`localhost`, a `.local` name, a private network), the Reel goes up without one and Instagram uses a frame of the video, which the post says. Instagram shows the cover center-cropped: 3:4 on the profile grid and 1:1 in the feed, which is why the thumbnail's words sit in the middle band.
 
 ### Dashboard
 

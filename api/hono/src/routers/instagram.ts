@@ -15,11 +15,13 @@ import { authorizeUrl, captionProblem, MAX_CAPTION } from "@/lib/instagram"
 import {
   disconnectAccount,
   enqueuePost,
+  coverImage,
   finishConnect,
   instagramStates,
   listAccounts,
   listPosts,
   metaApp,
+  POST_COVERS,
   POST_STATUSES,
   type InstagramPost,
 } from "@/lib/instagram-runner"
@@ -35,6 +37,7 @@ const accountSchema = z.object({
 })
 
 const postSchema = z.object({
+  cover: z.enum(POST_COVERS).nullable().meta({ example: "sent" }),
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-05T10:12:00.000Z" }),
   error: z.string().nullable().meta({ example: null }),
   finishedAt: z
@@ -68,6 +71,7 @@ const notSetUp = () => new ApiError(404, "NOT_FOUND", "Instagram is not set up o
 
 // Named field by field: the post also carries its owner and account row, which the reply does not document.
 const asPost = (post: InstagramPost) => ({
+  cover: post.cover,
   createdAt: post.createdAt.toISOString(),
   error: post.error,
   finishedAt: post.finishedAt ? post.finishedAt.toISOString() : null,
@@ -264,42 +268,63 @@ const { data, error } = await unwrap(
     },
   )
 
-// Public, because Facebook sends the browser here and the session cookie cannot be relied on to travel with that redirect; the one-use state says whose account it is.
-export const instagramCallbackRouter = new Hono().get(
-  "/callback",
-  describeRoute({
-    tags: ["Instagram"],
-    description:
-      "Where Facebook returns after its login page. Stores the linked Instagram accounts and sends the browser back to the Shorts page with instagram=connected or instagram=error",
-    responses: { 302: { description: "Back to the Shorts page" } },
-  }),
-  async (c) => {
-    const back = (params: Record<string, string>) => c.redirect(shortsPage(params), 302)
-    const app = metaApp()
-    const code = c.req.query("code")
-    const error = c.req.query("error")
-    const reason = c.req.query("error_reason")
-    const state = c.req.query("state")
-    if (!app)
-      return back({ instagram: "error", message: "Instagram is not set up on this server." })
-    if (error) {
-      return back({
-        instagram: "error",
-        message: reason === "user_denied" ? "Facebook access was not granted." : error,
+// Public, because Facebook sends the browser here and the session cookie cannot be relied on to travel with that redirect; the one-use state says whose account it is. The cover route is public too: Instagram fetches a Reel's cover itself, and the unguessable link is what lets it.
+export const instagramCallbackRouter = new Hono()
+  .get(
+    "/cover/:token",
+    describeRoute({
+      tags: ["Instagram"],
+      description:
+        "A Reel's cover as a JPEG, for Instagram to fetch while it processes the Reel. Each link is unguessable and works only until its post is done, an hour at most",
+      responses: {
+        200: { description: "The cover", content: { "image/jpeg": {} } },
+        404: { description: "No such link, or it has expired" },
+      },
+    }),
+    (c) => {
+      const image = coverImage(c.req.param("token"))
+      if (!image) throw new ApiError(404, "NOT_FOUND", "Not found")
+      return c.body(image.slice().buffer, 200, {
+        "cache-control": "no-store",
+        "content-type": "image/jpeg",
       })
-    }
-    const userId = state ? instagramStates.take(state) : null
-    if (!userId || !code) {
-      return back({
-        instagram: "error",
-        message: "That sign-in link expired. Try connecting again.",
-      })
-    }
-    try {
-      const usernames = await finishConnect(app, userId, code)
-      return back({ account: usernames.join(", "), instagram: "connected" })
-    } catch (failure) {
-      return back({ instagram: "error", message: errorSummary(failure) })
-    }
-  },
-)
+    },
+  )
+  .get(
+    "/callback",
+    describeRoute({
+      tags: ["Instagram"],
+      description:
+        "Where Facebook returns after its login page. Stores the linked Instagram accounts and sends the browser back to the Shorts page with instagram=connected or instagram=error",
+      responses: { 302: { description: "Back to the Shorts page" } },
+    }),
+    async (c) => {
+      const back = (params: Record<string, string>) => c.redirect(shortsPage(params), 302)
+      const app = metaApp()
+      const code = c.req.query("code")
+      const error = c.req.query("error")
+      const reason = c.req.query("error_reason")
+      const state = c.req.query("state")
+      if (!app)
+        return back({ instagram: "error", message: "Instagram is not set up on this server." })
+      if (error) {
+        return back({
+          instagram: "error",
+          message: reason === "user_denied" ? "Facebook access was not granted." : error,
+        })
+      }
+      const userId = state ? instagramStates.take(state) : null
+      if (!userId || !code) {
+        return back({
+          instagram: "error",
+          message: "That sign-in link expired. Try connecting again.",
+        })
+      }
+      try {
+        const usernames = await finishConnect(app, userId, code)
+        return back({ account: usernames.join(", "), instagram: "connected" })
+      } catch (failure) {
+        return back({ instagram: "error", message: errorSummary(failure) })
+      }
+    },
+  )

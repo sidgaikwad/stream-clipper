@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm"
 import { connectStates } from "@/lib/connect"
 import {
   containerStatus,
+  coverLink,
   createReelContainer,
   exchangeCode,
   linkedAccounts,
@@ -17,14 +18,21 @@ import {
   type MetaApp,
 } from "@/lib/instagram"
 import { findShort, shortsAvailable, shortsDir, shortVideo } from "@/lib/short-runner"
+import { chosenThumbnailBytes } from "@/lib/short-thumbnails"
 import { onShutdown } from "@/lib/shutdown"
 import { errorSummary } from "@/lib/vods"
 
 export const POST_STATUSES = ["done", "failed", "queued", "running"] as const
 export type PostStatus = (typeof POST_STATUSES)[number]
 
+export const POST_COVERS = ["sent", "unreachable"] as const
+// What became of the Short's chosen thumbnail: sent as a link Instagram fetched for the cover, or not sent because this server has no public address for Instagram to fetch it from.
+export type PostCover = (typeof POST_COVERS)[number]
+
 export type InstagramPost = {
   accountId: string
+  // Null when the Short had no thumbnail chosen.
+  cover: PostCover | null
   createdAt: Date
   error: string | null
   finishedAt: Date | null
@@ -39,6 +47,7 @@ export type InstagramPost = {
 
 declare global {
   var instagramAborts: Map<string, AbortController> | undefined
+  var instagramCovers: Map<string, { expiresAt: number; image: Uint8Array }> | undefined
   var instagramPosts: Map<string, InstagramPost> | undefined
   var instagramPostsRestored: Promise<void> | undefined
 }
@@ -46,6 +55,30 @@ declare global {
 const posts = (globalThis.instagramPosts ??= new Map<string, InstagramPost>())
 const aborts = (globalThis.instagramAborts ??= new Map<string, AbortController>())
 const captions = new Map<string, string>()
+
+// Covers Instagram may fetch, each behind its own unguessable link, good until the post is done or for an hour at most.
+const covers = (globalThis.instagramCovers ??= new Map<
+  string,
+  { expiresAt: number; image: Uint8Array }
+>())
+const COVER_LINK_MS = 60 * 60_000
+
+const coverToken = (image: Uint8Array) => {
+  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url")
+  covers.set(token, { expiresAt: Date.now() + COVER_LINK_MS, image })
+  return token
+}
+
+// The cover behind a link, or null for one that never was, has expired, or whose post is done.
+export const coverImage = (token: string) => {
+  const cover = covers.get(token)
+  if (!cover) return null
+  if (cover.expiresAt < Date.now()) {
+    covers.delete(token)
+    return null
+  }
+  return cover.image
+}
 
 // Meta asks for the status to be checked at a gentle pace; a Short processes well within this.
 const POLL_MS = 15_000
@@ -119,6 +152,7 @@ export const restoredPost = (value: unknown): InstagramPost | null => {
   }
   return {
     accountId: String(record.accountId),
+    cover: POST_COVERS.find((entry) => entry === record.cover) ?? null,
     createdAt,
     error: null,
     finishedAt: new Date(String(record.finishedAt ?? record.createdAt)),
@@ -174,6 +208,8 @@ const run = async (post: InstagramPost, caption: string) => {
   const abort = new AbortController()
   aborts.set(post.id, abort)
   post.status = "running"
+  let token: string | null = null
+  let cover: string | undefined
   try {
     const [account] = await db
       .select({ accessToken: instagramAccount.accessToken, igUserId: instagramAccount.igUserId })
@@ -184,8 +220,21 @@ const run = async (post: InstagramPost, caption: string) => {
     const file = Bun.file(shortVideo(post.shortId))
     if (!(await file.exists())) throw new Error("The Short's video file is gone.")
 
+    const image = await chosenThumbnailBytes(post.userId, post.shortId)
+    if (image) {
+      token = coverToken(image)
+      const link = coverLink(env.HONO_APP_URL, token)
+      post.cover = link ? "sent" : "unreachable"
+      if (link) cover = link
+    }
+
     post.progress = "Uploading"
-    const container = await createReelContainer({ ...account, caption, signal: abort.signal })
+    const container = await createReelContainer({
+      ...account,
+      caption,
+      coverUrl: cover,
+      signal: abort.signal,
+    })
     await uploadReelBytes({
       accessToken: account.accessToken,
       file,
@@ -236,6 +285,7 @@ const run = async (post: InstagramPost, caption: string) => {
     post.finishedAt ??= new Date()
     post.progress = null
     aborts.delete(post.id)
+    if (token) covers.delete(token)
   }
 }
 
@@ -272,6 +322,7 @@ export const enqueuePost = async (input: {
   if (!account) return "Connect that Instagram account first."
   const post: InstagramPost = {
     accountId: input.accountId,
+    cover: null,
     createdAt: new Date(),
     error: null,
     finishedAt: null,
