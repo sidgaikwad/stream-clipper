@@ -157,6 +157,18 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         signal: abort.signal,
         title: job.title ? job.title : undefined,
       })
+    } else if (job.template === "versus") {
+      const [top, bottom] = plan.entries
+      if (!top || !bottom) throw new Error("a versus needs two clips")
+      await engine.renderVersus({
+        edits,
+        log,
+        output,
+        secondsLong: plan.secondsPerEntry,
+        signal: abort.signal,
+        sides: [top, bottom],
+        title: job.title ? job.title : undefined,
+      })
     } else if (job.template === "smart") {
       job.progress = "Rendering"
       await engine.renderSmart({

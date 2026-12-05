@@ -7,6 +7,7 @@ export const SHORT_TEMPLATES = [
   "split",
   "story",
   "top",
+  "versus",
 ] as const
 export const SHORT_STATUSES = ["canceled", "done", "failed", "queued", "running"] as const
 
@@ -118,6 +119,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
     if (count < 2) return "A countdown needs at least 2 clips."
     if (count > MAX_ENTRIES) return `A countdown takes at most ${MAX_ENTRIES} clips.`
     if (request.edits?.cuts) return "Fast cuts do not work on a countdown."
+  } else if (request.template === "versus") {
+    if (count !== 2) return "A versus takes exactly 2 clips."
+    if (request.edits?.cuts) return "Fast cuts do not work on a versus."
   } else if (request.template === "story") {
     if (count < 2 || count > MAX_STORY_PARTS) return `A story takes 2 to ${MAX_STORY_PARTS} clips.`
   } else if (count !== 1) {
@@ -126,7 +130,7 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   if (new Set(request.entries.map((entry) => entry.clipId)).size !== count) {
     return "The same clip is in the list twice."
   }
-  const titled = request.template !== "facecam" && request.template !== "split"
+  const titled = !["facecam", "split", "versus"].includes(request.template)
   if (titled && !request.title?.trim()) return "Give the Short a title."
   if (request.template === "facecam" && !request.facecam) {
     return "Mark where the streamer's camera is."
