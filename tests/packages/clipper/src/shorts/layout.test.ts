@@ -7,6 +7,7 @@ import {
   clampBox,
   facecamOverlay,
   floatingOverlay,
+  fullLayout,
   fullOverlay,
   HOOK_HEIGHT,
   HOOK_TOP,
@@ -90,6 +91,62 @@ describe("fullOverlay", () => {
   test("adds the name tag only when there is one", () => {
     expect(count(fullOverlay({ font, title: "He goes off" }), /<rect /g)).toBe(0)
     expect(count(fullOverlay({ font, subtitle: "xqc", title: "He goes off" }), /<rect /g)).toBe(1)
+  })
+
+  test("puts the name tag under the title for a tall clip", () => {
+    const layout = fullLayout({ height: 1920, width: 1080 })
+    const tag = fullOverlay({ font, layout, subtitle: "xqc", title: "He goes off" })
+    expect(tag).toContain(`y="${layout.tagY}"`)
+  })
+})
+
+describe("fullLayout", () => {
+  test("keeps a 16:9 clip in the band across the middle", () => {
+    expect(fullLayout({ height: 1080, width: 1920 })).toEqual({
+      captionTop: CAPTION_TOP.full,
+      clipHeight: 608,
+      clipWidth: 1080,
+      clipY: 620,
+      hookTop: HOOK_TOP.full,
+      tagY: 1264,
+      titleBottom: 564,
+      titleSize: 92,
+    })
+    expect(fullLayout({ height: 720, width: 1280 }).clipHeight).toBe(608)
+  })
+
+  test("fills the frame with a vertical clip", () => {
+    const layout = fullLayout({ height: 1280, width: 720 })
+    expect(layout).toMatchObject({ clipHeight: 1920, clipWidth: 1080, clipY: 0 })
+    expect(layout.captionTop).toBe(CAPTION_TOP.smart)
+  })
+
+  test("gives a square or 4:3 clip a box its own shape, centered", () => {
+    expect(fullLayout({ height: 1080, width: 1080 })).toMatchObject({
+      clipHeight: 1080,
+      clipWidth: 1080,
+      clipY: 420,
+    })
+    expect(fullLayout({ height: 480, width: 640 })).toMatchObject({
+      clipHeight: 810,
+      clipWidth: 1080,
+      clipY: 556,
+    })
+  })
+
+  test("narrows the box for a clip taller than the frame, so it is never cropped", () => {
+    expect(fullLayout({ height: 2340, width: 1080 })).toMatchObject({
+      clipHeight: 1920,
+      clipWidth: 886,
+      clipY: 0,
+    })
+  })
+
+  test("keeps the title, name tag, hook and captions in order down a tall frame", () => {
+    const layout = fullLayout({ height: 1920, width: 1080 })
+    expect(layout.titleBottom).toBeLessThan(layout.tagY)
+    expect(layout.tagY + 84).toBeLessThanOrEqual(layout.hookTop)
+    expect(layout.hookTop + HOOK_HEIGHT).toBeLessThanOrEqual(layout.captionTop)
   })
 })
 

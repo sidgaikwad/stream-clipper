@@ -37,6 +37,9 @@ const fraction = (value: number) => value.toFixed(4)
 
 export type FramedOptions = {
   clip: string
+  // The box the clip is fitted into, centered across the frame; a 16:9 band the width of the frame when left out.
+  clipHeight?: number
+  clipWidth?: number
   clipY: number
   durationMs: number
   output: string
@@ -44,9 +47,11 @@ export type FramedOptions = {
   startMs: number
 }
 
-// A 16:9 clip at full width over a blurred, darkened copy of itself that fills the frame, with the overlay image on top. The copy is blurred small and scaled back up, which looks the same and costs a fraction of blurring at full size.
+// The clip fitted into its box (a 16:9 band at full width unless told otherwise) over a blurred, darkened copy of itself that fills the frame, with the overlay image on top. The copy is blurred small and scaled back up, which looks the same and costs a fraction of blurring at full size.
 export const framedArgs = ({
   clip,
+  clipHeight = CLIP_HEIGHT,
+  clipWidth = SHORT_WIDTH,
   clipY,
   durationMs,
   output,
@@ -65,8 +70,8 @@ export const framedArgs = ({
   [
     `[0:v]fps=${SHORT_FPS},split[main][fill]`,
     `[fill]scale=${SHORT_WIDTH / 4}:${SHORT_HEIGHT / 4}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH / 4}:${SHORT_HEIGHT / 4},gblur=sigma=9,scale=${SHORT_WIDTH}:${SHORT_HEIGHT},eq=brightness=-0.14:saturation=0.9[bg]`,
-    `[main]scale=${SHORT_WIDTH}:${CLIP_HEIGHT}:force_original_aspect_ratio=decrease,pad=${SHORT_WIDTH}:${CLIP_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black[fg]`,
-    `[bg][fg]overlay=0:${clipY}[framed]`,
+    `[main]scale=${clipWidth}:${clipHeight}:force_original_aspect_ratio=decrease,pad=${clipWidth}:${clipHeight}:(ow-iw)/2:(oh-ih)/2:black[fg]`,
+    `[bg][fg]overlay=${(SHORT_WIDTH - clipWidth) / 2}:${clipY}[framed]`,
     "[framed][1:v]overlay=0:0[v]",
   ].join(";"),
   "-map",

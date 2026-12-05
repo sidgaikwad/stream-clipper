@@ -44,7 +44,7 @@ import {
   facecamOverlay,
   floatingOverlay,
   type FrameBox,
-  FULL_CLIP_Y,
+  fullLayout,
   fullOverlay,
   HOOK_TOP,
   hookOverlay,
@@ -717,11 +717,14 @@ export const renderFull = ({
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Rendering")
     const overlay = join(work, "overlay.png")
-    await rasterize(fullOverlay({ font: await loadFont(), subtitle, title }), overlay)
+    const layout = fullLayout(await probeSize(source))
+    await rasterize(fullOverlay({ font: await loadFont(), layout, subtitle, title }), overlay)
     await ffmpeg(
       framedArgs({
         clip: source,
-        clipY: FULL_CLIP_Y,
+        clipHeight: layout.clipHeight,
+        clipWidth: layout.clipWidth,
+        clipY: layout.clipY,
         durationMs: await probeDurationMs(source),
         output: rendered,
         overlay,
@@ -731,8 +734,8 @@ export const renderFull = ({
     )
     if (edits && rendered !== output) {
       await finish({
-        captionTop: CAPTION_TOP.full,
-        hookTop: HOOK_TOP.full,
+        captionTop: layout.captionTop,
+        hookTop: layout.hookTop,
         edits,
         input: rendered,
         log,

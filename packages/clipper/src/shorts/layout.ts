@@ -177,24 +177,76 @@ export const storyOverlay = ({ current, font, parts, title }: StoryOverlay) => {
   return svg(`${titleBlock(font, title, 84, STORY_TITLE_BOTTOM)}${bars}`)
 }
 
+// Where the parts of a full clip Short go, for a clip of one shape.
+export type FullLayout = {
+  captionTop: number
+  // The box the clip is fitted into, centered across the frame.
+  clipHeight: number
+  clipWidth: number
+  clipY: number
+  hookTop: number
+  // The top of the streamer's name tag.
+  tagY: number
+  // Where the title's last line sits, and how big it is.
+  titleBottom: number
+  titleSize: number
+}
+
+// A clip no taller than this for its width is laid out as a band across the middle; 16:9 is 0.5625.
+const BAND_ASPECT = 0.6
+const FULL_TAG_HEIGHT = 84
+const even = (value: number) => Math.round(value / 2) * 2
+
+// The full clip layout for a clip `width` by `height`. A wide clip sits in a band across the middle, the title above it and the streamer's name under it. A taller one (vertical, square, 4:3) gets a box its own shape, as big as the frame allows and centered, with the title pinned near the top, the name under the title, and the hook and captions where the other full-frame templates have them.
+export const fullLayout = ({ height, width }: { height: number; width: number }): FullLayout => {
+  const aspect = height / width
+  if (!(aspect > BAND_ASPECT)) {
+    return {
+      captionTop: CAPTION_TOP.full,
+      clipHeight: CLIP_HEIGHT,
+      clipWidth: SHORT_WIDTH,
+      clipY: FULL_CLIP_Y,
+      hookTop: HOOK_TOP.full,
+      tagY: FULL_CLIP_Y + CLIP_HEIGHT + 36,
+      titleBottom: FULL_CLIP_Y - 56,
+      titleSize: 92,
+    }
+  }
+  const clipHeight = even(Math.min(SHORT_HEIGHT, SHORT_WIDTH * aspect))
+  const tagY = STORY_TITLE_BOTTOM + 36
+  return {
+    captionTop: CAPTION_TOP.smart,
+    clipHeight,
+    clipWidth: even(Math.min(SHORT_WIDTH, SHORT_HEIGHT / aspect)),
+    clipY: even((SHORT_HEIGHT - clipHeight) / 2),
+    hookTop: tagY + FULL_TAG_HEIGHT,
+    tagY,
+    titleBottom: STORY_TITLE_BOTTOM,
+    titleSize: 84,
+  }
+}
+
 export type FullOverlay = {
   font: Font
+  // Where things go for the clip's shape; a 16:9 clip's band when left out.
+  layout?: FullLayout
   subtitle?: string
   title: string
 }
 
-// One clip played whole: a title above it and, optionally, who it is under it.
-export const fullOverlay = ({ font, subtitle, title }: FullOverlay) => {
+// One clip played whole: a title and, optionally, who it is, placed for the clip's shape.
+export const fullOverlay = ({ font, layout, subtitle, title }: FullOverlay) => {
+  const place = layout ?? fullLayout({ height: 1080, width: 1920 })
   const tag = subtitle
     ? (() => {
         const fitted = fitText(font, subtitle, 46, SHORT_WIDTH - MARGIN * 4)
         const width = textWidth(font, fitted.text, fitted.size) + 64
         const x = (SHORT_WIDTH - width) / 2
-        const y = FULL_CLIP_Y + CLIP_HEIGHT + 36
-        return `<rect x="${x.toFixed(1)}" y="${y}" width="${width.toFixed(1)}" height="84" rx="42" fill="${ACCENT}"/><g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 32, y + 58).svg}</g>`
+        const y = place.tagY
+        return `<rect x="${x.toFixed(1)}" y="${y}" width="${width.toFixed(1)}" height="${FULL_TAG_HEIGHT}" rx="${FULL_TAG_HEIGHT / 2}" fill="${ACCENT}"/><g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 32, y + 58).svg}</g>`
       })()
     : ""
-  return svg(`${titleBlock(font, title, 92, FULL_CLIP_Y - 56)}${tag}`)
+  return svg(`${titleBlock(font, title, place.titleSize, place.titleBottom)}${tag}`)
 }
 
 export type SplitOverlay = {

@@ -42,6 +42,13 @@ describe("framedArgs", () => {
     expect(graph).toContain("[framed][1:v]overlay=0:0[v]")
     expect(args.at(-1)).toBe("out.mp4")
   })
+
+  test("fits the clip into the box it is given, centered across the frame", () => {
+    const args = framedArgs({ ...cut, clipHeight: 1920, clipWidth: 886, clipY: 0 })
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("scale=886:1920:force_original_aspect_ratio=decrease,pad=886:1920")
+    expect(graph).toContain("overlay=97:0[framed]")
+  })
 })
 
 describe("coverArgs", () => {
