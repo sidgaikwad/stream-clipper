@@ -30,8 +30,30 @@ export type ShortJob = {
   progress: string | null
   status: ShortStatus
   template: ShortTemplate
+  // Made from its first clip on request; null until then.
+  thumbnails: ShortThumbnails | null
   title: string
   userId: string
+}
+
+export const THUMBNAIL_LAYOUTS = ["cover", "framed", "split"] as const
+export type ThumbnailLayout = (typeof THUMBNAIL_LAYOUTS)[number]
+
+export type ShortThumbnail = {
+  // Where in the clip its frame was taken.
+  atMs: number
+  layout: ThumbnailLayout
+  text: string
+}
+
+export type ShortThumbnails = {
+  // Which one goes up with the Short, counted from 1; null for none, which leaves each platform to pick a frame.
+  chosen: number | null
+  items: ShortThumbnail[]
+  madeAt: Date
+  // Why Claude did not pick them; null when it did.
+  reason: string | null
+  source: "ai" | "basic"
 }
 
 export type ShortHype = {
@@ -68,6 +90,7 @@ export type SavedShort = Pick<
   "clipIds" | "edits" | "entryCount" | "hype" | "id" | "template" | "title" | "userId"
 > & {
   createdAt: string
+  thumbnails?: (Omit<ShortThumbnails, "madeAt"> & { madeAt: string }) | null
 }
 
 // The edits asked for, as the job lists them.
@@ -169,6 +192,7 @@ export const savedShort = (job: ShortJob): SavedShort => ({
   hype: job.hype,
   id: job.id,
   template: job.template,
+  thumbnails: job.thumbnails && { ...job.thumbnails, madeAt: job.thumbnails.madeAt.toISOString() },
   title: job.title,
   userId: job.userId,
 })
@@ -179,6 +203,39 @@ const restoredHype = (value: unknown): ShortHype | null => {
   return typeof hype.channelName === "string" && typeof hype.strength === "number"
     ? { channelName: hype.channelName, strength: hype.strength }
     : null
+}
+
+// The thumbnails as saved, or null for none or a shape this version does not read.
+export const restoredThumbnails = (value: unknown): ShortThumbnails | null => {
+  if (typeof value !== "object" || value === null) return null
+  const saved = value as Record<string, unknown>
+  const madeAt = new Date(typeof saved.madeAt === "string" ? saved.madeAt : "")
+  if (!Array.isArray(saved.items) || Number.isNaN(madeAt.getTime())) return null
+  const items: ShortThumbnail[] = []
+  for (const item of saved.items as Partial<ShortThumbnail>[]) {
+    if (
+      typeof item?.atMs !== "number" ||
+      typeof item.text !== "string" ||
+      !THUMBNAIL_LAYOUTS.includes(item.layout as ThumbnailLayout)
+    ) {
+      return null
+    }
+    items.push({ atMs: item.atMs, layout: item.layout as ThumbnailLayout, text: item.text })
+  }
+  const chosen =
+    typeof saved.chosen === "number" &&
+    Number.isInteger(saved.chosen) &&
+    saved.chosen >= 1 &&
+    saved.chosen <= items.length
+      ? saved.chosen
+      : null
+  return {
+    chosen,
+    items,
+    madeAt,
+    reason: typeof saved.reason === "string" ? saved.reason : null,
+    source: saved.source === "ai" ? "ai" : "basic",
+  }
 }
 
 // Null for a file that is not one of ours or was written by an older shape.
@@ -212,6 +269,7 @@ export const restoredShort = (value: unknown): ShortJob | null => {
     progress: null,
     status: "done",
     template: saved.template as ShortTemplate,
+    thumbnails: restoredThumbnails(saved.thumbnails),
     title: saved.title,
     userId: saved.userId,
   }

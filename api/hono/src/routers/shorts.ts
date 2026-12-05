@@ -13,6 +13,7 @@ import { clipPath } from "@/lib/clips"
 import {
   ApiError,
   authErrorResponses,
+  conflictErrorResponses,
   notFoundErrorResponses,
   validationErrorResponses,
 } from "@/lib/error"
@@ -26,8 +27,10 @@ import {
   listShorts,
   removeShort,
   shortsAvailable,
+  shortThumbnail,
   shortVideo,
 } from "@/lib/short-runner"
+import { chooseThumbnail, makeShortThumbnails } from "@/lib/short-thumbnails"
 import {
   editNames,
   filterShorts,
@@ -38,12 +41,31 @@ import {
   SHORT_TEMPLATES,
   shortProblem,
   sortShorts,
+  THUMBNAIL_LAYOUTS,
   type ShortJob,
+  type ShortThumbnails,
 } from "@/lib/shorts"
 import { videoResponse, videoResponses } from "@/lib/stream"
 import { MAX_LINE_WORDS } from "@/lib/voiceover"
 
 const VOICE_IDS = VOICES.map((voice) => voice.id) as [VoiceId, ...VoiceId[]]
+
+const thumbnailsSchema = z.object({
+  chosen: z.number().int().nullable().meta({ example: 1 }),
+  items: z.array(
+    z.object({
+      atMs: z.number().meta({ example: 31250 }),
+      layout: z.enum(THUMBNAIL_LAYOUTS).meta({ example: "cover" }),
+      text: z.string().meta({ example: "CHAT LOST IT" }),
+    }),
+  ),
+  madeAt: z.string().meta({ format: "date-time", example: "2026-12-05T10:40:00.000Z" }),
+  reason: z
+    .string()
+    .nullable()
+    .meta({ example: "Claude is not signed in on this machine. Run claude, then /login." }),
+  source: z.enum(["ai", "basic"]).meta({ example: "ai" }),
+})
 
 const shortSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T16:40:00.000Z" }),
@@ -65,6 +87,7 @@ const shortSchema = z.object({
   progress: z.string().nullable().meta({ example: "Rendering place 3 of 6" }),
   status: z.enum(SHORT_STATUSES).meta({ example: "running" }),
   template: z.enum(SHORT_TEMPLATES).meta({ example: "float" }),
+  thumbnails: thumbnailsSchema.nullable().meta({ example: null }),
   title: z.string().meta({ example: "Top 6 moments this week" }),
 })
 
@@ -79,6 +102,15 @@ const listQuerySchema = z.object({
 })
 
 const deleteBodySchema = batchInput({})
+
+const choiceSchema = z.object({
+  number: z.number().int().min(1).max(THUMBNAIL_LAYOUTS.length).nullable(),
+})
+
+const thumbnailParamSchema = z.object({
+  id: z.string().min(1).max(64),
+  number: z.coerce.number().int().min(1).max(THUMBNAIL_LAYOUTS.length),
+})
 
 // A line is held to the words a voice reads in about three seconds; the characters allow for long words.
 const lineSchema = z
@@ -140,6 +172,15 @@ const invalid = (result: { success: boolean; error?: unknown }) => {
 const unavailable = () => new ApiError(404, "NOT_FOUND", "This server does not render Shorts.")
 
 // Named field by field: the job also carries its owner, which the reply does not document.
+// Key by key, A to Z, with its time as text.
+const asThumbnails = (thumbnails: ShortThumbnails) => ({
+  chosen: thumbnails.chosen,
+  items: thumbnails.items.map(({ atMs, layout, text }) => ({ atMs, layout, text })),
+  madeAt: thumbnails.madeAt.toISOString(),
+  reason: thumbnails.reason,
+  source: thumbnails.source,
+})
+
 const asShort = (job: ShortJob) => ({
   createdAt: job.createdAt.toISOString(),
   edits: job.edits,
@@ -151,6 +192,7 @@ const asShort = (job: ShortJob) => ({
   progress: job.progress,
   status: job.status,
   template: job.template,
+  thumbnails: job.thumbnails ? asThumbnails(job.thumbnails) : null,
   title: job.title,
 })
 
@@ -382,6 +424,7 @@ const { data, error } = await unwrap(
         progress: null,
         status: "queued",
         template: request.template,
+        thumbnails: null,
         title,
         userId,
       }
@@ -511,6 +554,117 @@ const { data, error } = await unwrap(
         }
         return c.json({ data: { suggestion: ordered(suggestion) } })
       }
+    },
+  )
+  .post(
+    "/:id/thumbnails",
+    describeRoute({
+      tags: ["Shorts"],
+      description:
+        "Make three 1080x1920 thumbnails for a finished Short from real frames around the moment in its first clip, one per layout (cover, framed, split), replacing any made before. Claude picks the frames and writes the words when the Claude CLI is signed in on this machine; otherwise the loudest, sharpest frames are used with stock words, and reason says why. The first is chosen to go up with the Short. Takes about half a minute",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(
+  apiClient.v1.shorts[":id"].thumbnails.$post({ param: { id } }),
+)`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ thumbnails: thumbnailsSchema }) })),
+            },
+          },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+        ...conflictErrorResponses,
+      },
+    }),
+    async (c) => {
+      if (!shortsAvailable()) throw unavailable()
+      const job = await findShort(c.get("user").id, c.req.param("id"))
+      if (!job || job.status !== "done") throw new ApiError(404, "NOT_FOUND", "Not found")
+      const thumbnails = await makeShortThumbnails(job)
+      return c.json({ data: { thumbnails: asThumbnails(thumbnails) } })
+    },
+  )
+  .post(
+    "/:id/thumbnails/choice",
+    describeRoute({
+      tags: ["Shorts"],
+      description:
+        "Choose which of a Short's thumbnails goes up with it, counted from 1, or null for none, which leaves YouTube and Instagram to pick a frame",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(
+  apiClient.v1.shorts[":id"].thumbnails.choice.$post({ param: { id }, json: { number: 2 } }),
+)`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ thumbnails: thumbnailsSchema }) })),
+            },
+          },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    sValidator("json", choiceSchema, invalid),
+    async (c) => {
+      const job = await findShort(c.get("user").id, c.req.param("id"))
+      if (!job || job.status !== "done") throw new ApiError(404, "NOT_FOUND", "Not found")
+      const thumbnails = await chooseThumbnail(job, c.req.valid("json").number)
+      return c.json({ data: { thumbnails: asThumbnails(thumbnails) } })
+    },
+  )
+  .get(
+    "/:id/thumbnails/:number",
+    describeRoute({
+      tags: ["Shorts"],
+      description: "One of a Short's thumbnails as a JPEG, counted from 1",
+      responses: {
+        200: { description: "The thumbnail", content: { "image/jpeg": {} } },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    sValidator("param", thumbnailParamSchema, invalid),
+    async (c) => {
+      const { id, number } = c.req.valid("param")
+      const job = await findShort(c.get("user").id, id)
+      const file =
+        job?.thumbnails && number <= job.thumbnails.items.length
+          ? Bun.file(shortThumbnail(job.id, number))
+          : null
+      if (!file || !(await file.exists())) throw new ApiError(404, "NOT_FOUND", "Not found")
+      // Each set of thumbnails is asked for with the time it was made, so a cached copy is never stale.
+      return c.body(await file.arrayBuffer(), 200, {
+        "cache-control": "private, max-age=86400",
+        "content-type": "image/jpeg",
+      })
     },
   )
   .get(

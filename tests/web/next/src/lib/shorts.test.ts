@@ -10,6 +10,8 @@ import {
   shortOrders,
   suggestedTitle,
   templateOf,
+  thumbnailLine,
+  thumbnailUrl,
   toShortOrder,
 } from "../../../../../web/next/src/lib/shorts"
 
@@ -151,5 +153,36 @@ describe("isFacecamBox", () => {
   test("takes a stray click for no box", () => {
     expect(isFacecamBox({ height: 0.3, width: 0.25, x: 0.7, y: 0.6 })).toBe(true)
     expect(isFacecamBox({ height: 0.01, width: 0.3, x: 0.7, y: 0.6 })).toBe(false)
+  })
+})
+
+describe("thumbnailUrl", () => {
+  test("asks for one thumbnail with the time its set was made", () => {
+    expect(thumbnailUrl("http://localhost:4340", "abc", 2, "2026-12-05T10:40:00.000Z")).toBe(
+      "http://localhost:4340/api/v1/shorts/abc/thumbnails/2?v=2026-12-05T10%3A40%3A00.000Z",
+    )
+  })
+})
+
+describe("thumbnailLine", () => {
+  test("says which one goes up and that Claude picked them", () => {
+    expect(thumbnailLine({ chosen: 2, reason: null, source: "ai" })).toBe(
+      "Thumbnail 2 goes up with the Short. Claude picked the frames and wrote the words.",
+    )
+  })
+
+  test("says none goes up, and why Claude did not pick them", () => {
+    expect(
+      thumbnailLine({
+        chosen: null,
+        reason: "Claude is not signed in on this machine. Run claude, then /login.",
+        source: "basic",
+      }),
+    ).toBe(
+      "No thumbnail: YouTube and Instagram pick a frame. Picked by loudness: Claude is not signed in on this machine. Run claude, then /login.",
+    )
+    expect(thumbnailLine({ chosen: 1, reason: null, source: "basic" })).toBe(
+      "Thumbnail 1 goes up with the Short. Picked by loudness.",
+    )
   })
 })
