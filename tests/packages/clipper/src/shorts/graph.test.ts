@@ -6,9 +6,11 @@ import {
   editArgs,
   facecamArgs,
   finishArgs,
-  gameplayX,
+  followExpr,
   framedArgs,
+  gameplayX,
   mixArgs,
+  smartArgs,
   splitArgs,
 } from "../../../../../packages/clipper/src/shorts/graph"
 
@@ -76,6 +78,46 @@ describe("facecamArgs", () => {
     expect(gameplayX(facecam)).toBe("max(0\\,min((iw-1080)/2\\,iw*0.7200-1080))")
     expect(gameplayX({ ...facecam, x: 0.03 })).toBe("min(iw-1080\\,max((iw-1080)/2\\,iw*0.2800))")
     expect(gameplayX({ ...facecam, x: 0.4 })).toBe("(iw-1080)/2")
+  })
+})
+
+describe("followExpr", () => {
+  test("is a constant when the crop never moves", () => {
+    expect(followExpr([{ at: 0, x: 0.5 }], 500)).toBe("0.5000")
+  })
+
+  test("holds, eases across each pan, then holds again", () => {
+    const expression = followExpr(
+      [
+        { at: 0, x: 0.1 },
+        { at: 2_000, x: 0.9 },
+      ],
+      500,
+    )
+    expect(expression).toBe(
+      "if(lt(t\\,2.000)\\,0.1000\\,if(lt(t\\,2.500)\\,0.1000+0.8000*((t-2.000)/0.500)*((t-2.000)/0.500)*(3-2*((t-2.000)/0.500))\\,0.9000))",
+    )
+  })
+})
+
+describe("smartArgs", () => {
+  test("crops a 9:16 window at full height that pans by the expression, then fills the frame", () => {
+    const args = smartArgs({
+      ...cut,
+      cropWidth: 0.32,
+      moves: [{ at: 0, x: 0.25 }],
+      panMs: 500,
+    })
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("crop=w=trunc(ih*9/16/2)*2:h=ih:x=(iw-ow)*(0.2500):y=0,scale=1080:1920")
+    expect(args.slice(0, 4)).toEqual(["-i", "clip.mp4", "-i", "overlay.png"])
+  })
+
+  test("fills the frame plainly when the clip is already as narrow", () => {
+    const args = smartArgs({ ...cut, cropWidth: 1.1, moves: [{ at: 0, x: 0.5 }], panMs: 500 })
+    expect(args[args.indexOf("-filter_complex") + 1]).toContain(
+      "crop=1080:1920[cover]".replace("[cover]", ""),
+    )
   })
 })
 

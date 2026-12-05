@@ -38,6 +38,9 @@ describe("shortProblem", () => {
     expect(shortProblem({ entries: entries(1), template: "full", title: "Rant" }, [])).toBeNull()
     expect(shortProblem({ entries: entries(3), template: "story", title: "Wait" }, [])).toBeNull()
     expect(
+      shortProblem({ entries: entries(1), template: "smart", title: "She saw it" }, []),
+    ).toBeNull()
+    expect(
       shortProblem({ background: "game.mp4", entries: entries(1), template: "split" }, [
         "game.mp4",
       ]),
@@ -52,6 +55,9 @@ describe("shortProblem", () => {
       "A countdown takes at most 10 clips.",
     )
     expect(shortProblem({ entries: entries(2), template: "full", title: "Rant" }, [])).toBe(
+      "This template takes exactly 1 clip.",
+    )
+    expect(shortProblem({ entries: entries(2), template: "smart", title: "She saw it" }, [])).toBe(
       "This template takes exactly 1 clip.",
     )
     for (const count of [1, 5]) {

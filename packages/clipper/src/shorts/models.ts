@@ -8,7 +8,7 @@ export type Model = {
   url: string
 }
 
-// The open models the voiceover and captions run on, fetched once into the models folder. Hugging Face serves both much faster than GitHub releases, and the hashes are the ones it publishes for these exact files.
+// The open models the voiceover, captions and smart crop run on, fetched once into the models folder. Hugging Face serves them much faster than GitHub releases, and the hashes are the ones it publishes for these exact files.
 export const MODELS = {
   kokoro: {
     bytes: 325_532_387,
@@ -28,12 +28,20 @@ export const MODELS = {
     sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
     url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
   },
+  // YuNet, OpenCV's face detector (MIT), for the crop that follows the streamer's face.
+  yunet: {
+    bytes: 232_589,
+    file: "face_detection_yunet_2023mar.onnx",
+    sha256: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    url: "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
+  },
 } satisfies Record<string, Model>
 
-const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`
+const size = (bytes: number) =>
+  bytes < 1_000_000 ? `${Math.round(bytes / 1_000)} KB` : `${Math.round(bytes / 1_000_000)} MB`
 
 const download = async (model: Model, path: string, log?: (message: string) => void) => {
-  log?.(`Downloading ${model.file} (${megabytes(model.bytes)}, one time)`)
+  log?.(`Downloading ${model.file} (${size(model.bytes)}, one time)`)
   const response = await fetch(model.url)
   if (!response.ok || !response.body) {
     throw new Error(`could not download ${model.file}: HTTP ${response.status}`)

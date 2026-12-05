@@ -197,6 +197,70 @@ export const facecamArgs = ({ clip, durationMs, facecam, output, overlay }: Face
   ]
 }
 
+// The crop's left edge over time as an ffmpeg expression of `t`, in seconds, a share of how far it can travel: still between moves, eased in and out across each pan. The first move is where it starts.
+export const followExpr = (moves: { at: number; x: number }[], panMs: number) => {
+  const value = (x: number) => x.toFixed(4)
+  const pan = panMs / 1000
+  const held = (index: number) => {
+    const move = moves[index]!
+    if (index === 0) return value(move.x)
+    const start = move.at / 1000
+    const from = moves[index - 1]!.x
+    const part = `((t-${start.toFixed(3)})/${pan.toFixed(3)})`
+    const eased = `${part}*${part}*(3-2*${part})`
+    return `if(lt(t\\,${(start + pan).toFixed(3)})\\,${value(from)}+${value(move.x - from)}*${eased}\\,${value(move.x)})`
+  }
+  let expression = held(moves.length - 1)
+  for (let index = moves.length - 2; index >= 0; index -= 1) {
+    expression = `if(lt(t\\,${(moves[index + 1]!.at / 1000).toFixed(3)})\\,${held(index)}\\,${expression})`
+  }
+  return expression
+}
+
+export type SmartOptions = {
+  clip: string
+  // The share of the clip's width a 9:16 crop of it takes.
+  cropWidth: number
+  durationMs: number
+  // Where the crop starts and each pan it makes, from followFace.
+  moves: { at: number; x: number }[]
+  output: string
+  overlay: string
+  panMs: number
+}
+
+// The clip cropped to 9:16 at its full height and scaled to fill the frame, the crop panning to keep the face in it, with the overlay on top. A clip already as narrow as the frame is just filled.
+export const smartArgs = ({
+  clip,
+  cropWidth,
+  durationMs,
+  moves,
+  output,
+  overlay,
+  panMs,
+}: SmartOptions) => {
+  const crop =
+    cropWidth < 1
+      ? `crop=w=trunc(ih*9/16/2)*2:h=ih:x=(iw-ow)*(${followExpr(moves, panMs)}):y=0,scale=${SHORT_WIDTH}:${SHORT_HEIGHT}`
+      : fillBand(SHORT_HEIGHT)
+  return [
+    "-i",
+    clip,
+    "-i",
+    overlay,
+    "-filter_complex",
+    [`[0:v]fps=${SHORT_FPS},${crop},setsar=1[cover]`, "[cover][1:v]overlay=0:0[v]"].join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "0:a",
+    "-t",
+    seconds(durationMs),
+    ...ENCODE,
+    output,
+  ]
+}
+
 // Joins segments that were all encoded the same way, by framedArgs or coverArgs, so they can be copied without encoding again.
 export const concatArgs = (list: string, output: string) => [
   "-f",

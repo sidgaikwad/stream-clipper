@@ -2,7 +2,7 @@ import type { InferRequestType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 
-export type ShortTemplateId = "facecam" | "float" | "full" | "split" | "story" | "top"
+export type ShortTemplateId = "facecam" | "float" | "full" | "smart" | "split" | "story" | "top"
 
 export type ShortTemplate = {
   // A countdown ranks its clips and names each on a list; a story plays them in order with no list.
@@ -52,6 +52,15 @@ export const SHORT_TEMPLATES: ShortTemplate[] = [
     maxClips: 1,
     minClips: 1,
     name: "Full clip",
+  },
+  {
+    countdown: false,
+    description:
+      "One clip filling the screen, the crop following the streamer's face. For just chatting and IRL.",
+    id: "smart",
+    maxClips: 1,
+    minClips: 1,
+    name: "Smart crop",
   },
   {
     countdown: false,

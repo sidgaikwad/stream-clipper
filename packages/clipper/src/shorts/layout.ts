@@ -137,6 +137,15 @@ export const floatingOverlay = ({ current, font, labels, title }: TopOverlay) =>
   return svg(`${titleBlock(font, title, 84, 400)}${rows}`)
 }
 
+export type TitleOverlay = {
+  font: Font
+  title: string
+}
+
+// A clip filling the frame under a pinned title.
+export const titleOverlay = ({ font, title }: TitleOverlay) =>
+  svg(titleBlock(font, title, 84, STORY_TITLE_BOTTOM))
+
 export type StoryOverlay = {
   // The part being played, counted from 0 for the first.
   current: number
@@ -145,6 +154,7 @@ export type StoryOverlay = {
   title: string
 }
 
+const STORY_TITLE_BOTTOM = 400
 const STORY_BAR_Y = 432
 const STORY_BAR_HEIGHT = 14
 const STORY_BAR_GAP = 14
@@ -157,7 +167,7 @@ export const storyOverlay = ({ current, font, parts, title }: StoryOverlay) => {
     const lit = index <= current
     return `<rect x="${x.toFixed(1)}" y="${STORY_BAR_Y}" width="${width.toFixed(1)}" height="${STORY_BAR_HEIGHT}" rx="${STORY_BAR_HEIGHT / 2}" fill="${lit ? ACCENT : "#fff"}" fill-opacity="${lit ? 1 : 0.5}" stroke="${INK}" stroke-width="4" paint-order="stroke"/>`
   }).join("")
-  return svg(`${titleBlock(font, title, 84, 400)}${bars}`)
+  return svg(`${titleBlock(font, title, 84, STORY_TITLE_BOTTOM)}${bars}`)
 }
 
 export type FullOverlay = {
@@ -211,6 +221,7 @@ export const CAPTION_TOP = {
   facecam: 1000,
   float: 780,
   full: 1340,
+  smart: 1000,
   split: 640,
   story: 1000,
   top: 708,

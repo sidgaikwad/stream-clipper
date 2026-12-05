@@ -157,6 +157,17 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         signal: abort.signal,
         title: job.title ? job.title : undefined,
       })
+    } else if (job.template === "smart") {
+      job.progress = "Rendering"
+      await engine.renderSmart({
+        clip: first.file,
+        edits,
+        log,
+        modelsDir: modelsDir(),
+        output,
+        signal: abort.signal,
+        title: job.title,
+      })
     } else if (job.template === "full") {
       job.progress = "Rendering"
       await engine.renderFull({

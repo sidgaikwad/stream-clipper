@@ -37,3 +37,12 @@ export const run = async (
   if (code !== 0) throw new Error(`${name} failed: ${errors.trim().slice(-600)}`)
   return output
 }
+
+// A file in the package's assets folder, two folders up from source and one from the build, like the font.
+export const assetPath = async (name: string) => {
+  for (const folder of ["../../assets", "../assets"]) {
+    const url = new URL(`${folder}/${name}`, import.meta.url)
+    if (await Bun.file(url).exists()) return Bun.fileURLToPath(url)
+  }
+  throw new Error(`${name} is missing from packages/clipper/assets`)
+}

@@ -1,5 +1,5 @@
 import { ensureModel, MODELS } from "@/shorts/models"
-import { run } from "@/shorts/run"
+import { assetPath, run } from "@/shorts/run"
 
 // Kokoro's most natural English voices, best first by its own ratings.
 export const VOICES = [
@@ -17,18 +17,6 @@ export type VoiceId = (typeof VOICES)[number]["id"]
 export const DEFAULT_VOICE: VoiceId = "af_heart"
 
 export const isVoice = (id: unknown): id is VoiceId => VOICES.some((voice) => voice.id === id)
-
-// The runner script sits in the package's assets folder, two folders up from source and one from the build, like the font.
-const SCRIPT_FILES = ["../../assets", "../assets"].map(
-  (folder) => new URL(`${folder}/kokoro.py`, import.meta.url),
-)
-
-const scriptPath = async () => {
-  for (const url of SCRIPT_FILES) {
-    if (await Bun.file(url).exists()) return Bun.fileURLToPath(url)
-  }
-  throw new Error("kokoro.py is missing from packages/clipper/assets")
-}
 
 export type SpeakOptions = {
   log?: (message: string) => void
@@ -58,7 +46,7 @@ export const speak = async ({
       "run",
       "--quiet",
       "--script",
-      await scriptPath(),
+      await assetPath("kokoro.py"),
       model,
       voices,
       voice,
