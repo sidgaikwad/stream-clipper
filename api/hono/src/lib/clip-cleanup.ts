@@ -6,9 +6,11 @@ import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { inArray } from "drizzle-orm"
 
-import { clipPath, expiredClips, retentionCutoff } from "@/lib/clips"
+import { clipPath, expiredClips, heldClipIds, retentionCutoff } from "@/lib/clips"
+import { postedShorts } from "@/lib/instagram-runner"
 import { recorderAvailable } from "@/lib/recorder"
-import { shortClipIds } from "@/lib/short-runner"
+import { shortClips } from "@/lib/short-runner"
+import { uploadedShorts } from "@/lib/youtube-runner"
 
 const SWEEP_EVERY_MS = 60 * 60_000
 
@@ -16,7 +18,7 @@ declare global {
   var clipCleanup: ReturnType<typeof setInterval> | undefined
 }
 
-// Deletes the clips past CLIPS_RETENTION_DAYS. Rows go first, so the dashboard never lists a missing file, and a folder a failed delete leaves behind is found again on the next sweep. Answers how many it deleted.
+// Deletes the clips past CLIPS_RETENTION_DAYS, and those behind a Short once it has been posted that long. Rows go first, so the dashboard never lists a missing file, and a folder a failed delete leaves behind is found again on the next sweep. Answers how many it deleted.
 export const cleanUpClips = async (now = Date.now()) => {
   const root = env.CLIPS_DIR
   const cutoff = retentionCutoff(now, env.CLIPS_RETENTION_DAYS)
@@ -32,7 +34,8 @@ export const cleanUpClips = async (now = Date.now()) => {
         old.map((stored) => stored.fileKey),
       ),
     )
-  const expired = expiredClips(old, rows, await shortClipIds(), cutoff)
+  const posts = [...(await uploadedShorts()), ...(await postedShorts())]
+  const expired = expiredClips(old, rows, heldClipIds(await shortClips(), posts, cutoff), cutoff)
   if (!expired.length) return 0
   await db.delete(clip).where(inArray(clip.fileKey, expired))
   for (const fileKey of expired) {

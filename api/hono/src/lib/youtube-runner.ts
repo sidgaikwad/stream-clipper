@@ -152,6 +152,14 @@ const restore = () =>
     }
   })())
 
+// When each finished upload went up, whoever made it.
+export const uploadedShorts = async () => {
+  await restore()
+  return [...uploads.values()].flatMap(({ finishedAt, shortId, status }) =>
+    status === "done" && finishedAt ? [{ postedAt: finishedAt, shortId }] : [],
+  )
+}
+
 export const listUploads = async (userId: string) => {
   await restore()
   return [...uploads.values()]

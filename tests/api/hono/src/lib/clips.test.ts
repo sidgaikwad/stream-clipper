@@ -4,6 +4,7 @@ import {
   clipPath,
   clipValues,
   expiredClips,
+  heldClipIds,
   parseRange,
   retentionCutoff,
 } from "../../../../../api/hono/src/lib/clips"
@@ -111,6 +112,42 @@ describe("retentionCutoff", () => {
 
   test("keeps every clip at zero days", () => {
     expect(retentionCutoff(10 * 86_400_000, 0)).toBeNull()
+  })
+})
+
+describe("heldClipIds", () => {
+  const short = { clipIds: ["row-1", "row-2"], id: "short-1" }
+  const at = (ms: number) => new Date(ms)
+
+  test("holds the clips of a Short not posted yet", () => {
+    expect(heldClipIds([short], [], 500)).toEqual(new Set(["row-1", "row-2"]))
+  })
+
+  test("holds them while the Short was posted after the cutoff", () => {
+    expect(heldClipIds([short], [{ postedAt: at(600), shortId: "short-1" }], 500)).toEqual(
+      new Set(["row-1", "row-2"]),
+    )
+  })
+
+  test("lets them go once the Short was posted before the cutoff", () => {
+    expect(heldClipIds([short], [{ postedAt: at(400), shortId: "short-1" }], 500)).toEqual(
+      new Set(),
+    )
+  })
+
+  test("counts from the last time the Short went up", () => {
+    const posts = [
+      { postedAt: at(400), shortId: "short-1" },
+      { postedAt: at(700), shortId: "short-1" },
+    ]
+    expect(heldClipIds([short], posts, 500)).toEqual(new Set(["row-1", "row-2"]))
+  })
+
+  test("holds a clip while any Short over it still needs it", () => {
+    const other = { clipIds: ["row-2"], id: "short-2" }
+    expect(heldClipIds([short, other], [{ postedAt: at(400), shortId: "short-1" }], 500)).toEqual(
+      new Set(["row-2"]),
+    )
   })
 })
 

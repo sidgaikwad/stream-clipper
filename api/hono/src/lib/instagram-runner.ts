@@ -146,6 +146,14 @@ const restore = () =>
     }
   })())
 
+// When each finished Reel went up, whoever posted it.
+export const postedShorts = async () => {
+  await restore()
+  return [...posts.values()].flatMap(({ finishedAt, shortId, status }) =>
+    status === "done" && finishedAt ? [{ postedAt: finishedAt, shortId }] : [],
+  )
+}
+
 export const listPosts = async (userId: string) => {
   await restore()
   return [...posts.values()]
