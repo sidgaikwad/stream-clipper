@@ -32,6 +32,8 @@ export type ShortTemplate = {
 
 export const MIN_COUNTDOWN = 2
 export const MAX_COUNTDOWN = 10
+// The longest title the API takes.
+export const MAX_TITLE = 80
 export const MAX_STORY = 4
 
 const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
