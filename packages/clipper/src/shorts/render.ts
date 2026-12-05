@@ -25,6 +25,7 @@ import {
   mixArgs,
   smartArgs,
   splitArgs,
+  versusArgs,
 } from "@/shorts/graph"
 import {
   CAPTION_TOP,
@@ -40,6 +41,7 @@ import {
   titleOverlay,
   TOP_CLIP_Y,
   topOverlay,
+  versusOverlay,
 } from "@/shorts/layout"
 import { run } from "@/shorts/run"
 import { loadFont } from "@/shorts/text"
@@ -49,7 +51,7 @@ import { speak, type VoiceId } from "@/shorts/voice"
 export type Edits = {
   // Captions burned in word by word, of whatever is heard in the finished Short.
   captions?: boolean
-  // The clip cut down to its moment, its dead air dropped and its peak punched in on. Not on a countdown; a story keeps each part's stretch and cuts the dead air out of it.
+  // The clip cut down to its moment, its dead air dropped and its peak punched in on. Not on a countdown or a versus; a story keeps each part's stretch and cuts the dead air out of it.
   cuts?: boolean
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
@@ -123,6 +125,25 @@ export type SmartRenderOptions = {
   output: string
   signal?: AbortSignal
   title: string
+}
+
+export type VersusSide = {
+  file: string
+  // The name drawn against the seam.
+  label: string
+  // Where in the clip its side starts; a moment before its peak when not given, so both moments land together.
+  startMs?: number
+}
+
+export type VersusRenderOptions = {
+  edits?: Edits
+  log?: (message: string) => void
+  output: string
+  secondsLong?: number
+  signal?: AbortSignal
+  // Who is on top, then who is under them.
+  sides: [VersusSide, VersusSide]
+  title?: string
 }
 
 export type StoryPart = {
@@ -612,6 +633,50 @@ export const renderSmart = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.smart,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
+    }
+    return output
+  })
+
+// Two streamers reacting to the same moment, one over the other, each started a moment before their own peak so both moments land together, with both their sounds. Fast cuts are not offered: each side would cut its own dead air and the two would fall out of step.
+export const renderVersus = ({
+  edits,
+  log,
+  output,
+  secondsLong = 12,
+  signal,
+  sides,
+  title,
+}: VersusRenderOptions) =>
+  withWork(output, async (work) => {
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    log?.("Lining up the moments")
+    const [top, bottom] = await Promise.all(
+      sides.map((side) => entryWindow(side.file, secondsLong, side.startMs)),
+    )
+    log?.("Rendering")
+    const overlay = join(work, "overlay.png")
+    const names: [string, string] = [sides[0].label, sides[1].label]
+    await rasterize(versusOverlay({ font: await loadFont(), names, title }), overlay)
+    await ffmpeg(
+      versusArgs({
+        bottom: { clip: sides[1].file, startMs: bottom!.startMs },
+        durationMs: Math.min(top!.durationMs, bottom!.durationMs),
+        output: rendered,
+        overlay,
+        top: { clip: sides[0].file, startMs: top!.startMs },
+      }),
+      signal,
+    )
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.versus,
         edits,
         input: rendered,
         log,

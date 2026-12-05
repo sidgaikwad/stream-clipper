@@ -11,6 +11,7 @@ import {
   storyOverlay,
   titleOverlay,
   topOverlay,
+  versusOverlay,
 } from "../../../../../packages/clipper/src/shorts/layout"
 import { loadFont } from "../../../../../packages/clipper/src/shorts/text"
 
@@ -63,6 +64,21 @@ describe("titleOverlay", () => {
     const svg = titleOverlay({ font, title: "She saw it coming" })
     expect(count(svg, /<rect /g)).toBe(0)
     expect(count(svg, /<g fill="#fff"/g)).toBe(1)
+  })
+})
+
+describe("versusOverlay", () => {
+  test("draws the seam, the VS badge and a name for each side", () => {
+    const svg = versusOverlay({ font, names: ["xqc", "kai"] })
+    expect(count(svg, /<circle /g)).toBe(1)
+    expect(count(svg, /<rect [^>]*rx="42"/g)).toBe(2)
+    expect(svg).toContain('y="956"')
+  })
+
+  test("adds the title only when there is one", () => {
+    const plain = versusOverlay({ font, names: ["xqc", "kai"] })
+    const titled = versusOverlay({ font, names: ["xqc", "kai"], title: "Who took it worse?" })
+    expect(count(titled, /<g fill="#fff"/g)).toBe(count(plain, /<g fill="#fff"/g) + 1)
   })
 })
 

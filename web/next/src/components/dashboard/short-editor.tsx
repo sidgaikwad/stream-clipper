@@ -54,6 +54,7 @@ import {
   type ShortDraft,
 } from "@/lib/edit-plans"
 import {
+  clipLimit,
   DEFAULT_VOICE,
   draftProblem,
   moveEntry,
@@ -116,6 +117,13 @@ function TemplateSketch({ id }: { id: ShortTemplateId }) {
           <div className="bg-foreground/30 absolute inset-x-0 bottom-0 h-1/2" />
         </>
       )}
+      {id === "versus" && (
+        <>
+          <div className="bg-foreground/15 absolute inset-x-0 top-0 h-1/2" />
+          <div className="bg-foreground/30 absolute inset-x-0 bottom-0 h-1/2" />
+          <div className="bg-foreground/60 absolute top-1/2 left-1/2 size-3 -translate-1/2 rounded-full" />
+        </>
+      )}
       {id === "smart" && (
         <>
           <div className="bg-foreground/15 absolute inset-0" />
@@ -137,10 +145,12 @@ function EntryRow({
   countdown,
   entry,
   index,
+  named,
   onChange,
   onMove,
   onRemove,
   ordered,
+  stacked,
   total,
 }: {
   countdown: boolean
@@ -148,11 +158,22 @@ function EntryRow({
   index: number
   onChange: (next: Entry) => void
   onMove: (to: number) => void
+  // Its name is drawn on the Short, so it can be changed here.
+  named: boolean
   onRemove: () => void
   // Part of a Short of several clips, which can be moved and started anywhere.
   ordered: boolean
+  // One of two clips shown at once, one over the other.
+  stacked: boolean
   total: number
 }) {
+  const place = countdown
+    ? `#${index + 1}`
+    : stacked
+      ? index === 0
+        ? "Top"
+        : "Bottom"
+      : `Part ${index + 1}`
   const video = React.useRef<HTMLVideoElement>(null)
   return (
     <Item variant="outline" className="items-start">
@@ -166,7 +187,7 @@ function EntryRow({
       />
       <ItemContent>
         <ItemTitle>
-          {ordered && <Badge>{countdown ? `#${index + 1}` : `Part ${index + 1}`}</Badge>}
+          {ordered && <Badge>{place}</Badge>}
           <span className="line-clamp-1">{clipTitle(entry.clip)}</span>
         </ItemTitle>
         <ItemDescription>
@@ -174,9 +195,11 @@ function EntryRow({
         </ItemDescription>
         {ordered && (
           <div className="flex flex-wrap items-end gap-2">
-            {countdown && (
+            {named && (
               <Field className="w-44">
-                <FieldLabel htmlFor={`label-${entry.clip.id}`}>Name on the list</FieldLabel>
+                <FieldLabel htmlFor={`label-${entry.clip.id}`}>
+                  {countdown ? "Name on the list" : "Name on screen"}
+                </FieldLabel>
                 <Input
                   id={`label-${entry.clip.id}`}
                   maxLength={40}
@@ -216,7 +239,9 @@ function EntryRow({
         {ordered && (
           <>
             <Button
-              aria-label={countdown ? "Move up the ranking" : "Play earlier"}
+              aria-label={
+                countdown ? "Move up the ranking" : stacked ? "Move to the top" : "Play earlier"
+              }
               variant="ghost"
               size="icon"
               disabled={index === 0}
@@ -225,7 +250,9 @@ function EntryRow({
               <RiArrowUpLine />
             </Button>
             <Button
-              aria-label={countdown ? "Move down the ranking" : "Play later"}
+              aria-label={
+                countdown ? "Move down the ranking" : stacked ? "Move to the bottom" : "Play later"
+              }
               variant="ghost"
               size="icon"
               disabled={index === total - 1}
@@ -318,11 +345,11 @@ function Editor({ start }: { start: Start }) {
   const [writtenBy, setWrittenBy] = React.useState<string | null>(
     draft?.voiceover ? "From the suggestion. Edit it as you like." : null,
   )
-  const { countdown, maxClips } = templateOf(template)
-  // A countdown or a story: several clips, each with its own start, in an order that matters.
+  const format = templateOf(template)
+  const { countdown, maxClips } = format
+  // A countdown, a story or a versus: several clips, each with its own start, in an order that matters.
   const ordered = maxClips > 1
-  // The title is a pill on the seam of a stacked template, and can be left off.
-  const titleOptional = template === "facecam" || template === "split"
+  const stacked = template === "versus"
 
   const clips = useQuery({
     queryFn: async () => {
@@ -377,7 +404,7 @@ function Editor({ start }: { start: Start }) {
             })),
             edits: {
               captions,
-              cuts: cuts && !countdown,
+              cuts: cuts && format.cuts,
               voiceover: voiceover
                 ? { intro: intro.trim(), outro: outro.trim(), voice }
                 : undefined,
@@ -462,7 +489,7 @@ function Editor({ start }: { start: Start }) {
 
       <section aria-labelledby="clips-heading" className="mb-8">
         <h2 id="clips-heading" className="mb-3 font-medium">
-          {`2. ${countdown ? "Add clips, best first" : ordered ? "Add clips in story order" : "Add the clip"}`}
+          {`2. ${countdown ? "Add clips, best first" : stacked ? "Add the two clips, top first" : ordered ? "Add clips in story order" : "Add the clip"}`}
         </h2>
         {ordered && used.length > 0 && (
           <p className="text-muted-foreground mb-3 text-sm">
@@ -478,7 +505,9 @@ function Editor({ start }: { start: Start }) {
                 countdown={countdown}
                 entry={entry}
                 index={index}
+                named={format.named}
                 ordered={ordered}
+                stacked={stacked}
                 total={used.length}
                 onChange={(next) =>
                   setEntries(entries.map((item) => (item.clip.id === next.clip.id ? next : item)))
@@ -527,7 +556,7 @@ function Editor({ start }: { start: Start }) {
         ) : used.length >= maxClips ? (
           <p className="text-muted-foreground text-sm">
             {ordered
-              ? `${countdown ? "A countdown" : "A story"} takes at most ${maxClips} clips.`
+              ? clipLimit(format)
               : "This template takes one clip. Remove it to pick another."}
           </p>
         ) : (
@@ -568,17 +597,19 @@ function Editor({ start }: { start: Start }) {
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor="short-title">
-              {titleOptional ? "Title (optional)" : "Title"}
+              {format.titled ? "Title" : "Title (optional)"}
             </FieldLabel>
             <Input
               id="short-title"
               maxLength={80}
               placeholder={
-                titleOptional
-                  ? "He did not see that coming"
-                  : template === "story"
-                    ? "Wait for the ending"
-                    : "Top 6 moments"
+                stacked
+                  ? "Who took it worse?"
+                  : !format.titled
+                    ? "He did not see that coming"
+                    : template === "story"
+                      ? "Wait for the ending"
+                      : "Top 6 moments"
               }
               value={title}
               onChange={(event) => {
@@ -589,7 +620,9 @@ function Editor({ start }: { start: Start }) {
           </Field>
           {ordered && (
             <Field className="sm:w-48">
-              <FieldLabel htmlFor="short-seconds">Seconds per clip</FieldLabel>
+              <FieldLabel htmlFor="short-seconds">
+                {stacked ? "Seconds long" : "Seconds per clip"}
+              </FieldLabel>
               <Input
                 id="short-seconds"
                 type="number"
@@ -631,23 +664,25 @@ function Editor({ start }: { start: Start }) {
           4. Make it engaging
         </h2>
         <FieldGroup>
-          <Field orientation="horizontal" data-disabled={countdown}>
+          <Field orientation="horizontal" data-disabled={!format.cuts}>
             <FieldContent>
               <FieldLabel htmlFor="edit-cuts">Fast cuts</FieldLabel>
               <FieldDescription>
                 {countdown
                   ? "Does not work on a countdown."
-                  : ordered
-                    ? "Drops the dead air from each part with jump cuts and punches in on the payoff."
-                    : template === "facecam" || template === "smart"
-                      ? "Cuts the clip down to its moment and drops the dead air with jump cuts, keeping the whole frame on every cut."
-                      : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
+                  : stacked
+                    ? "Does not work on a versus: the two clips have to stay in step."
+                    : ordered
+                      ? "Drops the dead air from each part with jump cuts and punches in on the payoff."
+                      : template === "facecam" || template === "smart"
+                        ? "Cuts the clip down to its moment and drops the dead air with jump cuts, keeping the whole frame on every cut."
+                        : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
               </FieldDescription>
             </FieldContent>
             <Switch
               id="edit-cuts"
-              checked={cuts && !countdown}
-              disabled={countdown}
+              checked={cuts && format.cuts}
+              disabled={!format.cuts}
               onCheckedChange={setCuts}
             />
           </Field>

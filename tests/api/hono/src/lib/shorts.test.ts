@@ -87,6 +87,16 @@ describe("shortProblem", () => {
 })
 
 describe("shortProblem with edits", () => {
+  test("takes exactly two clips for a versus, with no title and no fast cuts", () => {
+    expect(shortProblem({ entries: entries(2), template: "versus" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(3), template: "versus" }, [])).toBe(
+      "A versus takes exactly 2 clips.",
+    )
+    expect(
+      shortProblem({ edits: { cuts: true }, entries: entries(2), template: "versus" }, []),
+    ).toBe("Fast cuts do not work on a versus.")
+  })
+
   test("needs the camera box for a facecam stack, and no title", () => {
     const facecam = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
     expect(shortProblem({ entries: entries(1), facecam, template: "facecam" }, [])).toBeNull()
