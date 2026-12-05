@@ -40,14 +40,14 @@ export const clampBox = (box: FrameBox): FrameBox => {
 }
 
 const MARGIN = 60
-const ACCENT = "#ffd60a"
-const INK = "#0b0b0f"
+export const ACCENT = "#ffd60a"
+export const INK = "#0b0b0f"
 
 const svg = (body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${SHORT_WIDTH}" height="${SHORT_HEIGHT}">${body}</svg>`
 
 // White text with a dark outline, the one treatment that stays readable over any video.
-const outlined = (font: Font, paths: string, fill = "#fff") => {
+export const outlined = (font: Font, paths: string, fill = "#fff") => {
   // Paths are drawn in font units and scaled down, so the outline is sized in font units too: 14% of the text size.
   const stroke = 0.14 * font.unitsPerEm
   return `<g fill="${fill}" stroke="${INK}" stroke-width="${stroke.toFixed(0)}" stroke-linejoin="round" paint-order="stroke">${paths}</g>`

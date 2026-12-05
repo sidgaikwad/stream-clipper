@@ -92,6 +92,22 @@ bun run short full clips/a/clip.mp4 --title "He did not see that coming" --cuts 
 
 Both AI models run on this machine, for free. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), run through `uv` (`brew install uv`), which installs its Python packages the first time. The captions are Whisper `base.en`, run by whisper.cpp (`brew install whisper-cpp`). Each model is downloaded once from Hugging Face into a `models/` folder (Kokoro about 354 MB, Whisper 148 MB) and checked against its published hash; `--models <dir>` points elsewhere. The voices are `af_heart` (the default), `af_bella`, `am_michael`, `am_fenrir`, `am_puck`, `bf_emma` and `bm_george`.
 
+#### Thumbnails
+
+`bun run short thumbnail <clip>` makes three 1080x1920 JPEG thumbnails from real frames of the clip, never generated faces. It takes 12 frames from 2 seconds before the clip's peak (the moment found the same way as for fast cuts) to 6 seconds after, picks the loudest, sharpest ones spaced apart, punches up their color and contrast, pushes in on the subject (where sharp's attention finder looks), and letters them with up to four words in big outlined yellow DM Sans. Each one has its own layout:
+
+| Layout   | What it looks like                                                                           |
+| -------- | -------------------------------------------------------------------------------------------- |
+| `cover`  | The frame fills the picture, pushed in on the subject, the words over a dark wash at the top |
+| `framed` | The frame as a rounded card over a blurred, darkened copy of itself, the words above it      |
+| `split`  | The calm before the moment over the reaction, the words on a dark band between the two       |
+
+A `--title` of up to four words is the text; otherwise they read stock lines (`NO WAY`, `WAIT FOR IT`, `CHAT LOST IT`). They are saved under `shorts/` (`--out <dir>` changes that). The words sit 28% down, inside the 3:4 and 1:1 middle crops Instagram takes for its grid and feed.
+
+```bash
+bun run short thumbnail clips/a/clip.mp4 --title "He lost it"
+```
+
 Text is drawn as outlines from the clipper's own copy of the app font (`packages/clipper/assets/`), because ffmpeg builds often lack a text filter. Rendering needs ffmpeg and the `sharp` image library, so it runs on a machine with the repo installed: the bundled API (Docker, Vercel) loads the engine by name at run time and cannot render.
 
 ### Shorts in the API
