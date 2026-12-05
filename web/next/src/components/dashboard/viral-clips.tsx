@@ -94,7 +94,7 @@ function ViralCard({
 }) {
   const queryClient = useQueryClient()
   const router = useRouter()
-  // Copies the clip into the clips, then opens the Shorts editor with it put in, starting its text from its breakdown once there is one. A breakdown written without AI quotes the clip's own words as its setup and payoff, which are no voiceover, so only Claude's are passed on.
+  // Copies the clip into the clips, then opens the Shorts editor with it put in, starting its text from its breakdown once there is one. A breakdown written without AI quotes the clip's own words as its setup and payoff, which are no voiceover, so only Claude's are passed on; any breakdown that heard speech turns captions on.
   const edit = useMutation({
     mutationFn: async () => {
       const { data, error } = await unwrap(
@@ -110,6 +110,7 @@ function ViralCard({
       const written = story?.by === "ai"
       router.push(
         clipEditorHref(clipId, {
+          captions: Boolean(story?.transcript.trim()),
           hook: story?.hook,
           payoff: written ? story?.payoff : undefined,
           setup: written ? story?.setup : undefined,

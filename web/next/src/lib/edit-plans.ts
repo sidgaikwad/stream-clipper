@@ -30,12 +30,19 @@ export const EDITOR_PATH = "/dashboard/shorts"
 export const editorHref = (suggestionId: string) =>
   `${EDITOR_PATH}?suggestion=${encodeURIComponent(suggestionId)}`
 
-// What a clip opened in the editor starts from: a viral breakdown's hook, payoff, setup and title idea, when it has them.
-export type ClipStart = { hook?: string; payoff?: string; setup?: string; title?: string }
+// What a clip opened in the editor starts from: whether a viral breakdown heard speech in it, and the breakdown's hook, payoff, setup and title idea, when it has them.
+export type ClipStart = {
+  captions?: boolean
+  hook?: string
+  payoff?: string
+  setup?: string
+  title?: string
+}
 
 // The editor, started with one clip already in it, and what to start its text from when there is any.
 export const clipEditorHref = (clipId: string, start: ClipStart = {}) => {
   const params = new URLSearchParams({ clip: clipId })
+  if (start.captions) params.set("captions", "1")
   for (const key of ["hook", "payoff", "setup", "title"] as const) {
     const value = start[key]?.trim()
     if (value) params.set(key, value)
@@ -116,16 +123,16 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
   }
 }
 
-// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or none, hook text when the breakdown's hook quotes a line that fits, a voiceover from its setup over the start and its payoff to close on as far as they fit, and every other edit left for the person to make their own.
+// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or none, hook text when the breakdown's hook quotes a line that fits, a voiceover from its setup over the start and its payoff to close on as far as they fit, captions when the breakdown heard speech, and every other edit left for the person to make their own.
 export function clipDraft(
   clip: DraftClip,
-  { hook = "", payoff = "", setup = "", title = "" }: ClipStart = {},
+  { captions = false, hook = "", payoff = "", setup = "", title = "" }: ClipStart = {},
 ): ShortDraft {
   const template: ShortTemplateId = "full"
   const intro = voiceLine(setup)
   const outro = voiceLine(payoff)
   return {
-    captions: false,
+    captions,
     cuts: false,
     entries: [{ clip, label: clip.channelName.replace(/^@/, ""), start: null }],
     hook: spokenHook(hook),

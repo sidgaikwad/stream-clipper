@@ -4,11 +4,12 @@ import { PageShell } from "@/components/shell/page-shell"
 const one = (value: string | string[] | undefined) =>
   typeof value === "string" ? value : undefined
 
-// ?suggestion=<id> opens the editor filled in from that suggestion on the Suggestions page; ?clip=<id> opens it holding that clip, its hook text, voiceover and title started from a viral breakdown's ?hook=, ?setup= and ?payoff=, and ?title= when given, as Edit in Shorts on Viral clips does.
+// ?suggestion=<id> opens the editor filled in from that suggestion on the Suggestions page; ?clip=<id> opens it holding that clip, its hook text, voiceover and title started from a viral breakdown's ?hook=, ?setup= and ?payoff=, and ?title= when given, and captions on with ?captions=1, as Edit in Shorts on Viral clips does.
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{
+    captions?: string | string[]
     clip?: string | string[]
     hook?: string | string[]
     payoff?: string | string[]
@@ -17,12 +18,18 @@ export default async function Page({
     title?: string | string[]
   }>
 }) {
-  const { clip, hook, payoff, setup, suggestion, title } = await searchParams
+  const { captions, clip, hook, payoff, setup, suggestion, title } = await searchParams
   return (
     <PageShell className="flex flex-1 flex-col">
       <ShortEditor
         clipId={one(clip)}
-        story={{ hook: one(hook), payoff: one(payoff), setup: one(setup), title: one(title) }}
+        story={{
+          captions: one(captions) === "1",
+          hook: one(hook),
+          payoff: one(payoff),
+          setup: one(setup),
+          title: one(title),
+        }}
         suggestionId={one(suggestion)}
       />
     </PageShell>
