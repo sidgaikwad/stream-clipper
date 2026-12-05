@@ -53,10 +53,17 @@ export const outlined = (font: Font, paths: string, fill = "#fff") => {
   return `<g fill="${fill}" stroke="${INK}" stroke-width="${stroke.toFixed(0)}" stroke-linejoin="round" paint-order="stroke">${paths}</g>`
 }
 
-const centered = (font: Font, text: string, size: number, y: number, maxWidth: number) => {
+const centered = (
+  font: Font,
+  text: string,
+  size: number,
+  y: number,
+  maxWidth: number,
+  fill = "#fff",
+) => {
   const fitted = fitText(font, text, size, maxWidth)
   const x = (SHORT_WIDTH - textWidth(font, fitted.text, fitted.size)) / 2
-  return outlined(font, textPath(font, fitted.text, fitted.size, x, y).svg)
+  return outlined(font, textPath(font, fitted.text, fitted.size, x, y).svg, fill)
 }
 
 // A title of one or two lines, its last baseline at `bottom`.
@@ -297,4 +304,30 @@ export const captionOverlay = ({ active, font, words }: CaptionOverlay) => {
     })
     .join("")
   return band(paths)
+}
+
+// The hook is drawn on a band the width of the frame over the first seconds: over the clip where it has room, otherwise under the title, and always above the captions.
+export const HOOK_HEIGHT = 300
+export const HOOK_TOP = { float: 440, full: 760, split: 290, story: 480, top: 360 } as const
+
+export type HookOverlay = {
+  font: Font
+  text: string
+}
+
+const HOOK_SIZE = 104
+const HOOK_LINE = HOOK_SIZE * 1.1
+// Capital letters stand about this much of the text size above the baseline.
+const CAP_HEIGHT = 0.72
+
+// The hook: a few words in big yellow outlined capitals, on one line or two, centered in its band.
+export const hookOverlay = ({ font, text }: HookOverlay) => {
+  const width = SHORT_WIDTH - MARGIN * 2
+  const lines = wrapText(font, text.toUpperCase(), HOOK_SIZE, width, 2)
+  const height = HOOK_SIZE * CAP_HEIGHT + (lines.length - 1) * HOOK_LINE
+  const first = (HOOK_HEIGHT - height) / 2 + HOOK_SIZE * CAP_HEIGHT
+  const body = lines
+    .map((line, index) => centered(font, line, HOOK_SIZE, first + index * HOOK_LINE, width, ACCENT))
+    .join("")
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SHORT_WIDTH}" height="${HOOK_HEIGHT}">${body}</svg>`
 }

@@ -267,6 +267,39 @@ describe("finishArgs", () => {
   })
 })
 
+describe("finishArgs with a hook", () => {
+  test("lays the hook over the first seconds and fades it out", () => {
+    const args = finishArgs({
+      captionTop: 1340,
+      durationMs: 17_000,
+      hook: { file: "hook.png", top: 760 },
+      output: "out.mp4",
+      video: "short.mp4",
+    })
+    expect(args.join(" ")).toContain("-loop 1 -framerate 30 -t 2.20 -i hook.png")
+    expect(graphOf(args)).toBe(
+      "[1:v]format=rgba,fade=t=out:st=1.90:d=0.30:alpha=1[hook];[0:v][hook]overlay=0:760:eof_action=pass[v]",
+    )
+    expect(args).toContain("libx264")
+    expect(args.join(" ")).toContain("-map 0:a -c:a copy")
+  })
+
+  test("puts the hook over the captions, after the soundtrack and the caption list", () => {
+    const args = finishArgs({
+      audio: "mix.wav",
+      captions: "captions.txt",
+      captionTop: 1340,
+      durationMs: 17_000,
+      hook: { file: "hook.png", top: 760 },
+      output: "out.mp4",
+      video: "short.mp4",
+    })
+    expect(graphOf(args)).toBe(
+      "[0:v][2:v]overlay=0:1340:eof_action=pass[captioned];[3:v]format=rgba,fade=t=out:st=1.90:d=0.30:alpha=1[hook];[captioned][hook]overlay=0:760:eof_action=pass[v]",
+    )
+  })
+})
+
 describe("coldOpenArgs", () => {
   const args = coldOpenArgs({
     clip: "edited.mp4",

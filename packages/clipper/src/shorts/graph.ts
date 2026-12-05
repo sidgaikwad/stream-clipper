@@ -484,16 +484,23 @@ export type FinishOptions = {
   captions?: string
   captionTop: number
   durationMs: number
+  // The hook image, laid over the frame at `top` for the Short's first seconds.
+  hook?: { file: string; top: number }
   output: string
   video: string
 }
 
-// The last pass over a rendered Short: its new soundtrack and its captions. Without captions the picture is copied as it is, so only the sound is encoded again.
+// The hook stays up this long and fades out over the last part of it.
+export const HOOK_MS = 2_200
+const HOOK_FADE_MS = 300
+
+// The last pass over a rendered Short: its new soundtrack, its captions and its hook. Without captions or a hook the picture is copied as it is, so only the sound is encoded again.
 export const finishArgs = ({
   audio,
   captions,
   captionTop,
   durationMs,
+  hook,
   output,
   video,
 }: FinishOptions) => {
@@ -501,14 +508,19 @@ export const finishArgs = ({
   if (audio) inputs.push("-i", audio)
   const captionInput = audio ? 2 : 1
   if (captions) inputs.push("-f", "concat", "-safe", "0", "-i", captions)
-  const picture = captions
-    ? [
-        "-filter_complex",
-        `[0:v][${captionInput}:v]overlay=0:${captionTop}:eof_action=pass[v]`,
-        "-map",
-        "[v]",
-        ...VIDEO_ENCODE,
-      ]
+  const hookInput = captionInput + (captions ? 1 : 0)
+  if (hook) {
+    inputs.push("-loop", "1", "-framerate", String(SHORT_FPS), "-t", seconds(HOOK_MS))
+    inputs.push("-i", hook.file)
+  }
+  const layers = [
+    captions ? `[0:v][${captionInput}:v]overlay=0:${captionTop}:eof_action=pass` : "",
+    hook
+      ? `[${hookInput}:v]format=rgba,fade=t=out:st=${seconds(HOOK_MS - HOOK_FADE_MS)}:d=${seconds(HOOK_FADE_MS)}:alpha=1[hook];${captions ? "[captioned]" : "[0:v]"}[hook]overlay=0:${hook.top}:eof_action=pass`
+      : "",
+  ].filter(Boolean)
+  const picture = layers.length
+    ? ["-filter_complex", `${layers.join("[captioned];")}[v]`, "-map", "[v]", ...VIDEO_ENCODE]
     : ["-map", "0:v", "-c:v", "copy"]
   const sound = audio ? ["-map", "1:a", ...AUDIO_ENCODE] : ["-map", "0:a", "-c:a", "copy"]
   return [

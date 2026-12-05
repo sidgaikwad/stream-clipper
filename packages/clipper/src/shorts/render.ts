@@ -38,6 +38,8 @@ import {
   type FrameBox,
   FULL_CLIP_Y,
   fullOverlay,
+  HOOK_TOP,
+  hookOverlay,
   splitOverlay,
   storyOverlay,
   titleOverlay,
@@ -57,6 +59,8 @@ export type Edits = {
   coldOpen?: boolean
   // The clip cut down to its moment, its dead air dropped and its peak punched in on. Not on a countdown or a versus; a story keeps each part's stretch and cuts the dead air out of it.
   cuts?: boolean
+  // Big text over the first seconds, a few words that make a scroller stay.
+  hookText?: string
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
   // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start and, optionally, a line to close on, so the moment between plays clean.
@@ -299,6 +303,7 @@ const editedClip = async (
 }
 
 const needsFinish = (edits?: Edits) =>
+  Boolean(edits?.hookText?.trim()) ||
   Boolean(edits?.voiceover?.intro.trim() || edits?.voiceover?.outro?.trim() || edits?.captions)
 
 // The hook starts a moment in, so the Short opens on the clip's own sound, and the closing line ends a moment before the Short does.
@@ -361,6 +366,7 @@ const captionTrack = async (words: Word[], durationMs: number, work: string) => 
 type FinishStep = {
   captionTop: number
   edits: Edits
+  hookTop: number
   input: string
   log?: (message: string) => void
   output: string
@@ -368,8 +374,17 @@ type FinishStep = {
   work: string
 }
 
-// The voiceover and captions laid over a rendered Short.
-const finish = async ({ captionTop, edits, input, log, output, signal, work }: FinishStep) => {
+// The voiceover, captions and hook laid over a rendered Short.
+const finish = async ({
+  captionTop,
+  edits,
+  hookTop,
+  input,
+  log,
+  output,
+  signal,
+  work,
+}: FinishStep) => {
   const durationMs = await probeDurationMs(input)
   const modelsDir = edits.modelsDir ?? "models"
   let audio: string | undefined
@@ -429,9 +444,14 @@ const finish = async ({ captionTop, edits, input, log, output, signal, work }: F
     const words = await transcribe({ audio: audio ?? input, log, modelsDir, signal, work })
     captions = await captionTrack(respell(words, spoken), durationMs, work)
   }
+  const hookText = edits.hookText?.trim()
+  const hook = hookText ? { file: join(work, "hook.png"), top: hookTop } : undefined
+  if (hook && hookText) {
+    await rasterize(hookOverlay({ font: await loadFont(), text: hookText }), hook.file)
+  }
   log?.("Finishing")
   await ffmpeg(
-    finishArgs({ audio, captions, captionTop, durationMs, output, video: input }),
+    finishArgs({ audio, captions, captionTop, durationMs, hook, output, video: input }),
     signal,
   )
 }
@@ -477,8 +497,17 @@ export const renderTop = ({
     await Bun.write(list, concatList(segments))
     await ffmpeg(concatArgs(list, rendered), signal)
     if (edits && rendered !== output) {
-      const captionTop = style === "floating" ? CAPTION_TOP.float : CAPTION_TOP.top
-      await finish({ captionTop, edits, input: rendered, log, output, signal, work })
+      const layout = style === "floating" ? "float" : "top"
+      await finish({
+        captionTop: CAPTION_TOP[layout],
+        edits,
+        hookTop: HOOK_TOP[layout],
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
     }
     return output
   })
@@ -532,6 +561,7 @@ export const renderStory = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.story,
+        hookTop: HOOK_TOP.story,
         edits,
         input: rendered,
         log,
@@ -564,6 +594,7 @@ export const renderFull = ({ clip, edits, log, output, signal, subtitle, title }
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.full,
+        hookTop: HOOK_TOP.full,
         edits,
         input: rendered,
         log,
@@ -733,6 +764,7 @@ export const renderSplit = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.split,
+        hookTop: HOOK_TOP.split,
         edits,
         input: rendered,
         log,

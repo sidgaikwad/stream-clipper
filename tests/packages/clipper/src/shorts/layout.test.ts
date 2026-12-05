@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test"
 
 import {
   CAPTION_HEIGHT,
+  CAPTION_TOP,
   captionOverlay,
   clampBox,
   facecamOverlay,
   floatingOverlay,
   fullOverlay,
+  HOOK_HEIGHT,
+  HOOK_TOP,
+  hookOverlay,
   splitOverlay,
   storyOverlay,
   titleOverlay,
@@ -145,5 +149,31 @@ describe("captionOverlay", () => {
     })
     const scales = (svg: string) => [...svg.matchAll(/scale\(([\d.]+) /g)].map((m) => Number(m[1]))
     expect(Math.max(...scales(long))).toBeLessThan(Math.max(...scales(short)))
+  })
+})
+
+describe("hookOverlay", () => {
+  test("draws the hook in the accent color on a band the width of the frame", () => {
+    const svg = hookOverlay({ font, text: "Nobody saw this coming" })
+    expect(
+      svg.startsWith(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="${HOOK_HEIGHT}">`,
+      ),
+    ).toBe(true)
+    expect(count(svg, /<g fill="#ffd60a"/g)).toBeGreaterThanOrEqual(1)
+    expect(count(svg, /<g fill="#fff"/g)).toBe(0)
+  })
+
+  test("breaks a long hook onto a second line rather than shrinking it to nothing", () => {
+    const short = hookOverlay({ font, text: "No way" })
+    const long = hookOverlay({ font, text: "He actually hit the impossible shot" })
+    expect(count(short, /<g fill/g)).toBe(1)
+    expect(count(long, /<g fill/g)).toBe(2)
+  })
+
+  test("sits clear of each template's captions", () => {
+    for (const layout of ["float", "full", "split", "story", "top"] as const) {
+      expect(HOOK_TOP[layout] + HOOK_HEIGHT).toBeLessThanOrEqual(CAPTION_TOP[layout])
+    }
   })
 })
