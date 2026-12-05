@@ -23,6 +23,17 @@ export function useSelection() {
   }
 }
 
+type Paged<T> = { data: { pages: T[] } | undefined; hasNextPage: boolean }
+
+// Loads every page the filters match, so Select all reaches the cards not on screen yet too.
+export async function loadAllPages<T>(
+  query: Paged<T> & { fetchNextPage: () => Promise<Paged<T>> },
+) {
+  let { data, hasNextPage } = query
+  while (hasNextPage) ({ data, hasNextPage } = await query.fetchNextPage())
+  return data?.pages ?? []
+}
+
 // The actions for the picked cards, floating over the bottom of the grid while any are picked, the way a table's selection bar does.
 export function SelectionBar({
   count,

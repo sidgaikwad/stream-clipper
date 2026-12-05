@@ -56,3 +56,37 @@ export function sourceLink(
   }
   return { href, label: `Source at ${formatDuration(offsetMs)}` }
 }
+
+export type ClipOrder = {
+  dir: "asc" | "desc"
+  sort: "channelName" | "createdAt" | "durationMs" | "reviewScore"
+}
+
+// Each order as the one value a select holds.
+export const CLIP_ORDERS: [string, string, ClipOrder][] = [
+  ["createdAt-desc", "Newest", { dir: "desc", sort: "createdAt" }],
+  ["createdAt-asc", "Oldest", { dir: "asc", sort: "createdAt" }],
+  ["reviewScore-desc", "Top rated", { dir: "desc", sort: "reviewScore" }],
+  ["reviewScore-asc", "Lowest rated", { dir: "asc", sort: "reviewScore" }],
+  ["durationMs-desc", "Longest", { dir: "desc", sort: "durationMs" }],
+  ["channelName-asc", "Streamer A to Z", { dir: "asc", sort: "channelName" }],
+]
+
+export const toClipOrder = (value: string): ClipOrder =>
+  (CLIP_ORDERS.find(([key]) => key === value) ?? CLIP_ORDERS[0])[2]
+
+// What deleting clips does, said before it happens: the videos leave the disk, and a Short made from one keeps playing without its chat.
+export function deleteClipsWarning(count: number, inShorts: number): string {
+  const removed =
+    count === 1 ? "The video is deleted from disk." : "The videos are deleted from disk."
+  if (inShorts === 0) return removed
+  const which =
+    inShorts === count
+      ? count === 1
+        ? "It was"
+        : "They were"
+      : `${inShorts} of them ${inShorts === 1 ? "was" : "were"}`
+  const shorts = inShorts === 1 ? "that Short keeps" : "those Shorts keep"
+  const into = inShorts === 1 ? "a Short" : "Shorts"
+  return `${removed} ${which} made into ${into}: ${shorts} playing, but Suggest title no longer reads ${inShorts === 1 ? "its" : "their"} chat.`
+}
