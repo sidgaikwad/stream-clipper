@@ -39,14 +39,28 @@ const DAY_MS = 24 * 60 * 60_000
 export const retentionCutoff = (now: number, days: number) =>
   days > 0 ? now - days * DAY_MS : null
 
-// The clip files to delete: saved before the cutoff, and not behind any Short, since writing a Short's title and description reads its clips. Rows are every row over those files, one per owner.
+// The clip rows a Short still needs, since writing its title and description reads them: behind one not posted yet, or last posted after the cutoff. A clip goes once every Short over it has been up for the retention days.
+export const heldClipIds = (
+  shorts: { clipIds: string[]; id: string }[],
+  posts: { postedAt: Date; shortId: string }[],
+  cutoff: number,
+) => {
+  const lastPosted = new Map<string, number>()
+  for (const { postedAt, shortId } of posts) {
+    lastPosted.set(shortId, Math.max(lastPosted.get(shortId) ?? 0, postedAt.getTime()))
+  }
+  const held = shorts.filter((short) => (lastPosted.get(short.id) ?? Infinity) >= cutoff)
+  return new Set(held.flatMap((short) => short.clipIds))
+}
+
+// The clip files to delete: saved before the cutoff, and not held by a Short. Rows are every row over those files, one per owner.
 export const expiredClips = (
   stored: { fileKey: string; savedAt: number }[],
   rows: { fileKey: string; id: string }[],
-  inShorts: ReadonlySet<string>,
+  held: ReadonlySet<string>,
   cutoff: number,
 ) => {
-  const kept = new Set(rows.filter((row) => inShorts.has(row.id)).map((row) => row.fileKey))
+  const kept = new Set(rows.filter((row) => held.has(row.id)).map((row) => row.fileKey))
   return stored
     .filter((clip) => clip.savedAt < cutoff && !kept.has(clip.fileKey))
     .map((clip) => clip.fileKey)

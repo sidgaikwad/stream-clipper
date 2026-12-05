@@ -196,7 +196,7 @@ Set `RECORDER_ENABLED=true` beside `CLIPS_DIR` and the API records every enabled
 
 #### Disk space
 
-The recorder deletes clips older than `CLIPS_RETENTION_DAYS` (default 7): their folders under `CLIPS_DIR` and every row over them, so they leave the dashboard too. It checks at boot and every hour. A clip any Short was made from is kept, since writing that Short's title and description reads it; delete the Short and the clip goes on the next check. Set `CLIPS_RETENTION_DAYS=0` to keep every clip. Clips saved by `bun run clip` alone are only deleted while a recording API runs on the same `CLIPS_DIR`, and Shorts are never deleted on their own.
+The recorder deletes clips older than `CLIPS_RETENTION_DAYS` (default 7): their folders under `CLIPS_DIR` and every row over them, so they leave the dashboard too. It checks at boot and every hour. A clip a Short was made from is kept until that Short has been posted to YouTube or Instagram for the same number of days, since writing the Short's title and description reads it; a Short never posted keeps its clips, and deleting the Short lets them go on the next check. Set `CLIPS_RETENTION_DAYS=0` to keep every clip. Clips saved by `bun run clip` alone are only deleted while a recording API runs on the same `CLIPS_DIR`, and Shorts are never deleted on their own.
 
 #### Hyped clips
 
