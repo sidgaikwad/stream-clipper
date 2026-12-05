@@ -55,6 +55,11 @@ export const TEMPLATE_GUIDE: Record<ShortTemplate, { max: number; min: number; t
     min: 2,
     text: `a countdown of 2 to ${MAX_ENTRIES} clips, the clip on top with a big place number and the list under it. Clips are given first place first`,
   },
+  versus: {
+    max: 2,
+    min: 2,
+    text: "two clips from different streamers of the same moment, one over the other with both their sounds and names, lined up so both moments land together; the one to use for a crossover. Give the top clip first",
+  },
 }
 
 const KIND_GUIDE: Record<PlanKind, string> = {
@@ -289,7 +294,7 @@ export const planPrompt = (
     "",
     "Each Short uses one template:",
     ...templates.map((template) => `- ${template}: ${TEMPLATE_GUIDE[template].text}`),
-    "When none of them fits the shape well (a story told across clips, two streamers side by side), use the closest and say in templateNote what template would suit better; otherwise templateNote is an empty string.",
+    "When none of them fits the shape well, use the closest and say in templateNote what template would suit better; otherwise templateNote is an empty string.",
     "",
     "For each Short give:",
     "- clips: the clips in the order the template takes them, each by its name (c1, c2...) with startSeconds, where its part should start: about 2 seconds before what happens, judged by the transcript and the moment, or -1 to start 2 seconds before the moment chat went off. A countdown part plays about 8 seconds.",
@@ -357,6 +362,7 @@ export const fitTemplate = (
   const usable = template === "split" && !backgrounds ? "full" : template
   if (kind === "coldOpen" || count < 2) return TEMPLATE_GUIDE[usable].max === 1 ? usable : "full"
   if (TEMPLATE_GUIDE[usable].max > 1) return usable
+  if (kind === "crossover" && count === 2) return "versus"
   return kind === "countdown" ? "float" : "story"
 }
 
@@ -561,9 +567,8 @@ export const basicPlan = (
       hook: "Same moment, different reactions",
       kind: "crossover",
       reason: `${names(crossover).join(" and ")} were clipped within minutes of each other, likely reacting to the same thing.`,
-      template: "story",
-      templateNote:
-        "A versus template showing the streamers side by side would suit this better than one after the other.",
+      template: "versus",
+      templateNote: null,
       thumbnailText: "SAME MOMENT",
       title: fitText(`${first} and ${second} saw the same moment`, MAX_TITLE),
       voiceover: {

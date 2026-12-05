@@ -171,10 +171,11 @@ describe("fitTemplate", () => {
     expect(fitTemplate("top", 3, { ...plain, kind: "coldOpen" })).toBe("full")
   })
 
-  test("several clips go on a story when they tell one, a countdown otherwise", () => {
+  test("several clips go on a story when they tell one, a versus for two streamers on one moment, a countdown otherwise", () => {
     expect(fitTemplate("full", 3, plain)).toBe("float")
     expect(fitTemplate("full", 3, { ...plain, kind: "story" })).toBe("story")
-    expect(fitTemplate("full", 2, { ...plain, kind: "crossover" })).toBe("story")
+    expect(fitTemplate("full", 2, { ...plain, kind: "crossover" })).toBe("versus")
+    expect(fitTemplate("full", 3, { ...plain, kind: "crossover" })).toBe("story")
     expect(fitTemplate("top", 3, { ...plain, kind: "story" })).toBe("top")
   })
 
@@ -470,11 +471,9 @@ describe("basicPlan", () => {
     expect(story.clips.map((entry) => entry.clipId)).toEqual(["p1", "p2", "p3"])
     expect(story.template).toBe("story")
     const crossover = plan.find((item) => item.kind === "crossover")!
-    expect(crossover.clips.map((entry) => entry.channelName)).toEqual([
-      "pixelpete",
-      "novaqueen",
-      "turbotom",
-    ])
+    expect(crossover.template).toBe("versus")
+    expect(crossover.templateNote).toBeNull()
+    expect(crossover.clips.map((entry) => entry.channelName)).toEqual(["pixelpete", "novaqueen"])
   })
 
   test("a lone clip still gets a cold open", () => {
