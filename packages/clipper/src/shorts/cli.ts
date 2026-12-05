@@ -85,8 +85,9 @@ Edits (each is off unless given):
   --cold-open           one-clip templates: play the moment first, rewind, then play the build-up
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
-  --place <text>        top and float: a line read as a place starts, given once per place,
-                        first place first, for every place but the last, which opens on --voiceover
+  --place <text>        top, float and story: a line read as a clip starts, given once per clip in
+                        the order the clips are given, for every clip but the one played first
+                        (a countdown's last place, a story's first part), which opens on --voiceover
   --outro <text>        a line read at the end, after the moment
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
   --hook <text>         big text over the first two seconds, a few words that make a scroller stay
