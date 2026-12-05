@@ -234,8 +234,9 @@ export function suggestedTitle(template: ShortTemplateId, entryCount: number): s
   return ""
 }
 
-// The clips that get a voiceover line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook. A countdown plays its last place first, a story its first part. None for any other template.
+// The clips that get a voiceover line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook, and both sides of a versus. A countdown plays its last place first, a story its first part. None for any other template.
 export function voicedPlaces(template: ShortTemplateId, entryCount: number): number[] {
+  if (template === "versus") return entryCount === 2 ? [1, 2] : []
   if (entryCount < MIN_COUNTDOWN) return []
   if (templateOf(template).countdown) {
     return Array.from({ length: entryCount - 1 }, (_, index) => index + 1)
@@ -251,9 +252,16 @@ export type VoiceField = {
   placeholder: string
 }
 
-// The line fields in the order they are heard: a countdown from its second-to-last place up to first, a story from its second part on.
+// The line fields in the order they are heard: a countdown from its second-to-last place up to first, a story from its second part on, a versus top then bottom.
 export function voiceFields(template: ShortTemplateId, entryCount: number): VoiceField[] {
   const voiced = voicedPlaces(template, entryCount)
+  if (template === "versus") {
+    return voiced.map((number) =>
+      number === 1
+        ? { label: "Line for the top", number, placeholder: "Watch his face up top." }
+        : { label: "Line for the bottom", number, placeholder: "And she saw it coming." },
+    )
+  }
   if (templateOf(template).countdown) {
     return voiced.toReversed().map((number) => ({
       label: `Line as #${number} starts`,
@@ -269,9 +277,13 @@ export function voiceFields(template: ShortTemplateId, entryCount: number): Voic
   }))
 }
 
+// How long each clip plays until a length is typed: a versus runs both sides at once, so it gets the time for both reactions and a line about each.
+export const defaultSeconds = (template: ShortTemplateId) => (template === "versus" ? 12 : 8)
+
 // What the opening line is read over: the clip that plays first.
 export function openingLabel(template: ShortTemplateId, entryCount: number): string {
   if (!voicedPlaces(template, entryCount).length) return "Opening line"
+  if (template === "versus") return "Opening line, before the moment"
   return templateOf(template).countdown
     ? `Opening line, over #${entryCount}`
     : "Opening line, over clip 1"

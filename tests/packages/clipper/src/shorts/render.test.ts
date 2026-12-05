@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test"
 import {
   ENTRY_LEAD_MS,
   entryStartMs,
+  VERSUS_LINES_FROM_MS,
+  versusLines,
   voiceTimes,
 } from "../../../../../packages/clipper/src/shorts/render"
 
@@ -70,5 +72,40 @@ describe("entryStartMs", () => {
   test("never starts before the clip", () => {
     expect(entryStartMs(1_000, 50_000, 8_000)).toBe(0)
     expect(entryStartMs(28_000, 5_000, 5_000)).toBe(0)
+  })
+})
+
+describe("versusLines", () => {
+  test("reads the top's line then the bottom's, both from once the reactions have landed", () => {
+    const parts = versusLines([" Watch him up top ", "And her"], 12_000)
+    expect(parts).toEqual([
+      { endMs: 12_000, label: "the top", startMs: VERSUS_LINES_FROM_MS, text: "Watch him up top" },
+      { endMs: 12_000, label: "the bottom", startMs: VERSUS_LINES_FROM_MS, text: "And her" },
+    ])
+    const times = voiceTimes(
+      12_000,
+      2_000,
+      null,
+      parts.map((part) => ({ ...part, lengthMs: 1_500 })),
+    )
+    expect(times.places[0]).toBe(VERSUS_LINES_FROM_MS + 300)
+    expect(times.places[1]).toBe(VERSUS_LINES_FROM_MS + 300 + 1_500 + 300)
+  })
+
+  test("leaves out a side's line that would run past the end", () => {
+    const parts = versusLines(["Top", "Bottom"], 8_000)
+    const times = voiceTimes(
+      8_000,
+      2_000,
+      null,
+      parts.map((part) => ({ ...part, lengthMs: 1_500 })),
+    )
+    expect(times.places[1]).toBeNull()
+  })
+
+  test("skips an empty side and ignores lines past the two sides", () => {
+    expect(versusLines(["", "Bottom", "extra"], 12_000).map((part) => part.label)).toEqual([
+      "the bottom",
+    ])
   })
 })

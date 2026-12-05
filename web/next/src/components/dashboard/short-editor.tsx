@@ -55,6 +55,7 @@ import {
 } from "@/lib/edit-plans"
 import {
   clipLimit,
+  defaultSeconds,
   DEFAULT_VOICE,
   draftProblem,
   linesByClip,
@@ -342,7 +343,8 @@ function Editor({ start }: { start: Start }) {
   const [entries, setEntries] = React.useState<Entry[]>(draft ? draft.entries : [])
   const [title, setTitle] = React.useState(draft ? draft.title : suggestedTitle("float", 0))
   const [titleEdited, setTitleEdited] = React.useState(Boolean(draft))
-  const [seconds, setSeconds] = React.useState(8)
+  // Null until typed, so it follows the template's own length.
+  const [secondsSet, setSeconds] = React.useState<number | null>(null)
   const [background, setBackground] = React.useState("")
   const [drawn, setDrawn] = React.useState<DrawnBox | null>(null)
   const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
@@ -365,6 +367,7 @@ function Editor({ start }: { start: Start }) {
   // A countdown, a story or a versus: several clips, each with its own start, in an order that matters.
   const ordered = maxClips > 1
   const stacked = template === "versus"
+  const seconds = secondsSet ?? defaultSeconds(template)
 
   const clips = useQuery({
     queryFn: async () => {
@@ -707,7 +710,12 @@ function Editor({ start }: { start: Start }) {
                 max={20}
                 value={seconds}
                 onChange={(event) =>
-                  setSeconds(Math.min(20, Math.max(3, event.target.valueAsNumber || 8)))
+                  setSeconds(
+                    Math.min(
+                      20,
+                      Math.max(3, event.target.valueAsNumber || defaultSeconds(template)),
+                    ),
+                  )
                 }
               />
             </Field>
@@ -833,8 +841,8 @@ function Editor({ start }: { start: Start }) {
               <FieldLabel htmlFor="edit-voiceover">AI voiceover</FieldLabel>
               <FieldDescription>
                 A voice reads a hook over the start, a line as each clip of a countdown or a story
-                starts, and a line to close on, with the clip&apos;s own sound turned down under it.
-                Kokoro speaks it on this machine.
+                starts or for each side of a versus, and a line to close on, with the clip&apos;s
+                own sound turned down under it. Kokoro speaks it on this machine.
               </FieldDescription>
             </FieldContent>
             <Switch id="edit-voiceover" checked={voiceover} onCheckedChange={setVoiceover} />

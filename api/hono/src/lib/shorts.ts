@@ -151,6 +151,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
     if (count !== 2) return "A versus takes exactly 2 clips."
     if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
     if (request.edits?.cuts) return "Fast cuts do not work on a versus."
+    if ((request.edits?.voiceover?.places?.length ?? 0) > 2) {
+      return "A versus takes a line for each side, top first."
+    }
   } else if (request.template === "story") {
     if (count < 2 || count > MAX_STORY_PARTS) return `A story takes 2 to ${MAX_STORY_PARTS} clips.`
     if ((request.edits?.voiceover?.places?.length ?? 0) > count - 1) {
@@ -160,9 +163,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   } else if (count !== 1) {
     return "This template takes exactly 1 clip."
   }
-  const voiced = isCountdown(request.template) || request.template === "story"
+  const voiced = isCountdown(request.template) || ["story", "versus"].includes(request.template)
   if (!voiced && request.edits?.voiceover?.places?.some((line) => line.trim())) {
-    return "A line for each clip works on countdowns and stories."
+    return "A line for each clip works on countdowns, stories and versus."
   }
   if (new Set(request.entries.map((entry) => entry.clipId)).size !== count) {
     return "The same clip is in the list twice."

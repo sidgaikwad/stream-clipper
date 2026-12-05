@@ -133,7 +133,7 @@ const createSchema = z.object({
       cuts: z.boolean().default(false),
       // Left empty, it is written when the render starts, by Claude when it is signed in.
       hookText: z.object({ text: z.string().trim().max(MAX_HOOK_CHARS).default("") }).optional(),
-      // Lines left empty are written when the render starts, by Claude when it is signed in. A countdown or a story takes a line for each clip but the one played first, in the order the clips are given.
+      // Lines left empty are written when the render starts, by Claude when it is signed in. A countdown or a story takes a line for each clip but the one played first, in the order the clips are given; a versus takes the top side's then the bottom's.
       voiceover: z
         .object({
           intro: lineSchema,
@@ -361,7 +361,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip, unless one was saved for that streamer (a box sent is saved for them). secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's or a story's voiceover also takes places, a line read as each clip starts, in the order the clips are given, for every clip but the one played first (a countdown's last place, a story's first part). Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip, unless one was saved for that streamer (a box sent is saved for them). secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's or a story's voiceover also takes places, a line read as each clip starts, in the order the clips are given, for every clip but the one played first (a countdown's last place, a story's first part), and a versus's takes the top side's line then the bottom's, read once the reactions have landed. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -560,7 +560,7 @@ const { data, error } = await unwrap(
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Write the voiceover for a Short from its clips: a hook read over the start and a line to close on, each at most 10 words, and for a countdown or a story a line of at most 8 words read as each clip starts, in the order the clips are given, for every clip but the one played first, which opens on the hook. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why",
+        "Write the voiceover for a Short from its clips: a hook read over the start and a line to close on, each at most 10 words, and for a countdown or a story a line of at most 8 words read as each clip starts, in the order the clips are given, for every clip but the one played first, which opens on the hook, or for a versus a line for each side, top first. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why",
       ...({
         "x-codeSamples": [
           {
