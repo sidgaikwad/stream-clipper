@@ -68,12 +68,18 @@ describe("clipEditorHref", () => {
     expect(clipEditorHref("a/b")).toBe("/dashboard/shorts?clip=a%2Fb")
   })
 
-  test("carries a title to start from, and leaves out a blank one", () => {
-    const href = clipEditorHref("9a1d6f0e", " [Streamer] can't believe [what happened] ")
+  test("carries the hook and title to start from, and leaves out blank ones", () => {
+    const href = clipEditorHref("9a1d6f0e", {
+      hook: ' Opens mid-argument: "I am not wrong about this." ',
+      title: " [Streamer] can't believe [what happened] ",
+    })
     const params = new URL(href, "http://localhost").searchParams
     expect(params.get("clip")).toBe("9a1d6f0e")
+    expect(params.get("hook")).toBe('Opens mid-argument: "I am not wrong about this."')
     expect(params.get("title")).toBe("[Streamer] can't believe [what happened]")
-    expect(clipEditorHref("9a1d6f0e", "  ")).toBe("/dashboard/shorts?clip=9a1d6f0e")
+    expect(clipEditorHref("9a1d6f0e", { hook: " ", title: "  " })).toBe(
+      "/dashboard/shorts?clip=9a1d6f0e",
+    )
   })
 })
 
@@ -103,11 +109,18 @@ describe("clipDraft", () => {
   })
 
   test("starts from the title it was opened with, cut to what the API takes", () => {
-    expect(clipDraft(clip, " [Streamer] can't believe [what happened] ").title).toBe(
+    expect(clipDraft(clip, { title: " [Streamer] can't believe [what happened] " }).title).toBe(
       "[Streamer] can't believe [what happened]",
     )
-    expect(clipDraft(clip, "x".repeat(100)).title).toHaveLength(80)
-    expect(clipDraft(clip, "   ").title).toBe("")
+    expect(clipDraft(clip, { title: "x".repeat(100) }).title).toHaveLength(80)
+    expect(clipDraft(clip, { title: "   " }).title).toBe("")
+  })
+
+  test("starts hook text from the spoken line its breakdown's hook quotes, and only that", () => {
+    expect(clipDraft(clip, { hook: 'Opens mid-argument: "I am not wrong about this."' }).hook).toBe(
+      "I am not wrong about this",
+    )
+    expect(clipDraft(clip, { hook: "Opens mid-clutch with chat already screaming." }).hook).toBe("")
   })
 })
 

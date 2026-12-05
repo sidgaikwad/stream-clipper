@@ -1,3 +1,5 @@
+import { MAX_HOOK_CHARS, MAX_HOOK_WORDS, MIN_HOOK_WORDS } from "@/lib/shorts"
+
 export type ViralRange = "24h" | "30d" | "7d" | "all"
 
 // Shortest first, the order a person widens the window in.
@@ -50,6 +52,18 @@ export const STORY_PARTS = [
   ["template", "Template"],
   ["titleIdea", "Title idea"],
 ] as const
+
+// The hook text a story's hook gives, when it quotes a spoken line that fits on screen. A story's hook describes the opening (Opens mid-argument: "I am not wrong about this."), so anything that is not such a quote is a guide to write from, never text to draw.
+export function spokenHook(storyHook: string): string {
+  const quoted = /["\u201C]([^"\u201D]+)["\u201D]/.exec(storyHook)?.[1] ?? ""
+  const line = quoted.trim().replace(/[.,;:]+$/, "")
+  const words = line.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word))
+  const fits =
+    words.length >= MIN_HOOK_WORDS &&
+    words.length <= MAX_HOOK_WORDS &&
+    line.length <= MAX_HOOK_CHARS
+  return fits ? line : ""
+}
 
 // 453, 12K, 1.2M: the way platforms show a view count.
 export function formatViews(views: number): string {

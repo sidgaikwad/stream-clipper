@@ -7,6 +7,7 @@ import {
   isRange,
   MIN_VIEWS_LABELS,
   RANGE_LABELS,
+  spokenHook,
   STORY_PARTS,
   toMinViews,
   toViralOrder,
@@ -24,6 +25,26 @@ const state = (overrides: Partial<FetchState> = {}): FetchState => ({
   skipped: 0,
   status: "idle",
   ...overrides,
+})
+
+describe("spokenHook", () => {
+  test("takes the spoken line a hook quotes, in straight or curly quotes", () => {
+    expect(spokenHook('Opens mid-argument: "I am not wrong about this."')).toBe(
+      "I am not wrong about this",
+    )
+    expect(spokenHook("He yells \u201Cthat is not possible!\u201D as it lands")).toBe(
+      "that is not possible!",
+    )
+  })
+
+  test("gives nothing for a description, or a quote too short or too long for the screen", () => {
+    expect(spokenHook("Opens mid-clutch with chat already screaming.")).toBe("")
+    expect(spokenHook('Opens on: "no way"')).toBe("")
+    expect(spokenHook('Opens on: "so I was walking down the street and then this happened"')).toBe(
+      "",
+    )
+    expect(spokenHook("")).toBe("")
+  })
 })
 
 describe("formatViews", () => {

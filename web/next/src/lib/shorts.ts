@@ -34,6 +34,10 @@ export const MIN_COUNTDOWN = 2
 export const MAX_COUNTDOWN = 10
 // The longest title the API takes.
 export const MAX_TITLE = 80
+// Hook text as the API takes it: a few words, short enough to fill one or two lines.
+export const MAX_HOOK_CHARS = 60
+export const MAX_HOOK_WORDS = 6
+export const MIN_HOOK_WORDS = 3
 export const MAX_STORY = 4
 
 const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
