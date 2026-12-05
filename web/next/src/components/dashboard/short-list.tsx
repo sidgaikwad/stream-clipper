@@ -1,10 +1,14 @@
 "use client"
 
 import { RiCloseLine, RiDownloadLine } from "@remixicon/react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import type { InferResponseType } from "hono/client"
+import * as React from "react"
 
+import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { PostButton, ShortPosts, useInstagramPosts } from "@/components/dashboard/instagram-post"
+import { SearchInput } from "@/components/dashboard/search-input"
+import { loadAllPages, SelectionBar, useSelection } from "@/components/dashboard/selection"
 import {
   ShortUploads,
   UploadButton,
@@ -12,6 +16,7 @@ import {
 } from "@/components/dashboard/youtube-upload"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
   Item,
@@ -21,11 +26,21 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { config } from "@/lib/config"
-import { EDIT_LABELS, hypeLabel, templateOf } from "@/lib/shorts"
+import { deletedLine, deleteInBatches } from "@/lib/selection"
+import {
+  deleteShortsWarning,
+  EDIT_LABELS,
+  hypeLabel,
+  shortOrders,
+  templateOf,
+  toShortOrder,
+} from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 import { VOD_STATUS_LABELS } from "@/lib/vods"
 
@@ -43,24 +58,34 @@ type Upload = InferResponseType<
 export const SHORTS_KEY = ["shorts"]
 const ACTIVE_REFRESH_MS = 1_500
 const IDLE_REFRESH_MS = 30_000
+const PER_PAGE = 50
 
 const shortVideo = (id: string) => `${config.api.url}/api/v1/shorts/${id}/video`
 const isWorking = (status: Short["status"]) => status === "queued" || status === "running"
 
 function ShortRow({
   onRemove,
+  onSelect,
   posts,
+  selected,
   short,
   uploads,
 }: {
   onRemove: () => void
+  onSelect: (id: string, on: boolean) => void
   posts: Post[]
+  selected: boolean
   short: Short
   uploads: Upload[]
 }) {
   const template = templateOf(short.template)
   return (
     <Item variant="outline" className="items-start">
+      <Checkbox
+        aria-label={`Select ${short.title ? short.title : template.name}`}
+        checked={selected}
+        onCheckedChange={(checked) => onSelect(short.id, checked)}
+      />
       {short.status === "done" && (
         <video
           aria-label={short.title ? short.title : template.name}
@@ -134,7 +159,12 @@ function ShortRow({
   )
 }
 
-// One list of Shorts with a player, where each was posted, the buttons to post it, and delete: the ones made in the editor, or the ones the recorder made from hyped clips.
+const deleteShorts = (ids: string[]) =>
+  deleteInBatches(ids, (group) =>
+    unwrap(apiClient.v1.shorts.delete.$post({ json: { ids: group } })),
+  )
+
+// One list of Shorts with a player, where each was posted, the buttons to post it, and delete: the ones made in the editor, or the ones the recorder made from hyped clips. Search, order and select them, and delete one or every one that matches.
 export function ShortList({
   empty,
   hyped,
@@ -143,30 +173,77 @@ export function ShortList({
   hyped: boolean
 }) {
   const queryClient = useQueryClient()
+  const orders = shortOrders(hyped)
+  const [order, setOrder] = React.useState(orders[0][0])
+  const [search, setSearch] = React.useState("")
+  const q = useDebouncedValue(search.trim())
+  const [pendingDelete, setPendingDelete] = React.useState<string[] | null>(null)
+  const [selectingAll, setSelectingAll] = React.useState(false)
+  const selection = useSelection()
+  const { dir, sort } = toShortOrder(order)
+  const listKey = [...SHORTS_KEY, "list", hyped ? "hyped" : "made", q, sort, dir]
 
-  const shorts = useQuery({
-    queryFn: async () => {
+  // A change of filter clears the picks, so a Short no longer on screen is never deleted by surprise.
+  const filterKey = listKey.join("|")
+  const { clear } = selection
+  React.useEffect(() => clear(), [filterKey])
+
+  const shorts = useInfiniteQuery({
+    queryKey: listKey,
+    queryFn: async ({ pageParam }) => {
       const { data, error } = await unwrap(
-        apiClient.v1.shorts.$get({ query: { hyped: hyped ? "true" : "false" } }),
+        apiClient.v1.shorts.$get({
+          query: {
+            dir,
+            hyped: hyped ? "true" : "false",
+            page: `${pageParam}`,
+            perPage: `${PER_PAGE}`,
+            q: q ? q : undefined,
+            sort,
+          },
+        }),
       )
       if (error) throw new Error(error.message)
-      return data.shorts
+      return data
     },
-    queryKey: [...SHORTS_KEY, "list", hyped ? "hyped" : "made"],
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     refetchInterval: (query) =>
-      query.state.data?.some((short) => isWorking(short.status))
+      query.state.data?.pages.some((page) => page.shorts.some((short) => isWorking(short.status)))
         ? ACTIVE_REFRESH_MS
         : IDLE_REFRESH_MS,
   })
 
   const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await unwrap(apiClient.v1.shorts[":id"].$delete({ param: { id } }))
-      if (error) throw new Error(error.message)
-    },
+    mutationFn: deleteShorts,
     onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (tally) => {
+      if (tally.failed) toast.add({ title: deletedLine(tally, "Short"), type: "warning" })
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: SHORTS_KEY }),
   })
+
+  const removeSelected = useMutation({
+    mutationFn: deleteShorts,
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (tally) =>
+      toast.add({ title: deletedLine(tally, "Short"), type: tally.failed ? "warning" : "success" }),
+    onSettled: async () => {
+      setPendingDelete(null)
+      selection.clear()
+      await queryClient.invalidateQueries({ queryKey: SHORTS_KEY })
+    },
+  })
+
+  const selectAll = async () => {
+    setSelectingAll(true)
+    try {
+      const pages = await loadAllPages(shorts)
+      selection.replace(pages.flatMap((page) => page.shorts.map((short) => short.id)))
+    } finally {
+      setSelectingAll(false)
+    }
+  }
 
   const instagramPosts = useInstagramPosts()
   const postsOf = (shortId: string) =>
@@ -175,29 +252,93 @@ export function ShortList({
   const uploadsOf = (shortId: string) =>
     youtubeUploads.data ? youtubeUploads.data.filter((upload) => upload.shortId === shortId) : []
 
-  if (shorts.isPending) return <Spinner />
-  if (shorts.isError) return <p className="text-destructive text-sm">{shorts.error.message}</p>
-  if (!shorts.data.length) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{empty.title}</EmptyTitle>
-          <EmptyDescription>{empty.description}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
+  const rows = shorts.data ? shorts.data.pages.flatMap((page) => page.shorts) : []
+  const total = shorts.data ? shorts.data.pages[0].total : 0
+  const pendingCount = pendingDelete?.length ?? 0
+
   return (
-    <ItemGroup className="gap-2">
-      {shorts.data.map((short) => (
-        <ShortRow
-          key={short.id}
-          short={short}
-          posts={postsOf(short.id)}
-          uploads={uploadsOf(short.id)}
-          onRemove={() => remove.mutate(short.id)}
+    <>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchInput
+          label={hyped ? "Search titles and streamers" : "Search titles"}
+          value={search}
+          onChange={setSearch}
         />
-      ))}
-    </ItemGroup>
+        <NativeSelect
+          aria-label="Sort"
+          value={order}
+          onChange={(event) => setOrder(event.target.value)}
+        >
+          {orders.map(([value, label]) => (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
+      {shorts.isPending ? (
+        <Spinner />
+      ) : shorts.isError ? (
+        <p className="text-destructive text-sm">{shorts.error.message}</p>
+      ) : rows.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>{q ? "No Shorts match" : empty.title}</EmptyTitle>
+            <EmptyDescription>{q ? "Try another search." : empty.description}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          <ItemGroup className="gap-2">
+            {rows.map((short) => (
+              <ShortRow
+                key={short.id}
+                short={short}
+                posts={postsOf(short.id)}
+                uploads={uploadsOf(short.id)}
+                onRemove={() => remove.mutate([short.id])}
+                onSelect={selection.toggle}
+                selected={selection.ids.has(short.id)}
+              />
+            ))}
+          </ItemGroup>
+          {shorts.hasNextPage && (
+            <div className="mt-6 flex justify-center">
+              <Button
+                variant="outline"
+                disabled={shorts.isFetchingNextPage}
+                onClick={() => shorts.fetchNextPage()}
+              >
+                {shorts.isFetchingNextPage && <Spinner />}
+                Load more
+              </Button>
+            </div>
+          )}
+          <SelectionBar
+            count={selection.ids.size}
+            deleting={removeSelected.isPending}
+            onCancel={selection.clear}
+            onDelete={() => setPendingDelete([...selection.ids])}
+            onSelectAll={() => void selectAll()}
+            selectingAll={selectingAll}
+            total={total}
+          />
+        </>
+      )}
+      <ConfirmDialog
+        action="Delete"
+        description={deleteShortsWarning(pendingCount)}
+        onConfirm={() => {
+          if (pendingDelete) removeSelected.mutate(pendingDelete)
+        }}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+        open={pendingDelete !== null}
+        pending={removeSelected.isPending}
+        title={pendingCount === 1 ? "Delete this Short?" : `Delete ${pendingCount} Shorts?`}
+        variant="destructive"
+      />
+    </>
   )
 }

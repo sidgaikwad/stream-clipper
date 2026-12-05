@@ -8,6 +8,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
+import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome } from "@/lib/batch"
 import { clipPath } from "@/lib/clips"
 import {
   ApiError,
@@ -29,11 +30,14 @@ import {
 } from "@/lib/short-runner"
 import {
   editNames,
+  filterShorts,
   MAX_ENTRIES,
   SHORT_EDITS,
+  SHORT_SORTS,
   SHORT_STATUSES,
   SHORT_TEMPLATES,
   shortProblem,
+  sortShorts,
   type ShortJob,
 } from "@/lib/shorts"
 import { videoResponse, videoResponses } from "@/lib/stream"
@@ -65,11 +69,16 @@ const shortSchema = z.object({
 })
 
 const listQuerySchema = z.object({
+  dir: z.enum(["asc", "desc"]).default("desc"),
   // true lists only the Shorts the recorder made from hyped clips, false only the rest.
   hyped: z.enum(["false", "true"]).optional(),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(SHORT_SORTS).default("createdAt"),
 })
+
+const deleteBodySchema = batchInput({})
 
 // A line is held to the words a voice reads in about three seconds; the characters allow for long words.
 const lineSchema = z
@@ -185,7 +194,7 @@ export const shortsRouter = new Hono<{
     describeRoute({
       tags: ["Shorts"],
       description:
-        "List your Shorts, newest first: the finished ones and any still queued or rendering. hyped=true lists only the ones the recorder made on its own from clips where chat went crazy, hyped=false only the rest",
+        "List your Shorts, newest first by default: the finished ones and any still queued or rendering. hyped=true lists only the ones the recorder made on its own from clips where chat went crazy, hyped=false only the rest. q finds every word in the title or a hyped one's streamer; sort orders by createdAt, title or hype",
       ...({
         "x-codeSamples": [
           {
@@ -214,9 +223,14 @@ const { data, error } = await unwrap(apiClient.v1.shorts.$get({ query: {} }))`,
     }),
     sValidator("query", listQuerySchema, invalid),
     async (c) => {
-      const { hyped, page, perPage } = c.req.valid("query")
-      const all = (await listShorts(c.get("user").id)).filter(
-        (job) => hyped === undefined || (job.hype !== null) === (hyped === "true"),
+      const { dir, hyped, page, perPage, q, sort } = c.req.valid("query")
+      const all = sortShorts(
+        filterShorts(await listShorts(c.get("user").id), {
+          hyped: hyped === undefined ? undefined : hyped === "true",
+          q,
+        }),
+        sort,
+        dir,
       )
       const data = {
         shorts: all.slice((page - 1) * perPage, page * perPage).map(asShort),
@@ -504,12 +518,12 @@ const { data, error } = await unwrap(
       return videoResponse(c, file)
     },
   )
-  .delete(
-    "/:id",
+  .post(
+    "/delete",
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Delete a Short and its video, stopping the render first if it is still queued or running. The clips it was made from are untouched",
+        "Delete your Shorts by id, one outcome each. A Short still rendering is canceled first",
       ...({
         "x-codeSamples": [
           {
@@ -517,28 +531,30 @@ const { data, error } = await unwrap(
             label: "hono/client",
             source: `import { apiClient, unwrap } from "@/lib/api/client"
 
-const { data, error } = await unwrap(apiClient.v1.shorts[":id"].$delete({ param: { id } }))`,
+const { data, error } = await unwrap(apiClient.v1.shorts.delete.$post({ json: { ids: [id] } }))`,
           },
         ],
       } as object),
       responses: {
         200: {
           description: "OK",
-          content: {
-            "application/json": {
-              schema: resolver(z.object({ data: z.object({ id: z.string() }) })),
-            },
-          },
+          content: { "application/json": { schema: resolver(batchResponseSchema) } },
         },
+        ...validationErrorResponses,
         ...authErrorResponses,
-        ...notFoundErrorResponses,
       },
     }),
+    sValidator("json", deleteBodySchema, invalid),
     async (c) => {
-      const id = c.req.param("id")
-      if (!(await removeShort(c.get("user").id, id))) {
-        throw new ApiError(404, "NOT_FOUND", "Not found")
+      const userId = c.get("user").id
+      const results: BatchOutcome[] = []
+      for (const id of uniqueIds(c.req.valid("json").ids)) {
+        results.push(
+          (await removeShort(userId, id))
+            ? { id, ok: true }
+            : refused(id, "NOT_FOUND", "This Short is already gone."),
+        )
       }
-      return c.json({ data: { id } })
+      return c.json({ data: { results } })
     },
   )

@@ -114,3 +114,26 @@ export const EDIT_LABELS = {
 
 // How strongly chat went off for a hyped Short, as its badge says it.
 export const hypeLabel = (hype: { strength: number }) => `Hype ${hype.strength.toFixed(1)}`
+
+export type ShortOrder = { dir: "asc" | "desc"; sort: "createdAt" | "hype" | "title" }
+
+// Each order as the one value a select holds; how hard chat went off only means something for hyped Shorts.
+const SHORT_ORDERS: [string, string, ShortOrder][] = [
+  ["createdAt-desc", "Newest", { dir: "desc", sort: "createdAt" }],
+  ["createdAt-asc", "Oldest", { dir: "asc", sort: "createdAt" }],
+  ["hype-desc", "Most hyped", { dir: "desc", sort: "hype" }],
+  ["title-asc", "Title A to Z", { dir: "asc", sort: "title" }],
+]
+
+export const shortOrders = (hyped: boolean) =>
+  SHORT_ORDERS.filter(([, , order]) => hyped || order.sort !== "hype")
+
+export const toShortOrder = (value: string): ShortOrder =>
+  (SHORT_ORDERS.find(([key]) => key === value) ?? SHORT_ORDERS[0])[2]
+
+// What deleting Shorts does, said before it happens.
+export function deleteShortsWarning(count: number): string {
+  return count === 1
+    ? "Its video is deleted, and a render still running is canceled. A post already on YouTube or Instagram stays up."
+    : "Their videos are deleted, and any render still running is canceled. Posts already on YouTube or Instagram stay up."
+}
