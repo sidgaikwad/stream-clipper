@@ -1,7 +1,7 @@
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
 import { askClaude, DEFAULT_VOICE, VOICES, type VoiceId } from "@packages/clipper"
-import { clip, db } from "@packages/db"
+import { channel, clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
 import { Hono } from "hono"
@@ -17,6 +17,7 @@ import {
   notFoundErrorResponses,
   validationErrorResponses,
 } from "@/lib/error"
+import { facecamSchema } from "@/lib/facecam"
 import { MAX_HOOK_CHARS } from "@/lib/hook-text"
 import { writeHookText } from "@/lib/hook-writer"
 import { paging, pagingFields } from "@/lib/paging"
@@ -156,18 +157,8 @@ const createSchema = z.object({
     )
     .min(1)
     .max(MAX_ENTRIES),
-  // facecam only: where the streamer's camera is, as fractions of the clip's frame from its top left corner.
-  facecam: z
-    .object({
-      height: z.number().min(0.05).max(1),
-      width: z.number().min(0.05).max(1),
-      x: z.number().min(0).max(0.95),
-      y: z.number().min(0).max(0.95),
-    })
-    .refine((box) => box.x + box.width <= 1.001 && box.y + box.height <= 1.001, {
-      message: "The box must sit inside the frame.",
-    })
-    .optional(),
+  // facecam only: where the streamer's camera is. Left out, the box saved for the clip's streamer is used; sent, it is saved for them.
+  facecam: facecamSchema.optional(),
   secondsPerEntry: z.number().int().min(3).max(20).default(8),
   subtitle: z.string().trim().max(40).optional(),
   template: z.enum(SHORT_TEMPLATES),
@@ -370,7 +361,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's voiceover also takes places, a line read as each place starts, first place first, for every place but the last. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip, unless one was saved for that streamer (a box sent is saved for them). secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's voiceover also takes places, a line read as each place starts, first place first, for every place but the last. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -408,12 +399,14 @@ const { data, error } = await unwrap(
     async (c) => {
       if (!shortsAvailable() || !env.CLIPS_DIR) throw unavailable()
       const request = c.req.valid("json")
-      const problem = shortProblem(request, await listBackgrounds())
-      if (problem) throw new ApiError(400, "VALIDATION_ERROR", problem)
-
       const userId = c.get("user").id
       const rows = await db
-        .select({ channelName: clip.channelName, fileKey: clip.fileKey, id: clip.id })
+        .select({
+          channelName: clip.channelName,
+          fileKey: clip.fileKey,
+          id: clip.id,
+          platform: clip.platform,
+        })
         .from(clip)
         .where(
           and(
@@ -425,6 +418,25 @@ const { data, error } = await unwrap(
           ),
         )
       const byId = new Map(rows.map((row) => [row.id, row]))
+      // A facecam stack's streamer, found by platform and handle like an imported clip, so a clip saved before they were tracked finds them too. Their saved box stands in for one not sent, and they keep the one that is.
+      const camClip =
+        request.template === "facecam" ? byId.get(request.entries[0]?.clipId ?? "") : null
+      const [streamer] = camClip
+        ? await db
+            .select({ facecam: channel.facecam, id: channel.id })
+            .from(channel)
+            .where(
+              and(
+                eq(channel.userId, userId),
+                eq(channel.platform, camClip.platform),
+                eq(channel.name, camClip.channelName),
+              ),
+            )
+        : []
+      const facecam = request.facecam ?? streamer?.facecam ?? undefined
+      const problem = shortProblem({ ...request, facecam }, await listBackgrounds())
+      if (problem) throw new ApiError(400, "VALIDATION_ERROR", problem)
+
       const entries = []
       for (const entry of request.entries) {
         const row = byId.get(entry.clipId)
@@ -437,6 +449,13 @@ const { data, error } = await unwrap(
           label: entry.label ? entry.label : row.channelName.replace(/^@/, ""),
           startMs: entry.startSeconds === undefined ? undefined : entry.startSeconds * 1000,
         })
+      }
+
+      if (streamer && request.facecam) {
+        await db
+          .update(channel)
+          .set({ facecam: request.facecam })
+          .where(and(eq(channel.id, streamer.id), eq(channel.userId, userId)))
       }
 
       const clipIds = request.entries.map((entry) => entry.clipId)
@@ -484,7 +503,7 @@ const { data, error } = await unwrap(
             : null,
         },
         entries,
-        facecam: request.facecam,
+        facecam,
         secondsPerEntry: request.secondsPerEntry,
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })
