@@ -1,15 +1,15 @@
 import { streamerName, type CopyClip } from "@/lib/publish-copy"
 import { isCountdown, type ShortTemplate } from "@/lib/shorts"
 
-// The lines an AI voice reads over a Short: a hook over the start, on a countdown a line as each place starts, and a line to close on after the moment.
+// The lines an AI voice reads over a Short: a hook over the start, on a countdown or a story a line as each clip starts, and a line to close on after the moment.
 export type VoiceoverLines = {
   intro: string
   outro: string
-  // One per place but the last, first place first: the last place plays first and opens on the hook. Empty for a one-clip Short.
+  // One per clip in the order the clips are given, leaving out the clip played first, which opens on the hook: a countdown's last place, a story's first part. Empty for a one-clip Short.
   places: string[]
 }
 
-// What Claude answers with: each place's line carries its number, so the order cannot get mixed up.
+// What Claude answers with: each clip's line carries the clip's number, so the order cannot get mixed up.
 export type VoiceoverAnswer = {
   intro: string
   outro: string
@@ -18,24 +18,28 @@ export type VoiceoverAnswer = {
 
 // About three seconds of speech at the voice's pace, so the hook is over before the moment and the closing line fits after it.
 export const MAX_LINE_WORDS = 10
-// A place's line opens a part only a few seconds long, so it stays shorter.
+// A clip's line opens a part only a few seconds long, so it stays shorter.
 export const MAX_PLACE_WORDS = 8
 
-// How many places get a line of their own: every place of a countdown but the one played first, which opens on the hook.
-export const placeLineCount = (template: ShortTemplate, clipCount: number) =>
-  isCountdown(template) && clipCount > 1 ? clipCount - 1 : 0
+// The clips that get a line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook. A countdown plays its last place first, a story its first part.
+export const voicedClips = (template: ShortTemplate, clipCount: number): number[] => {
+  if (clipCount < 2) return []
+  if (isCountdown(template)) return Array.from({ length: clipCount - 1 }, (_, index) => index + 1)
+  if (template === "story") return Array.from({ length: clipCount - 1 }, (_, index) => index + 2)
+  return []
+}
 
-export const voiceoverSchema = (placeCount: number) => ({
+export const voiceoverSchema = (numbers: number[]) => ({
   properties: {
     intro: { type: "string" },
     outro: { type: "string" },
-    ...(placeCount
+    ...(numbers.length
       ? {
           places: {
             items: {
               properties: {
                 line: { type: "string" },
-                place: { maximum: placeCount, minimum: 1, type: "integer" },
+                place: { enum: numbers, type: "integer" },
               },
               required: ["line", "place"],
               type: "object",
@@ -45,30 +49,37 @@ export const voiceoverSchema = (placeCount: number) => ({
         }
       : {}),
   },
-  required: placeCount ? ["intro", "outro", "places"] : ["intro", "outro"],
+  required: numbers.length ? ["intro", "outro", "places"] : ["intro", "outro"],
   type: "object",
 })
 
 export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: CopyClip[]) => {
-  const placeCount = placeLineCount(template, clips.length)
+  const countdown = isCountdown(template) && clips.length > 1
+  const story = template === "story" && clips.length > 1
   const last = clips.length
   return [
     "You write the voiceover for a YouTube Short made from livestream clips. An AI voice reads it, and the clip's own sound ducks under it.",
     `Write in casual spoken English the way a clips channel narrator talks. The intro and outro are each at most ${MAX_LINE_WORDS} words.`,
     "intro: a hook read over the first seconds, before the moment happens. Make a scroller stay: tease what is coming without giving it away.",
-    ...(placeCount
+    ...(countdown
       ? [
           `The Short is a countdown: it plays #${last} first and counts up to #1, so the intro is read over #${last}.`,
-          `places: a line for each of #${placeCount} down to #1, read as that place starts, at most ${MAX_PLACE_WORDS} words each, with its place number. Say the place the way a narrator would ("Number two", "And number one") and tease that clip without giving it away, so the viewer stays for the next one.`,
+          `places: a line for each of #${last - 1} down to #1, read as that place starts, at most ${MAX_PLACE_WORDS} words each, with its place number. Say the place the way a narrator would ("Number two", "And number one") and tease that clip without giving it away, so the viewer stays for the next one.`,
+        ]
+      : []),
+    ...(story
+      ? [
+          "The Short is a story: its clips play back to back in the order given, so the intro is read over clip 1.",
+          `places: a line for each of clips 2 to ${last}, read as that clip starts, at most ${MAX_PLACE_WORDS} words each, with the clip's number as place. Carry the story on ("Then it gets worse", "And then") and tease what that clip shows without giving it away, so the viewer stays for the next part.`,
         ]
       : []),
     "outro: a short reaction read over the last seconds, after the moment, or an empty string if the clip says it all.",
     "Never invent what happened: work only from the notes and the chat below. No emojis, hashtags, quotes or stage directions, and nothing a voice cannot read aloud.",
     "",
-    `The Short is a "${template}" titled "${title.trim() ? title.trim() : "untitled"}" with ${clips.length} ${clips.length === 1 ? "clip" : "clips"}${placeCount ? ", first place first" : ""}:`,
+    `The Short is a "${template}" titled "${title.trim() ? title.trim() : "untitled"}" with ${clips.length} ${clips.length === 1 ? "clip" : "clips"}${countdown ? ", first place first" : story ? ", in the order they play" : ""}:`,
     ...clips.flatMap((clip, index) => [
       "",
-      `${placeCount ? `#${index + 1}` : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
+      `${countdown ? `#${index + 1}` : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
       clip.reviewTitle ? `Rated title: ${clip.reviewTitle}` : "",
       clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
       clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
@@ -97,16 +108,17 @@ export const speakable = (text: string) => readable(text, MAX_LINE_WORDS)
 // A place's line a voice can read, held to the shorter place limit.
 export const speakablePlace = (text: string) => readable(text, MAX_PLACE_WORDS)
 
-// Claude's answer made readable; a place it left out or left empty gets its plain line from `basicPlaces`, so every place has one.
+// Claude's answer made readable, each clip's line found by its number in `numbers`; a clip it left out or left empty gets its plain line from `basicPlaces`, so every voiced clip has one.
 export const finishVoiceover = (
   answer: VoiceoverAnswer,
   basicPlaces: string[],
+  numbers: number[],
 ): VoiceoverLines => ({
   intro: speakable(answer.intro),
   outro: speakable(answer.outro),
-  places: basicPlaces.map((basic, index) => {
-    const written = answer.places?.find((entry) => entry.place === index + 1)?.line ?? ""
-    return speakablePlace(written) || basic
+  places: numbers.map((number, index) => {
+    const written = answer.places?.find((entry) => entry.place === number)?.line ?? ""
+    return speakablePlace(written) || (basicPlaces[index] ?? "")
   }),
 })
 
@@ -122,20 +134,36 @@ const OUTROS = [
   "Yeah, chat went crazy for that.",
 ]
 
-// Spelled out, so the voice says a place the way a narrator would.
+// Spelled out, so the voice says a number the way a narrator would.
 const PLACE_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 
 // A small, stable number from the clips, so the same Short always gets the same lines and different Shorts get different ones.
 const pick = (seed: string, count: number) =>
   [...seed].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 9973, 7) % count
 
-// Without Claude: a hook, a line naming each place and its streamer, and a closing line, built from who is in the Short. Plain, but they never claim more than the clips show.
-export const basicVoiceover = (clips: CopyClip[], seed: string, placeCount = 0): VoiceoverLines => {
+// Without Claude: a hook, a line naming each countdown place and its streamer or each story part, and a closing line, built from who is in the Short. Plain, but they never claim more than the clips show. Without a template, a Short of several clips is read as a countdown with no line per place.
+export const basicVoiceover = (
+  clips: CopyClip[],
+  seed: string,
+  template?: ShortTemplate,
+): VoiceoverLines => {
   const names = [...new Set(clips.map((clip) => streamerName(clip.channelName)))]
-  const places = clips.slice(0, placeCount).map((clip, index) => {
-    const place = PLACE_WORDS[index] ?? String(index + 1)
-    const name = streamerName(clip.channelName)
-    return speakablePlace(index === 0 ? `And number one, ${name}.` : `Number ${place}, ${name}.`)
+  const numbers = template ? voicedClips(template, clips.length) : []
+  if (template === "story" && clips.length > 1) {
+    return {
+      intro: `Watch how this ${names[0] ?? "stream"} stream unfolds.`,
+      outro: "Chat could not believe it.",
+      places: numbers.map((number) =>
+        number === clips.length
+          ? "And the last part."
+          : `Part ${PLACE_WORDS[number - 1] ?? String(number)}.`,
+      ),
+    }
+  }
+  const places = numbers.map((number) => {
+    const name = streamerName(clips[number - 1]?.channelName ?? "")
+    const place = PLACE_WORDS[number - 1] ?? String(number)
+    return speakablePlace(number === 1 ? `And number one, ${name}.` : `Number ${place}, ${name}.`)
   })
   if (clips.length > 1) {
     return {

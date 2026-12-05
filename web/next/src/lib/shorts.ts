@@ -234,10 +234,54 @@ export function suggestedTitle(template: ShortTemplateId, entryCount: number): s
   return ""
 }
 
-// The places of a countdown that get a voiceover line of their own, first place first: all but the last, which plays first and opens on the hook. None for a one-clip template.
+// The clips that get a voiceover line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook. A countdown plays its last place first, a story its first part. None for any other template.
 export function voicedPlaces(template: ShortTemplateId, entryCount: number): number[] {
-  if (!templateOf(template).countdown || entryCount < MIN_COUNTDOWN) return []
-  return Array.from({ length: entryCount - 1 }, (_, index) => index + 1)
+  if (entryCount < MIN_COUNTDOWN) return []
+  if (templateOf(template).countdown) {
+    return Array.from({ length: entryCount - 1 }, (_, index) => index + 1)
+  }
+  if (template === "story") return Array.from({ length: entryCount - 1 }, (_, index) => index + 2)
+  return []
+}
+
+export type VoiceField = {
+  label: string
+  // Counted from 1 in the order the clips are given.
+  number: number
+  placeholder: string
+}
+
+// The line fields in the order they are heard: a countdown from its second-to-last place up to first, a story from its second part on.
+export function voiceFields(template: ShortTemplateId, entryCount: number): VoiceField[] {
+  const voiced = voicedPlaces(template, entryCount)
+  if (templateOf(template).countdown) {
+    return voiced.toReversed().map((number) => ({
+      label: `Line as #${number} starts`,
+      number,
+      placeholder:
+        number === 1 ? "And number one, chat broke." : `Number ${number}, this one gets worse.`,
+    }))
+  }
+  return voiced.map((number) => ({
+    label: `Line as clip ${number} starts`,
+    number,
+    placeholder: number === entryCount ? "And then it all fell apart." : "Then it gets worse.",
+  }))
+}
+
+// What the opening line is read over: the clip that plays first.
+export function openingLabel(template: ShortTemplateId, entryCount: number): string {
+  if (!voicedPlaces(template, entryCount).length) return "Opening line"
+  return templateOf(template).countdown
+    ? `Opening line, over #${entryCount}`
+    : "Opening line, over clip 1"
+}
+
+// Lines written for the voiced clips, one per clip in `voiced` order, put back by clip position the way the editor keeps them: a story's first line belongs to its second clip.
+export function linesByClip(lines: string[], voiced: number[]): string[] {
+  const byClip: string[] = []
+  for (const [index, number] of voiced.entries()) byClip[number - 1] = lines[index] ?? ""
+  return Array.from(byClip, (line) => line ?? "")
 }
 
 // The place lines a render sends: one per voiced place, trimmed, a missing one empty.

@@ -63,14 +63,14 @@ export type Edits = {
   hookText?: string
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
-  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown a line as each place starts, and, optionally, a line to close on.
+  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown or a story a line as each clip starts, and, optionally, a line to close on.
   voiceover?: Voiceover
 }
 
 export type Voiceover = {
   intro: string
   outro?: string
-  // Countdowns only: a line read as each place starts, first place first like the entries. The place played first opens on the intro, so a line given for it is not read.
+  // Countdowns and stories only: a line read as each clip starts, in the order the clips are given, leaving out the clip played first, which opens on the intro: a countdown's last place, a story's first part.
   places?: string[]
   voice?: VoiceId
 }
@@ -394,11 +394,11 @@ const captionTrack = async (words: Word[], durationMs: number, work: string) => 
   return list
 }
 
-// A countdown place's part of the rendered Short and the line read as it starts.
+// A clip's part of a rendered countdown or story and the line read as it starts.
 type PlacePart = {
   endMs: number
-  // Counted from 1 for first place.
-  place: number
+  // How the log names the part: "#2" for a countdown place, "part 2" for a story.
+  label: string
   startMs: number
   text: string
 }
@@ -439,8 +439,8 @@ const finish = async ({
       speakLine(name, text, edits, modelsDir, work, signal, log)
     const intro = await say("intro", edits.voiceover.intro)
     const lines = []
-    for (const part of parts) {
-      lines.push({ ...part, said: await say(`place-${part.place}`, part.text) })
+    for (const [index, part] of parts.entries()) {
+      lines.push({ ...part, said: await say(`place-${index}`, part.text) })
     }
     const outro = await say("outro", edits.voiceover.outro)
     const times = voiceTimes(
@@ -455,7 +455,7 @@ const finish = async ({
     )
     lines.forEach((line, index) => {
       if (line.said && times.places[index] === null) {
-        log?.(`The line for #${line.place} runs past its part of the Short, so it is left out`)
+        log?.(`The line for ${line.label} runs past its part of the Short, so it is left out`)
       }
     })
     const placed = [
@@ -551,7 +551,7 @@ export const renderTop = ({
       if (line && current < entries.length - 1) {
         parts.push({
           endMs: playedMs + window.durationMs,
-          place: current + 1,
+          label: `#${current + 1}`,
           startMs: playedMs,
           text: line,
         })
@@ -592,6 +592,8 @@ export const renderStory = ({
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     const font = await loadFont()
     const segments: string[] = []
+    const lines: PlacePart[] = []
+    let playedMs = 0
     for (const [index, part] of parts.entries()) {
       log?.(`part ${index + 1} of ${parts.length}`)
       const overlay = join(work, `overlay-${index}.png`)
@@ -620,6 +622,17 @@ export const renderStory = ({
       const segment = join(work, `segment-${index}.mp4`)
       await ffmpeg(coverArgs({ ...cut, output: segment, overlay }), signal)
       segments.push(segment)
+      // The first part opens on the intro, so the lines start with the second.
+      const line = index > 0 ? edits?.voiceover?.places?.[index - 1]?.trim() : undefined
+      if (line) {
+        lines.push({
+          endMs: playedMs + cut.durationMs,
+          label: `part ${index + 1}`,
+          startMs: playedMs,
+          text: line,
+        })
+      }
+      playedMs += cut.durationMs
     }
     const list = join(work, "segments.txt")
     await Bun.write(list, concatList(segments))
@@ -632,6 +645,7 @@ export const renderStory = ({
         input: rendered,
         log,
         output,
+        parts: lines,
         signal,
         work,
       })

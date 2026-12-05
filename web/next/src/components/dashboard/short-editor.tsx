@@ -57,7 +57,9 @@ import {
   clipLimit,
   DEFAULT_VOICE,
   draftProblem,
+  linesByClip,
   moveEntry,
+  openingLabel,
   placeLines,
   SHORT_TEMPLATES,
   suggestedTitle,
@@ -66,6 +68,7 @@ import {
   type DrawnBox,
   facecamFor,
   facecamNote,
+  voiceFields,
   voicedPlaces,
   type ShortTemplateId,
   type VoiceId,
@@ -292,9 +295,10 @@ function SuggestionNote({ start }: { start: Start }) {
     )
   }
   const { suggestion } = start
-  // A countdown's lines fill the editor's own fields; other templates do not read a line per clip yet.
-  const countdown = templateOf(suggestion.template as ShortTemplateId).countdown
-  const places = countdown ? [] : suggestion.voiceover.places.filter(Boolean)
+  // A countdown's or a story's lines fill the editor's own fields; other templates do not read a line per clip yet.
+  const template = suggestion.template as ShortTemplateId
+  const voiced = voicedPlaces(template, suggestion.clips.length).length > 0
+  const places = voiced ? [] : suggestion.voiceover.places.filter(Boolean)
   return (
     <Alert className="mb-8">
       <AlertTitle>Filled in from a suggestion</AlertTitle>
@@ -351,7 +355,7 @@ function Editor({ start }: { start: Start }) {
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
   const [intro, setIntro] = React.useState(draft ? draft.intro : "")
   const [outro, setOutro] = React.useState(draft ? draft.outro : "")
-  // A line for each place of a countdown, first place first; kept by place, so reordering the clips keeps "number two" on second place.
+  // A line for each clip position of a countdown or a story, in the order the clips are given; kept by position, so reordering the clips keeps "number two" on second place.
   const [places, setPlaces] = React.useState<string[]>(draft ? draft.places : [])
   const [writtenBy, setWrittenBy] = React.useState<string | null>(
     draft?.voiceover ? "From the suggestion. Edit it as you like." : null,
@@ -506,7 +510,7 @@ function Editor({ start }: { start: Start }) {
     onSuccess: (written) => {
       setIntro(written.intro)
       setOutro(written.outro)
-      setPlaces(written.places)
+      setPlaces(linesByClip(written.places, voicedPlaces(template, used.length)))
       setWrittenBy(
         written.source === "ai"
           ? "Written by Claude from the clips and their chat. Edit it as you like."
@@ -828,9 +832,9 @@ function Editor({ start }: { start: Start }) {
             <FieldContent>
               <FieldLabel htmlFor="edit-voiceover">AI voiceover</FieldLabel>
               <FieldDescription>
-                A voice reads a hook over the start, a line as each place of a countdown starts, and
-                a line to close on, with the clip&apos;s own sound turned down under it. Kokoro
-                speaks it on this machine.
+                A voice reads a hook over the start, a line as each clip of a countdown or a story
+                starts, and a line to close on, with the clip&apos;s own sound turned down under it.
+                Kokoro speaks it on this machine.
               </FieldDescription>
             </FieldContent>
             <Switch id="edit-voiceover" checked={voiceover} onCheckedChange={setVoiceover} />
@@ -853,7 +857,7 @@ function Editor({ start }: { start: Start }) {
               </Field>
               <Field>
                 <FieldLabel htmlFor="voiceover-intro">
-                  {voiced.length ? `Opening line, over #${used.length}` : "Opening line"}
+                  {openingLabel(template, used.length)}
                 </FieldLabel>
                 <Input
                   id="voiceover-intro"
@@ -863,23 +867,17 @@ function Editor({ start }: { start: Start }) {
                   onChange={(event) => setIntro(event.target.value)}
                 />
               </Field>
-              {voiced.toReversed().map((place) => (
-                <Field key={place}>
-                  <FieldLabel htmlFor={`voiceover-place-${place}`}>
-                    Line as #{place} starts
-                  </FieldLabel>
+              {voiceFields(template, used.length).map((field) => (
+                <Field key={field.number}>
+                  <FieldLabel htmlFor={`voiceover-place-${field.number}`}>{field.label}</FieldLabel>
                   <Input
-                    id={`voiceover-place-${place}`}
+                    id={`voiceover-place-${field.number}`}
                     maxLength={128}
-                    placeholder={
-                      place === 1
-                        ? "And number one, chat broke."
-                        : `Number ${place}, this one gets worse.`
-                    }
-                    value={places[place - 1] ?? ""}
+                    placeholder={field.placeholder}
+                    value={places[field.number - 1] ?? ""}
                     onChange={(event) => {
                       const next = [...places]
-                      next[place - 1] = event.target.value
+                      next[field.number - 1] = event.target.value
                       setPlaces(Array.from(next, (line) => line ?? ""))
                     }}
                   />
@@ -898,7 +896,7 @@ function Editor({ start }: { start: Start }) {
                   {writtenBy
                     ? writtenBy
                     : voiced.length
-                      ? "Keep each line to about 10 words, 8 for a place. Leave them all empty and they are written when the Short renders."
+                      ? "Keep each line to about 10 words, 8 for a clip. Leave them all empty and they are written when the Short renders."
                       : "Keep each line to about 10 words. Leave both empty and they are written when the Short renders."}
                 </FieldDescription>
               </Field>

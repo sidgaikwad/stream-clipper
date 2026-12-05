@@ -6,11 +6,11 @@ import {
   finishVoiceover,
   MAX_LINE_WORDS,
   MAX_PLACE_WORDS,
-  placeLineCount,
   speakable,
   speakablePlace,
   voiceoverPrompt,
   voiceoverSchema,
+  voicedClips,
 } from "../../../../../api/hono/src/lib/voiceover"
 
 const clip = (channelName: string, extra: Partial<CopyClip> = {}): CopyClip => ({
@@ -44,29 +44,37 @@ describe("speakable", () => {
   })
 })
 
-describe("placeLineCount", () => {
-  test("gives every place of a countdown a line but the one played first", () => {
-    expect(placeLineCount("float", 4)).toBe(3)
-    expect(placeLineCount("top", 2)).toBe(1)
+describe("voicedClips", () => {
+  test("voices every place of a countdown but the last, which plays first", () => {
+    expect(voicedClips("float", 4)).toEqual([1, 2, 3])
+    expect(voicedClips("top", 2)).toEqual([1])
   })
 
-  test("gives a one-clip template none", () => {
-    expect(placeLineCount("full", 1)).toBe(0)
-    expect(placeLineCount("split", 1)).toBe(0)
+  test("voices every part of a story but the first, which plays first", () => {
+    expect(voicedClips("story", 4)).toEqual([2, 3, 4])
+    expect(voicedClips("story", 2)).toEqual([2])
+  })
+
+  test("voices nothing on a one-clip template or a versus", () => {
+    expect(voicedClips("full", 1)).toEqual([])
+    expect(voicedClips("split", 1)).toEqual([])
+    expect(voicedClips("versus", 2)).toEqual([])
   })
 })
 
 describe("voiceoverSchema", () => {
-  test("asks for numbered place lines only on a countdown", () => {
-    expect(voiceoverSchema(3).required).toContain("places")
-    expect(voiceoverSchema(0).required).not.toContain("places")
-    expect(Object.keys(voiceoverSchema(0).properties)).toEqual(["intro", "outro"])
+  test("asks for numbered lines only when some clips are voiced, held to their numbers", () => {
+    const schema = voiceoverSchema([2, 3])
+    expect(schema.required).toContain("places")
+    expect(schema.properties.places?.items.properties.place.enum).toEqual([2, 3])
+    expect(voiceoverSchema([]).required).not.toContain("places")
+    expect(Object.keys(voiceoverSchema([]).properties)).toEqual(["intro", "outro"])
   })
 })
 
 describe("finishVoiceover", () => {
   test("cleans both lines and allows an empty closing line", () => {
-    expect(finishVoiceover({ intro: " Watch this 🔥 ", outro: "" }, [])).toEqual({
+    expect(finishVoiceover({ intro: " Watch this 🔥 ", outro: "" }, [], [])).toEqual({
       intro: "Watch this",
       outro: "",
       places: [],
@@ -85,6 +93,7 @@ describe("finishVoiceover", () => {
         ],
       },
       ["basic one", "basic two", "basic three"],
+      [1, 2, 3],
     )
     expect(lines.places).toEqual([
       "And number one broke chat.",
@@ -94,11 +103,28 @@ describe("finishVoiceover", () => {
   })
 
   test("fills a place Claude left out or left empty with its plain line", () => {
-    const lines = finishVoiceover({ intro: "Hook", outro: "", places: [{ line: " ", place: 1 }] }, [
-      "And number one, xqc.",
-      "Number two, zackrawrr.",
-    ])
+    const lines = finishVoiceover(
+      { intro: "Hook", outro: "", places: [{ line: " ", place: 1 }] },
+      ["And number one, xqc.", "Number two, zackrawrr."],
+      [1, 2],
+    )
     expect(lines.places).toEqual(["And number one, xqc.", "Number two, zackrawrr."])
+  })
+
+  test("finds a story's lines by their clip numbers, which start at 2", () => {
+    const lines = finishVoiceover(
+      {
+        intro: "He promised chat he would win.",
+        outro: "",
+        places: [
+          { line: "And then it all fell apart.", place: 3 },
+          { line: "Then the first try went badly.", place: 2 },
+        ],
+      },
+      ["Part two.", "And the last part."],
+      [2, 3],
+    )
+    expect(lines.places).toEqual(["Then the first try went badly.", "And then it all fell apart."])
   })
 })
 
@@ -117,9 +143,17 @@ describe("basicVoiceover", () => {
   })
 
   test("names each place of a countdown but the last, first place first", () => {
-    expect(basicVoiceover([clip("@xqc"), clip("zackrawrr"), clip("ninja")], "x", 2).places).toEqual(
-      ["And number one, xqc.", "Number two, zackrawrr."],
-    )
+    expect(
+      basicVoiceover([clip("@xqc"), clip("zackrawrr"), clip("ninja")], "x", "float").places,
+    ).toEqual(["And number one, xqc.", "Number two, zackrawrr."])
+  })
+
+  test("tells a story part by part, every part but the first", () => {
+    expect(basicVoiceover([clip("@xqc"), clip("@xqc"), clip("@xqc")], "x", "story")).toEqual({
+      intro: "Watch how this xqc stream unfolds.",
+      outro: "Chat could not believe it.",
+      places: ["Part two.", "And the last part."],
+    })
   })
 
   test("has no place lines for a single clip", () => {
@@ -156,5 +190,18 @@ describe("voiceoverPrompt", () => {
     expect(prompt).toContain(`at most ${MAX_PLACE_WORDS} words each`)
     expect(prompt).toContain("#1: xqc.")
     expect(prompt).toContain("#3: ninja.")
+  })
+
+  test("asks a story for a line before each part but the first, by clip number", () => {
+    const prompt = voiceoverPrompt("He swore he would win", "story", [
+      clip("xqc"),
+      clip("xqc"),
+      clip("xqc"),
+    ])
+    expect(prompt).toContain("so the intro is read over clip 1")
+    expect(prompt).toContain("a line for each of clips 2 to 3")
+    expect(prompt).toContain("in the order they play")
+    expect(prompt).toContain("Clip 3: xqc.")
+    expect(prompt).not.toContain("counts up to #1")
   })
 })
