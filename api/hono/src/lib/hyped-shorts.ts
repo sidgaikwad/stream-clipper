@@ -2,6 +2,7 @@ import { DEFAULT_VOICE, type StoredClip } from "@packages/clipper"
 import { env } from "@packages/env/api-hono"
 
 import { clipPath } from "@/lib/clips"
+import { writeHookText } from "@/lib/hook-writer"
 import { hypedTitle, hypeStrength, MAX_HYPED_PER_DAY, notHyped, sameDay } from "@/lib/hyped"
 import { writeVoiceover } from "@/lib/short-copy"
 import { enqueueShort, listShorts, shortsAvailable } from "@/lib/short-runner"
@@ -34,7 +35,7 @@ export const queueHypedShort = async (
   const job: ShortJob = {
     clipIds: [owner.clipId],
     createdAt: now,
-    edits: ["captions", "coldOpen", "cuts", "voiceover"],
+    edits: ["captions", "coldOpen", "cuts", "hookText", "voiceover"],
     entryCount: 1,
     error: null,
     finishedAt: null,
@@ -52,6 +53,9 @@ export const queueHypedShort = async (
       captions: true,
       coldOpen: true,
       cuts: true,
+      hookText: {
+        text: async () => (await writeHookText(owner.userId, [owner.clipId], title, "full")).text,
+      },
       voiceover: {
         lines: () => writeVoiceover(owner.userId, [owner.clipId], title, "full"),
         voice: DEFAULT_VOICE,

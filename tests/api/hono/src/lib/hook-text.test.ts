@@ -1,0 +1,116 @@
+import { describe, expect, test } from "bun:test"
+
+import {
+  basicHookText,
+  finishHookText,
+  hookExamples,
+  hookTextPrompt,
+  hookWords,
+  MAX_HOOK_WORDS,
+} from "../../../../../api/hono/src/lib/hook-text"
+
+const clip = (overrides: Partial<Parameters<typeof basicHookText>[0][number]> = {}) => ({
+  channelName: "xqc",
+  chat: ["NO WAY", "CLIP IT"],
+  platform: "twitch" as const,
+  reviewReason: "He lands an impossible shot and chat explodes.",
+  reviewTitle: null,
+  ...overrides,
+})
+
+const viral = (by: string, hook: string, views: number) => ({
+  meta: { story: { by, hook }, title: `Clip with ${views} views`, views },
+})
+
+describe("hookExamples", () => {
+  test("keeps the hooks Claude wrote, most watched first", () => {
+    const examples = hookExamples([
+      viral("ai", "Opens on him yelling", 20_000),
+      viral("basic", 'Opens on: "so"', 900_000),
+      viral("ai", "  Starts   mid fight ", 500_000),
+      { meta: { title: "No story yet", views: 1_000_000 } },
+    ])
+    expect(examples.map((example) => example.hook)).toEqual([
+      "Starts mid fight",
+      "Opens on him yelling",
+    ])
+    expect(examples[0]!.views).toBe(500_000)
+  })
+
+  test("shows only a handful", () => {
+    const many = Array.from({ length: 20 }, (_, index) => viral("ai", `Hook ${index}`, index))
+    expect(hookExamples(many).length).toBeLessThan(10)
+  })
+})
+
+describe("hookTextPrompt", () => {
+  test("asks for a few words from the clips' notes and chat", () => {
+    const prompt = hookTextPrompt("He did not see that", "full", [clip()], [])
+    expect(prompt).toContain("3 to 6 words")
+    expect(prompt).toContain("Clip 1: xqc.")
+    expect(prompt).toContain("He lands an impossible shot")
+    expect(prompt).toContain("NO WAY | CLIP IT")
+    expect(prompt).not.toContain("went viral")
+  })
+
+  test("shows the viral hooks as patterns to learn from", () => {
+    const examples = [{ hook: "Opens on him yelling", title: "He snapped", views: 1_200_000 }]
+    const prompt = hookTextPrompt("", "full", [clip()], examples)
+    expect(prompt).toContain('- Opens on him yelling (1,200,000 views, "He snapped")')
+    expect(prompt).toContain("do not copy the words")
+    expect(prompt).toContain('titled "untitled"')
+  })
+})
+
+describe("hookWords", () => {
+  test("keeps plain words and the punctuation that reads", () => {
+    expect(hookWords('"Wait for it!" 😱 #clips')).toBe("Wait for it!")
+    expect(hookWords("He actually did it?")).toBe("He actually did it?")
+  })
+
+  test("cuts at the word limit", () => {
+    const text = hookWords("one two three four five six seven eight")
+    expect(text.split(" ")).toHaveLength(MAX_HOOK_WORDS)
+    expect(text).toBe("one two three four five six")
+  })
+
+  test("drops bracketed notes, links and lone dashes", () => {
+    expect(hookWords("[on screen] watch this - https://x.co now")).toBe("watch this now")
+  })
+})
+
+describe("finishHookText", () => {
+  test("keeps an answer of a few words", () => {
+    expect(finishHookText({ text: "Nobody saw this coming" })).toBe("Nobody saw this coming")
+  })
+
+  test("refuses one too short to hook anyone", () => {
+    expect(finishHookText({ text: "Wow!" })).toBe("")
+    expect(finishHookText({ text: "😱 🔥" })).toBe("")
+  })
+})
+
+describe("basicHookText", () => {
+  test("counts the moments in a Short of several clips", () => {
+    expect(basicHookText([clip(), clip()], "a,b")).toBe("2 moments that broke chat")
+  })
+
+  test("uses the AI's title for the clip when it reads as a hook", () => {
+    expect(basicHookText([clip({ reviewTitle: "Impossible long shot lands" })], "a")).toBe(
+      "Impossible long shot lands",
+    )
+  })
+
+  test("falls back to a plain line about the streamer, the same each time", () => {
+    const long = clip({
+      channelName: "@Jynxzi",
+      reviewTitle: "A title far too long to be a hook here",
+    })
+    const text = basicHookText([long], "seed")
+    expect(text).toBe(basicHookText([long], "seed"))
+    const words = text.split(" ").length
+    expect(words).toBeGreaterThanOrEqual(3)
+    expect(words).toBeLessThanOrEqual(MAX_HOOK_WORDS)
+    expect(text).not.toContain("@")
+  })
+})

@@ -150,6 +150,7 @@ describe("editNames", () => {
       "voiceover",
     ])
     expect(editNames({ coldOpen: true, cuts: true })).toEqual(["coldOpen", "cuts"])
+    expect(editNames({ captions: true, hookText: { text: "" } })).toEqual(["captions", "hookText"])
     expect(editNames({})).toEqual([])
   })
 })
