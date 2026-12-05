@@ -6,6 +6,7 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
+import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome } from "@/lib/batch"
 import {
   ApiError,
   authErrorResponses,
@@ -14,12 +15,20 @@ import {
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
 import { videoResponse, videoResponses } from "@/lib/stream"
-import { viralId, type ViralFetch } from "@/lib/viral"
+import {
+  filterViral,
+  sortViral,
+  VIRAL_MIN_VIEWS,
+  VIRAL_SORTS,
+  viralId,
+  type ViralFetch,
+} from "@/lib/viral"
 import {
   deleteViral,
   findViral,
   listViral,
   startViralFetch,
+  stopViralFetch,
   viralAvailable,
   viralFetchState,
   writeViralStory,
@@ -66,23 +75,33 @@ const fetchSchema = z.object({
   failed: z.number().meta({ example: 0 }),
   finishedAt: z.string().nullable().meta({ format: "date-time", example: null }),
   saved: z.number().meta({ example: 9 }),
+  skipped: z.number().meta({ example: 4 }),
   startedAt: z
     .string()
     .nullable()
     .meta({ format: "date-time", example: "2026-12-05T10:00:00.000Z" }),
-  status: z.enum(["done", "idle", "running"]).meta({ example: "running" }),
+  status: z.enum(["done", "idle", "running", "stopped"]).meta({ example: "running" }),
 })
 
+const minViews = z.coerce.number().int().min(0).max(1_000_000_000)
+
 const listQuerySchema = z.object({
+  dir: z.enum(["asc", "desc"]).default("desc"),
+  minViews: minViews.default(0),
   page: z.coerce.number().int().min(1).max(10000).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(24),
   platform: z.enum(CLIP_PLATFORMS).optional(),
+  q: z.string().trim().max(100).optional(),
+  sort: z.enum(VIRAL_SORTS).default("views"),
 })
 
 const fetchBodySchema = z.object({
+  minViews: minViews.default(VIRAL_MIN_VIEWS),
   range: z.enum(VIRAL_RANGES).default("7d"),
   top: z.number().int().min(1).max(20).default(5),
 })
+
+const deleteBodySchema = batchInput({})
 
 const storyBodySchema = z.object({
   fresh: z.boolean().default(false),
@@ -135,7 +154,8 @@ export const viralRouter = new Hono<{
     "/",
     describeRoute({
       tags: ["Viral"],
-      description: "List the downloaded viral clips of the streamers you track, most viewed first",
+      description:
+        "List the downloaded viral clips of the streamers you track, most viewed first by default; narrow by platform, a views floor, or words in the title or streamer name",
       ...({
         "x-codeSamples": [
           {
@@ -166,9 +186,9 @@ const { data, error } = await unwrap(apiClient.v1.viral.$get({ query: {} }))`,
     }),
     sValidator("query", listQuerySchema, invalid),
     async (c) => {
-      const { page, perPage, platform } = c.req.valid("query")
+      const { dir, minViews, page, perPage, platform, q, sort } = c.req.valid("query")
       const all = viralAvailable() ? await listViral(c.get("user").id) : []
-      const rows = platform ? all.filter((row) => row.meta.platform === platform) : all
+      const rows = sortViral(filterViral(all, { minViews, platform, q }), sort, dir)
       const clips = rows
         .slice((page - 1) * perPage, page * perPage)
         .map((row) => toClip(row.fileKey, row.meta))
@@ -200,7 +220,7 @@ const { data, error } = await unwrap(apiClient.v1.viral.fetch.$get())`,
     describeRoute({
       tags: ["Viral"],
       description:
-        "Download the most viewed clips of every streamer you track, paused ones included. Runs in the background; a clip saved before is skipped",
+        "Download the most viewed clips of every streamer you track, paused ones included, leaving out any under minViews (10,000 by default). Runs in the background; a clip saved before is skipped",
       ...({
         "x-codeSamples": [
           {
@@ -209,7 +229,7 @@ const { data, error } = await unwrap(apiClient.v1.viral.fetch.$get())`,
             source: `import { apiClient, unwrap } from "@/lib/api/client"
 
 const { data, error } = await unwrap(
-  apiClient.v1.viral.fetch.$post({ json: { range: "7d", top: 5 } }),
+  apiClient.v1.viral.fetch.$post({ json: { minViews: 10000, range: "7d", top: 5 } }),
 )`,
           },
         ],
@@ -226,6 +246,68 @@ const { data, error } = await unwrap(
       if (!viralAvailable()) throw unavailable()
       const state = await startViralFetch(c.get("user").id, c.req.valid("json"))
       return c.json({ data: { fetch: toFetch(state) } })
+    },
+  )
+  .post(
+    "/fetch/stop",
+    describeRoute({
+      tags: ["Viral"],
+      description:
+        "Stop your running viral clip fetch. The clips it saved stay, and fetching again skips them, so it picks up where it stopped",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.viral.fetch.stop.$post())`,
+          },
+        ],
+      } as object),
+      responses: { ...fetchResponse, ...authErrorResponses },
+    }),
+    async (c) => c.json({ data: { fetch: toFetch(await stopViralFetch(c.get("user").id)) } }),
+  )
+  .post(
+    "/delete",
+    describeRoute({
+      tags: ["Viral"],
+      description:
+        "Delete downloaded viral clips by id, one outcome each. A later fetch downloads one again if it is still on top",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.viral.delete.$post({ json: { ids: [id] } }))`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: { "application/json": { schema: resolver(batchResponseSchema) } },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+      },
+    }),
+    sValidator("json", deleteBodySchema, invalid),
+    async (c) => {
+      if (!viralAvailable()) throw unavailable()
+      const userId = c.get("user").id
+      const results: BatchOutcome[] = []
+      for (const id of uniqueIds(c.req.valid("json").ids)) {
+        results.push(
+          (await deleteViral(userId, id))
+            ? { id, ok: true }
+            : refused(id, "NOT_FOUND", "This clip is already gone."),
+        )
+      }
+      return c.json({ data: { results } })
     },
   )
   .get(
@@ -295,43 +377,5 @@ const { data, error } = await unwrap(
       )
       if (!written) throw new ApiError(404, "NOT_FOUND", "Not found")
       return c.json({ data: { story: written.story, reason: written.reason } })
-    },
-  )
-  .delete(
-    "/:id",
-    describeRoute({
-      tags: ["Viral"],
-      description:
-        "Delete a downloaded viral clip. A later fetch downloads it again if it is still on top",
-      ...({
-        "x-codeSamples": [
-          {
-            lang: "typescript",
-            label: "hono/client",
-            source: `import { apiClient, unwrap } from "@/lib/api/client"
-
-const { data, error } = await unwrap(apiClient.v1.viral[":id"].$delete({ param: { id } }))`,
-          },
-        ],
-      } as object),
-      responses: {
-        200: {
-          description: "OK",
-          content: {
-            "application/json": {
-              schema: resolver(z.object({ data: z.object({ id: z.string() }) })),
-            },
-          },
-        },
-        ...authErrorResponses,
-        ...notFoundErrorResponses,
-      },
-    }),
-    async (c) => {
-      const id = c.req.param("id")
-      if (!viralAvailable() || !(await deleteViral(c.get("user").id, id))) {
-        throw new ApiError(404, "NOT_FOUND", "Not found")
-      }
-      return c.json({ data: { id } })
     },
   )

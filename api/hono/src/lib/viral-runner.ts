@@ -33,12 +33,16 @@ import {
 } from "@/lib/viral"
 import { errorSummary } from "@/lib/vods"
 
+type ViralRun = { abort: AbortController; done: Promise<void> }
+
 declare global {
   var viralAbort: AbortController | undefined
   var viralFetches: Map<string, ViralFetch> | undefined
+  var viralRuns: Map<string, ViralRun> | undefined
 }
 
 const fetches = (globalThis.viralFetches ??= new Map<string, ViralFetch>())
+const runs = (globalThis.viralRuns ??= new Map<string, ViralRun>())
 
 // The same gate as the recorder: downloading needs yt-dlp, a long-lived process, and a disk.
 export const viralAvailable = () => recorderAvailable()
@@ -64,45 +68,49 @@ const trackedChannels = (userId: string) =>
 
 export const viralFetchState = (userId: string) => fetches.get(userId) ?? idleFetch()
 
+export type FetchOptions = { minViews: number; range: ViralRange; top: number }
+
+// A stop kills the download under way, and a failure that only says so is not counted as one.
 const runFetch = async (
   state: ViralFetch,
   rows: { name: string; platform: "kick" | "twitch" | "youtube" }[],
-  options: { range: ViralRange; top: number },
+  options: FetchOptions,
+  signal: AbortSignal,
 ) => {
-  const signal = shutdownSignal()
   for (const row of rows) {
     if (signal.aborted) break
     state.current = `${row.platform}:${row.name}`
     try {
-      const clips = await listViralClips(
+      const listed = await listViralClips(
         { channel: row.name, kind: "live", platform: row.platform },
         { limit: options.top, range: options.range, signal },
       )
+      const clips = listed.filter((clip) => clip.views >= options.minViews)
+      state.skipped += listed.length - clips.length
       for (const clip of clips) {
         if (signal.aborted) break
         try {
           if (await saveViralClip(viralDir(), clip, signal)) state.saved += 1
         } catch (error) {
+          if (signal.aborted) break
           state.failed += 1
           state.error = `${clip.url}: ${errorSummary(error)}`
         }
       }
     } catch (error) {
+      if (signal.aborted) break
       state.failed += 1
       state.error = `${state.current}: ${errorSummary(error)}`
     }
-    state.channelsDone += 1
+    if (!signal.aborted) state.channelsDone += 1
   }
   state.current = null
   state.finishedAt = new Date()
-  state.status = "done"
+  state.status = signal.aborted ? "stopped" : "done"
 }
 
 // Downloads the top clips of every channel this person tracks, paused ones included. A second ask while one runs answers the running one.
-export const startViralFetch = async (
-  userId: string,
-  options: { range: ViralRange; top: number },
-) => {
+export const startViralFetch = async (userId: string, options: FetchOptions) => {
   const running = fetches.get(userId)
   if (running?.status === "running") return running
   const rows = await trackedChannels(userId)
@@ -113,12 +121,26 @@ export const startViralFetch = async (
     status: "running",
   }
   fetches.set(userId, state)
-  runFetch(state, rows, options).catch((error) => {
-    state.error = errorSummary(error)
-    state.finishedAt = new Date()
-    state.status = "done"
-  })
+  const abort = new AbortController()
+  const done = runFetch(state, rows, options, AbortSignal.any([shutdownSignal(), abort.signal]))
+    .catch((error) => {
+      state.error = errorSummary(error)
+      state.finishedAt = new Date()
+      state.status = "done"
+    })
+    .finally(() => runs.delete(userId))
+  runs.set(userId, { abort, done })
   return state
+}
+
+// Stops this person's running fetch and answers once it has: the clips it saved stay, the one it was downloading is removed, and the next fetch skips what is already saved, so fetching again picks up where it stopped.
+export const stopViralFetch = async (userId: string) => {
+  const run = runs.get(userId)
+  if (run) {
+    run.abort.abort()
+    await run.done
+  }
+  return viralFetchState(userId)
 }
 
 export const listViral = async (userId: string) =>

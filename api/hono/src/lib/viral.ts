@@ -9,9 +9,17 @@ export type ViralFetch = {
   failed: number
   finishedAt: Date | null
   saved: number
+  // Clips a streamer had on top that fell short of the views floor, so were not downloaded.
+  skipped: number
   startedAt: Date | null
-  status: "done" | "idle" | "running"
+  status: "done" | "idle" | "running" | "stopped"
 }
+
+// A clip under this many views has not gone viral, whatever its rank on a small channel.
+export const VIRAL_MIN_VIEWS = 10_000
+
+export const VIRAL_SORTS = ["createdAt", "savedAt", "views"] as const
+export type ViralSort = (typeof VIRAL_SORTS)[number]
 
 export const idleFetch = (): ViralFetch => ({
   channelsDone: 0,
@@ -21,6 +29,7 @@ export const idleFetch = (): ViralFetch => ({
   failed: 0,
   finishedAt: null,
   saved: 0,
+  skipped: 0,
   startedAt: null,
   status: "idle",
 })
@@ -53,6 +62,37 @@ export const trackedOnly = <T extends { meta: Pick<ViralMeta, "channel" | "platf
   return clips.filter((clip) =>
     tracked.has(channelKey({ name: clip.meta.channel, platform: clip.meta.platform })),
   )
+}
+
+type Listed = {
+  fileKey: string
+  meta: Pick<ViralMeta, "channel" | "createdAt" | "platform" | "savedAt" | "title" | "views">
+}
+
+// The clips someone is looking for: one platform, at least so many views, and every word they typed somewhere in the title or the streamer's name.
+export const filterViral = <T extends Listed>(
+  clips: T[],
+  { minViews = 0, platform, q = "" }: { minViews?: number; platform?: string; q?: string },
+) => {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  return clips.filter(({ meta }) => {
+    if (platform && meta.platform !== platform) return false
+    if (meta.views < minViews) return false
+    const text = `${meta.title} ${meta.channel}`.toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
+}
+
+// A clip with no date sorts last either way, and a tie falls back to the file key so a page never reshuffles.
+export const sortViral = <T extends Listed>(clips: T[], sort: ViralSort, dir: "asc" | "desc") => {
+  const valueOf = ({ meta }: T) => (sort === "views" ? meta.views : Date.parse(meta[sort] ?? ""))
+  const sign = dir === "asc" ? 1 : -1
+  return clips.toSorted((a, b) => {
+    const x = valueOf(a)
+    const y = valueOf(b)
+    if (Number.isNaN(x) !== Number.isNaN(y)) return Number.isNaN(x) ? 1 : -1
+    return (Number.isNaN(x) ? 0 : (x - y) * sign) || a.fileKey.localeCompare(b.fileKey)
+  })
 }
 
 export type StoryAnswer = Omit<ViralStory, "by" | "transcript">

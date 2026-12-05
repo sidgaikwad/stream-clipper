@@ -6,38 +6,50 @@ import {
   RiExternalLinkLine,
   RiQuillPenLine,
   RiRefreshLine,
+  RiStopCircleLine,
 } from "@remixicon/react"
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InferResponseType } from "hono/client"
 import * as React from "react"
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
+import { SearchInput } from "@/components/dashboard/search-input"
+import { SelectionBar, useSelection } from "@/components/dashboard/selection"
 import { PageHeader } from "@/components/shell/page-header"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { formatDuration, PLATFORM_LABELS } from "@/lib/clips"
 import { config } from "@/lib/config"
+import { deletedLine, deleteInBatches } from "@/lib/selection"
 import {
+  DEFAULT_MIN_VIEWS,
   fetchLine,
   formatViews,
   isRange,
+  MIN_VIEWS_LABELS,
   RANGE_LABELS,
   STORY_PARTS,
+  toMinViews,
+  toViralOrder,
+  VIRAL_ORDERS,
   type ViralRange,
 } from "@/lib/viral"
 
@@ -66,7 +78,17 @@ function Story({ story }: { story: NonNullable<ViralClip["story"]> }) {
   )
 }
 
-function ViralCard({ clip, onDelete }: { clip: ViralClip; onDelete: (clip: ViralClip) => void }) {
+function ViralCard({
+  clip,
+  onDelete,
+  onSelect,
+  selected,
+}: {
+  clip: ViralClip
+  onDelete: (clip: ViralClip) => void
+  onSelect: (id: string, on: boolean) => void
+  selected: boolean
+}) {
   const queryClient = useQueryClient()
   const write = useMutation({
     mutationFn: async (fresh: boolean) => {
@@ -98,6 +120,13 @@ function ViralCard({ clip, onDelete }: { clip: ViralClip; onDelete: (clip: Viral
           {clip.channel} · {formatViews(clip.views)}
           {clip.durationMs !== null && ` · ${formatDuration(clip.durationMs)}`}
         </CardDescription>
+        <CardAction>
+          <Checkbox
+            aria-label={`Select ${clip.title || clip.id}`}
+            checked={selected}
+            onCheckedChange={(checked) => onSelect(clip.id, checked)}
+          />
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -142,22 +171,39 @@ function ViralCard({ clip, onDelete }: { clip: ViralClip; onDelete: (clip: Viral
   )
 }
 
-// The clips that took off for the signed-in user's streamers: fetch the latest top ones, watch them, and have each one's story broken down into a template to reuse.
+// The clips that took off for the signed-in user's streamers: fetch the latest top ones over a views floor, find and sort them, watch them, delete what is not worth keeping, and have each one's story broken down into a template to reuse.
 export function ViralClips() {
   const queryClient = useQueryClient()
   const [platform, setPlatform] = React.useState<Platform | null>(null)
   const [range, setRange] = React.useState<ViralRange>("7d")
-  const [pendingDelete, setPendingDelete] = React.useState<ViralClip | null>(null)
+  const [minViews, setMinViews] = React.useState(DEFAULT_MIN_VIEWS)
+  const [order, setOrder] = React.useState(VIRAL_ORDERS[0][0])
+  const [search, setSearch] = React.useState("")
+  const q = useDebouncedValue(search.trim())
+  const [pendingDelete, setPendingDelete] = React.useState<string[] | null>(null)
+  const [selectingAll, setSelectingAll] = React.useState(false)
+  const selection = useSelection()
+  const { dir, sort } = toViralOrder(order)
+  const listKey = [...LIST_KEY, platform, minViews, q, sort, dir]
+
+  // A change of filter clears the picks, so a card no longer on screen is never deleted by surprise.
+  const filterKey = listKey.join("|")
+  const { clear } = selection
+  React.useEffect(() => clear(), [filterKey])
 
   const clips = useInfiniteQuery({
-    queryKey: [...LIST_KEY, platform],
+    queryKey: listKey,
     queryFn: async ({ pageParam }) => {
       const { data, error } = await unwrap(
         apiClient.v1.viral.$get({
           query: {
+            dir,
+            minViews: `${minViews}`,
             page: `${pageParam}`,
             perPage: `${PER_PAGE}`,
             platform: platform ? platform : undefined,
+            q: q ? q : undefined,
+            sort,
           },
         }),
       )
@@ -178,15 +224,18 @@ export function ViralClips() {
     refetchInterval: (query) => (query.state.data?.status === "running" ? FETCH_REFRESH_MS : false),
   })
 
-  // A fetch that was seen running and is now done refreshes the grid once and says how it went.
+  // A fetch that was seen running and has now finished or been stopped refreshes the grid once and says how it went.
   const wasRunning = React.useRef(false)
   React.useEffect(() => {
     const state = fetchState.data
     if (!state) return
     if (state.status === "running") wasRunning.current = true
-    else if (wasRunning.current && state.status === "done") {
+    else if (wasRunning.current && (state.status === "done" || state.status === "stopped")) {
       wasRunning.current = false
-      toast.add({ title: fetchLine(state), type: state.failed ? "warning" : "success" })
+      toast.add({
+        title: fetchLine(state),
+        type: state.failed ? "warning" : state.status === "stopped" ? "info" : "success",
+      })
       void queryClient.invalidateQueries({ queryKey: LIST_KEY })
     }
   }, [fetchState.data, queryClient])
@@ -194,7 +243,7 @@ export function ViralClips() {
   const startFetch = useMutation({
     mutationFn: async () => {
       const { data, error } = await unwrap(
-        apiClient.v1.viral.fetch.$post({ json: { range, top: 5 } }),
+        apiClient.v1.viral.fetch.$post({ json: { minViews, range, top: 5 } }),
       )
       if (error) throw new Error(error.message)
       return data.fetch
@@ -203,21 +252,53 @@ export function ViralClips() {
     onSuccess: (state) => queryClient.setQueryData(FETCH_KEY, state),
   })
 
-  const remove = useMutation({
-    mutationFn: async (clip: ViralClip) => {
-      const { error } = await unwrap(apiClient.v1.viral[":id"].$delete({ param: { id: clip.id } }))
+  const stopFetch = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await unwrap(apiClient.v1.viral.fetch.stop.$post())
       if (error) throw new Error(error.message)
+      return data.fetch
     },
     onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (state) => queryClient.setQueryData(FETCH_KEY, state),
+  })
+
+  const remove = useMutation({
+    mutationFn: (ids: string[]) =>
+      deleteInBatches(ids, (group) =>
+        unwrap(apiClient.v1.viral.delete.$post({ json: { ids: group } })),
+      ),
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: (tally) =>
+      toast.add({ title: deletedLine(tally, "clip"), type: tally.failed ? "warning" : "success" }),
     onSettled: async () => {
       setPendingDelete(null)
+      selection.clear()
       await queryClient.invalidateQueries({ queryKey: LIST_KEY })
     },
   })
 
+  // Every clip the filters match, not just the pages loaded so far, so delete-all reaches them all.
+  const selectAll = async () => {
+    setSelectingAll(true)
+    try {
+      let data = clips.data
+      let more = clips.hasNextPage
+      while (more) {
+        const next = await clips.fetchNextPage()
+        data = next.data
+        more = next.hasNextPage
+      }
+      selection.replace(data?.pages.flatMap((page) => page.clips.map((clip) => clip.id)) ?? [])
+    } finally {
+      setSelectingAll(false)
+    }
+  }
+
   const rows = clips.data ? clips.data.pages.flatMap((page) => page.clips) : []
   const total = clips.data ? clips.data.pages[0].total : 0
   const running = fetchState.data?.status === "running"
+  const floorLabel = MIN_VIEWS_LABELS.find(([floor]) => floor === minViews)?.[1] ?? ""
+  const filtered = Boolean(platform || q || minViews)
 
   return (
     <>
@@ -244,20 +325,36 @@ export function ViralClips() {
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            <Button disabled={running || startFetch.isPending} onClick={() => startFetch.mutate()}>
-              {running || startFetch.isPending ? <Spinner /> : <RiDownloadCloudLine />}
-              Fetch top clips
-            </Button>
+            {running ? (
+              <Button
+                variant="outline"
+                disabled={stopFetch.isPending}
+                onClick={() => stopFetch.mutate()}
+              >
+                {stopFetch.isPending ? <Spinner /> : <RiStopCircleLine />}
+                Stop
+              </Button>
+            ) : (
+              <Button disabled={startFetch.isPending} onClick={() => startFetch.mutate()}>
+                {startFetch.isPending ? <Spinner /> : <RiDownloadCloudLine />}
+                Fetch top clips
+              </Button>
+            )}
           </>
         }
       />
       {running && fetchState.data && (
         <Alert className="mb-6">
-          <AlertTitle>Fetching the top 5 of each streamer you track</AlertTitle>
+          <Spinner />
+          <AlertTitle>
+            Fetching the top 5 of each streamer you track
+            {minViews ? `, ${floorLabel} only` : ""}
+          </AlertTitle>
           <AlertDescription>{fetchLine(fetchState.data)}</AlertDescription>
         </Alert>
       )}
       <div className="mb-6 flex flex-wrap items-center gap-2">
+        <SearchInput label="Search titles and streamers" value={search} onChange={setSearch} />
         <ToggleGroup
           aria-label="Platform"
           variant="outline"
@@ -274,6 +371,28 @@ export function ViralClips() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <NativeSelect
+          aria-label="Views floor"
+          value={`${minViews}`}
+          onChange={(event) => setMinViews(toMinViews(event.target.value))}
+        >
+          {MIN_VIEWS_LABELS.map(([floor, label]) => (
+            <NativeSelectOption key={floor} value={`${floor}`}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <NativeSelect
+          aria-label="Sort"
+          value={order}
+          onChange={(event) => setOrder(event.target.value)}
+        >
+          {VIRAL_ORDERS.map(([value, label]) => (
+            <NativeSelectOption key={value} value={value}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
       </div>
       {clips.isPending ? (
         <div className="flex flex-1 items-center justify-center">
@@ -289,11 +408,11 @@ export function ViralClips() {
       ) : rows.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>
-              {platform ? `No ${PLATFORM_LABELS[platform]} viral clips` : "No viral clips yet"}
-            </EmptyTitle>
+            <EmptyTitle>{filtered ? "No viral clips match" : "No viral clips yet"}</EmptyTitle>
             <EmptyDescription>
-              Fetch top clips downloads the most viewed clips of every streamer you track.
+              {filtered
+                ? "Try another search, platform or views floor."
+                : "Fetch top clips downloads the most viewed clips of every streamer you track."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -301,7 +420,13 @@ export function ViralClips() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((clip) => (
-              <ViralCard key={clip.id} clip={clip} onDelete={setPendingDelete} />
+              <ViralCard
+                key={clip.id}
+                clip={clip}
+                onDelete={(picked) => setPendingDelete([picked.id])}
+                onSelect={selection.toggle}
+                selected={selection.ids.has(clip.id)}
+              />
             ))}
           </div>
           {clips.hasNextPage && (
@@ -316,11 +441,20 @@ export function ViralClips() {
               </Button>
             </div>
           )}
+          <SelectionBar
+            count={selection.ids.size}
+            deleting={remove.isPending}
+            onCancel={selection.clear}
+            onDelete={() => setPendingDelete([...selection.ids])}
+            onSelectAll={() => void selectAll()}
+            selectingAll={selectingAll}
+            total={total}
+          />
         </>
       )}
       <ConfirmDialog
         action="Delete"
-        description="The video and its story are removed from disk. A later fetch downloads it again if it is still on top."
+        description="The videos and their stories are removed from disk. A later fetch downloads one again if it is still on top."
         onConfirm={() => {
           if (pendingDelete) remove.mutate(pendingDelete)
         }}
@@ -330,7 +464,9 @@ export function ViralClips() {
         open={pendingDelete !== null}
         pending={remove.isPending}
         title={
-          pendingDelete ? `Delete "${pendingDelete.title || pendingDelete.id}"?` : "Delete clip?"
+          pendingDelete?.length === 1
+            ? `Delete ${rows.find((clip) => clip.id === pendingDelete[0])?.title || "this clip"}?`
+            : `Delete ${pendingDelete?.length ?? 0} clips?`
         }
         variant="destructive"
       />
