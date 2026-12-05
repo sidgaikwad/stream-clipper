@@ -38,6 +38,12 @@ describe("spikeLabel", () => {
       "Chat 20.0x busier than normal",
     )
   })
+
+  test("gives the views of a clip added from Viral clips", () => {
+    expect(spikeLabel({ signal: "viral", spikeBaseline: 0, spikeValue: 1_234_567 })).toBe(
+      "From Viral clips, 1.2M views",
+    )
+  })
 })
 
 describe("sourceLink", () => {
@@ -45,6 +51,12 @@ describe("sourceLink", () => {
     expect(
       sourceLink({ sourceOffsetMs: 1_286_000, sourceUrl: "https://www.youtube.com/watch?v=abc" }),
     ).toEqual({ href: "https://www.youtube.com/watch?v=abc&t=1286s", label: "Source at 21:26" })
+  })
+
+  test("links a clip from Viral clips to its original as it is", () => {
+    expect(
+      sourceLink({ sourceOffsetMs: null, sourceUrl: "https://www.twitch.tv/pokimane/clip/x" }),
+    ).toEqual({ href: "https://www.twitch.tv/pokimane/clip/x", label: "Original" })
   })
 
   test("answers nothing for a live clip", () => {

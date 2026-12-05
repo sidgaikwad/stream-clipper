@@ -69,6 +69,34 @@ const invalid = (result: { success: boolean; error?: unknown }) => {
   }
 }
 
+const clipColumns = {
+  channelId: clip.channelId,
+  channelName: clip.channelName,
+  createdAt: clip.createdAt,
+  durationMs: clip.durationMs,
+  id: clip.id,
+  platform: clip.platform,
+  reviewReason: clip.reviewReason,
+  reviewScore: clip.reviewScore,
+  reviewTitle: clip.reviewTitle,
+  signal: clip.signal,
+  sourceOffsetMs: clip.sourceOffsetMs,
+  sourceUrl: clip.sourceUrl,
+  spikeBaseline: clip.spikeBaseline,
+  spikeValue: clip.spikeValue,
+  startedAt: clip.startedAt,
+}
+
+const clipsInShorts = async () => new Set((await shortClips()).flatMap((short) => short.clipIds))
+
+type ClipRow = Pick<typeof clip.$inferSelect, keyof typeof clipColumns>
+
+// inShort in its A to Z place among the row's own fields.
+const withInShort = (
+  { channelId, channelName, createdAt, durationMs, id, ...rest }: ClipRow,
+  inShorts: Set<string>,
+) => ({ channelId, channelName, createdAt, durationMs, id, inShort: inShorts.has(id), ...rest })
+
 // Unset wherever clips are not on this machine's disk, and then nothing here can reach a file.
 const clipsDir = () => {
   if (!env.CLIPS_DIR) throw new ApiError(404, "NOT_FOUND", "CLIPS_DIR is not set on this server")
@@ -132,23 +160,7 @@ const { data, error } = await unwrap(
 
       const [rows, total] = await Promise.all([
         db
-          .select({
-            channelId: clip.channelId,
-            channelName: clip.channelName,
-            createdAt: clip.createdAt,
-            durationMs: clip.durationMs,
-            id: clip.id,
-            platform: clip.platform,
-            reviewReason: clip.reviewReason,
-            reviewScore: clip.reviewScore,
-            reviewTitle: clip.reviewTitle,
-            signal: clip.signal,
-            sourceOffsetMs: clip.sourceOffsetMs,
-            sourceUrl: clip.sourceUrl,
-            spikeBaseline: clip.spikeBaseline,
-            spikeValue: clip.spikeValue,
-            startedAt: clip.startedAt,
-          })
+          .select(clipColumns)
           .from(clip)
           .where(where)
           .orderBy(
@@ -160,16 +172,8 @@ const { data, error } = await unwrap(
         db.$count(clip, where),
       ])
 
-      const inShorts = new Set((await shortClips()).flatMap((short) => short.clipIds))
-      const clips = rows.map(({ channelId, channelName, createdAt, durationMs, id, ...rest }) => ({
-        channelId,
-        channelName,
-        createdAt,
-        durationMs,
-        id,
-        inShort: inShorts.has(id),
-        ...rest,
-      }))
+      const inShorts = await clipsInShorts()
+      const clips = rows.map((row) => withInShort(row, inShorts))
       const data = { clips, ...paging({ page, perPage, total }) }
       return c.json({ data })
     },
@@ -266,6 +270,45 @@ const { data, error } = await unwrap(apiClient.v1.clips.delete.$post({ json: { i
         deleted.has(id) ? { id, ok: true } : refused(id, "NOT_FOUND", "This clip is already gone."),
       )
       return c.json({ data: { results } })
+    },
+  )
+  .get(
+    "/:id",
+    describeRoute({
+      tags: ["Clips"],
+      description: "One of your clips, as the list shows it",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.clips[":id"].$get({ param: { id } }))`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ clip: clipSchema }) })),
+            },
+          },
+        },
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    async (c) => {
+      const [row] = await db
+        .select(clipColumns)
+        .from(clip)
+        .where(and(eq(clip.id, c.req.param("id")), eq(clip.userId, c.get("user").id)))
+        .limit(1)
+      if (!row) throw new ApiError(404, "NOT_FOUND", "Not found")
+      return c.json({ data: { clip: withInShort(row, await clipsInShorts()) } })
     },
   )
   .get(

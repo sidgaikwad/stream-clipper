@@ -50,6 +50,43 @@ export const viralFolderOf = (id: string) => {
   return folder.split("/").some((part) => /^\.+$/.test(part)) ? null : folder
 }
 
+// Where a viral clip is copied under the clips root to be edited: a stream folder of its own, then its id, the <stream>/<time>/clip.mp4 shape a clip delete knows how to remove.
+export const viralClipKey = (folder: string) => {
+  const [platform, channel, id] = folder.split("/")
+  return `viral-${platform}-${channel}/${id}/clip.mp4`
+}
+
+// The clip row over a viral clip's copy. It has no spike, so its views stand in, and no wall-clock moment, so the edit planner never pairs it with a live clip; the platform's title names it and its link goes back to the original.
+export const viralClipValues = ({
+  channelId,
+  durationMs,
+  fileKey,
+  meta,
+  userId,
+}: {
+  channelId: string | null
+  durationMs: number
+  fileKey: string
+  meta: Pick<ViralMeta, "channel" | "platform" | "title" | "url" | "views">
+  userId: string
+}) => ({
+  channelId,
+  channelName: meta.channel,
+  durationMs,
+  fileKey,
+  platform: meta.platform,
+  reviewReason: null,
+  reviewScore: null,
+  reviewTitle: meta.title.trim() ? meta.title.trim() : null,
+  signal: "viral" as const,
+  sourceOffsetMs: null,
+  sourceUrl: meta.url,
+  spikeBaseline: 0,
+  spikeValue: meta.views,
+  startedAt: null,
+  userId,
+})
+
 const channelKey = ({ name, platform }: { name: string; platform: string }) =>
   `${platform}:${name.toLowerCase()}`
 

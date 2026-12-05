@@ -10,6 +10,7 @@ import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome 
 import {
   ApiError,
   authErrorResponses,
+  conflictErrorResponses,
   notFoundErrorResponses,
   validationErrorResponses,
 } from "@/lib/error"
@@ -24,6 +25,7 @@ import {
   type ViralFetch,
 } from "@/lib/viral"
 import {
+  addViralClip,
   deleteViral,
   findViral,
   listViral,
@@ -322,6 +324,58 @@ const { data, error } = await unwrap(apiClient.v1.viral.delete.$post({ json: { i
       const found = viralAvailable() ? await findViral(c.get("user").id, c.req.param("id")) : null
       if (!found) throw new ApiError(404, "NOT_FOUND", "Not found")
       return videoResponse(c, Bun.file(found.video))
+    },
+  )
+  .post(
+    "/:id/clip",
+    describeRoute({
+      tags: ["Viral"],
+      description:
+        "Add a viral clip to your clips, so the Shorts editor can make it into a Short of yours. Copies the video into the clips folder and answers the new clip's id; safe to repeat, since a clip added already answers the same id with created false",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.viral[":id"].clip.$post({ param: { id } }))`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(
+                z.object({
+                  data: z.object({
+                    clipId: z.string().meta({ example: "9a1d6f0e-0c1b-4a53-8d0c-1f5f1c1f7a22" }),
+                    created: z.boolean().meta({ example: true }),
+                  }),
+                }),
+              ),
+            },
+          },
+        },
+        ...authErrorResponses,
+        ...conflictErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    async (c) => {
+      if (!viralAvailable()) throw unavailable()
+      const added = await addViralClip(c.get("user").id, c.req.param("id"))
+      if (added === "gone") throw new ApiError(404, "NOT_FOUND", "Not found")
+      if (added === "unreadable") {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "This clip's length could not be read. Delete it and fetch it again.",
+        )
+      }
+      return c.json({ data: added })
     },
   )
   .post(

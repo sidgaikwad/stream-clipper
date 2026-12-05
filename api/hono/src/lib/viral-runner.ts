@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -11,10 +11,11 @@ import {
   type ViralRange,
   type ViralStory,
 } from "@packages/clipper"
-import { channel, db } from "@packages/db"
+import { channel, clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
-import { asc, eq } from "drizzle-orm"
+import { and, asc, eq, sql } from "drizzle-orm"
 
+import { clipPath } from "@/lib/clips"
 import { recorderAvailable } from "@/lib/recorder"
 import { whyNoAi } from "@/lib/short-copy"
 import { modelsDir } from "@/lib/short-runner"
@@ -26,6 +27,8 @@ import {
   storyPrompt,
   trackedOnly,
   transcriptText,
+  viralClipKey,
+  viralClipValues,
   viralFolderOf,
   viralStorySchema,
   type StoryAnswer,
@@ -157,7 +160,57 @@ export const findViral = async (userId: string, id: string) => {
   const meta = (await metaFile.json().catch(() => null)) as ViralMeta | null
   if (!meta) return undefined
   const [owned] = trackedOnly([{ meta }], await trackedChannels(userId))
-  return owned ? { dir, meta, video } : undefined
+  return owned ? { dir, folder, meta, video } : undefined
+}
+
+export type AddedViralClip = { clipId: string; created: boolean } | "gone" | "unreadable"
+
+// Copies one of this person's viral clips into the clips folder and gives them a clip row over the copy, so the Shorts editor can use it like any clip. Safe to repeat: the copy is made once, and the row already there is answered.
+export const addViralClip = async (userId: string, id: string): Promise<AddedViralClip> => {
+  const found = await findViral(userId, id)
+  const root = env.CLIPS_DIR
+  if (!found || !root) return "gone"
+  if (found.meta.durationMs === null) return "unreadable"
+  const fileKey = viralClipKey(found.folder)
+  const path = clipPath(root, fileKey)
+  if (!path) return "gone"
+  if (!(await Bun.file(path).exists())) {
+    await mkdir(dirname(path), { recursive: true })
+    // Written beside it and renamed, so a copy cut short is never taken for a whole one.
+    const part = `${path}.part`
+    await Bun.write(part, Bun.file(found.video))
+    await rename(part, path)
+  }
+  const [tracked] = await db
+    .select({ id: channel.id })
+    .from(channel)
+    .where(
+      and(
+        eq(channel.userId, userId),
+        eq(channel.platform, found.meta.platform),
+        eq(sql`lower(${channel.name})`, found.meta.channel.toLowerCase()),
+      ),
+    )
+    .limit(1)
+  const values = viralClipValues({
+    channelId: tracked ? tracked.id : null,
+    durationMs: found.meta.durationMs,
+    fileKey,
+    meta: found.meta,
+    userId,
+  })
+  const [inserted] = await db
+    .insert(clip)
+    .values(values)
+    .onConflictDoNothing({ target: [clip.userId, clip.fileKey] })
+    .returning({ id: clip.id })
+  if (inserted) return { clipId: inserted.id, created: true }
+  const [existing] = await db
+    .select({ id: clip.id })
+    .from(clip)
+    .where(and(eq(clip.userId, userId), eq(clip.fileKey, fileKey)))
+    .limit(1)
+  return existing ? { clipId: existing.id, created: false } : "gone"
 }
 
 export const deleteViral = async (userId: string, id: string) => {

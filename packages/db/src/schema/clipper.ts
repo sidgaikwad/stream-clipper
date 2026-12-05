@@ -14,7 +14,7 @@ import { user } from "@/schema/auth"
 
 // Typed in TypeScript only: the columns stay plain text, so a new platform or signal needs no migration.
 export const CLIP_PLATFORMS = ["kick", "twitch", "youtube"] as const
-export const CLIP_SIGNALS = ["audio", "chat"] as const
+export const CLIP_SIGNALS = ["audio", "chat", "viral"] as const
 
 // jsonb handed to Bun's SQL client as it is. Drizzle's own jsonb stringifies the value first and Bun encodes that string again, so the column would hold a JSON string instead of the object.
 const json = <T>(name: string) =>
@@ -74,10 +74,11 @@ export const clip = pgTable(
     // Both null for a live clip: the past stream the clip came from, and where in it the clip starts.
     sourceUrl: text("source_url"),
     sourceOffsetMs: integer("source_offset_ms"),
+    // A viral clip added from the Viral clips page has no spike: its views stand in as the value, over a baseline of 0.
     signal: text("signal", { enum: CLIP_SIGNALS }).notNull(),
     spikeBaseline: doublePrecision("spike_baseline").notNull(),
     spikeValue: doublePrecision("spike_value").notNull(),
-    // All three null until the AI has rated the clip.
+    // All three null until the AI has rated the clip; a viral clip keeps its platform title, unrated.
     reviewReason: text("review_reason"),
     reviewScore: integer("review_score"),
     reviewTitle: text("review_title"),

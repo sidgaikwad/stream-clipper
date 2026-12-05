@@ -6,10 +6,12 @@ import {
   RiExternalLinkLine,
   RiQuillPenLine,
   RiRefreshLine,
+  RiScissorsCutLine,
   RiStopCircleLine,
 } from "@remixicon/react"
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InferResponseType } from "hono/client"
+import { useRouter } from "next/navigation"
 import * as React from "react"
 
 import { ConfirmDialog } from "@/components/common/confirm-dialog"
@@ -38,6 +40,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { formatDuration, PLATFORM_LABELS } from "@/lib/clips"
 import { config } from "@/lib/config"
+import { clipEditorHref } from "@/lib/edit-plans"
 import { deletedLine, deleteInBatches } from "@/lib/selection"
 import {
   DEFAULT_MIN_VIEWS,
@@ -90,6 +93,22 @@ function ViralCard({
   selected: boolean
 }) {
   const queryClient = useQueryClient()
+  const router = useRouter()
+  // Copies the clip into the clips, then opens the Shorts editor with it put in.
+  const edit = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await unwrap(
+        apiClient.v1.viral[":id"].clip.$post({ param: { id: clip.id } }),
+      )
+      if (error) throw new Error(error.message)
+      return data
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSuccess: async ({ clipId }) => {
+      await queryClient.invalidateQueries({ queryKey: ["clips"] })
+      router.push(clipEditorHref(clipId))
+    },
+  })
   const write = useMutation({
     mutationFn: async (fresh: boolean) => {
       const { data, error } = await unwrap(
@@ -139,33 +158,48 @@ function ViralCard({
         </div>
         {clip.story && <Story story={clip.story} />}
       </CardContent>
-      <CardFooter className="mt-auto flex flex-wrap gap-2 pb-4">
-        <Button
-          variant={clip.story ? "outline" : "default"}
-          size="sm"
-          disabled={write.isPending}
-          onClick={() => write.mutate(Boolean(clip.story))}
-        >
-          {write.isPending ? <Spinner /> : clip.story ? <RiRefreshLine /> : <RiQuillPenLine />}
-          {write.isPending ? "Writing" : clip.story ? "Write again" : "Break it down"}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          render={<a href={clip.url} target="_blank" rel="noreferrer" />}
-        >
-          <RiExternalLinkLine />
-          Original
-        </Button>
-        <Button
-          aria-label={`Delete ${clip.title || clip.id}`}
-          variant="ghost"
-          size="icon-sm"
-          className="ml-auto"
-          onClick={() => onDelete(clip)}
-        >
-          <RiDeleteBinLine />
-        </Button>
+      <CardFooter className="mt-auto flex flex-col gap-2 pb-4">
+        <div className="flex w-full flex-wrap gap-2">
+          <Button
+            variant={clip.story ? "outline" : "default"}
+            size="sm"
+            className="grow"
+            disabled={write.isPending}
+            onClick={() => write.mutate(Boolean(clip.story))}
+          >
+            {write.isPending ? <Spinner /> : clip.story ? <RiRefreshLine /> : <RiQuillPenLine />}
+            {write.isPending ? "Writing" : clip.story ? "Write again" : "Break it down"}
+          </Button>
+          <Button
+            variant={clip.story ? "default" : "outline"}
+            size="sm"
+            className="grow"
+            disabled={edit.isPending || edit.isSuccess}
+            onClick={() => edit.mutate()}
+          >
+            {edit.isPending || edit.isSuccess ? <Spinner /> : <RiScissorsCutLine />}
+            Edit in Shorts
+          </Button>
+        </div>
+        <div className="flex w-full items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            render={<a href={clip.url} target="_blank" rel="noreferrer" />}
+          >
+            <RiExternalLinkLine />
+            Original
+          </Button>
+          <Button
+            aria-label={`Delete ${clip.title || clip.id}`}
+            variant="ghost"
+            size="icon-sm"
+            className="ml-auto"
+            onClick={() => onDelete(clip)}
+          >
+            <RiDeleteBinLine />
+          </Button>
+        </div>
       </CardFooter>
     </Card>
   )

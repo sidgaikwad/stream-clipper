@@ -47,6 +47,7 @@ import { apiClient, unwrap } from "@/lib/api/client"
 import { clipTitle, formatDuration, PLATFORM_LABELS } from "@/lib/clips"
 import { config } from "@/lib/config"
 import {
+  clipDraft,
   draftFrom,
   PLAN_KEY,
   type DraftClip,
@@ -278,19 +279,44 @@ function EntryRow({
   )
 }
 
-// Where the editor starts: blank, filled in from a suggestion, or blank because the suggestion asked for is gone.
-type Start = { draft: ShortDraft; suggestion: EditSuggestion } | { missing: true } | null
+// Where the editor starts: blank, filled in from a suggestion, holding one clip, or blank because what was asked for is gone.
+type Start =
+  | { draft: ShortDraft; from: "clip"; signal: string }
+  | { draft: ShortDraft; from: "suggestion"; suggestion: EditSuggestion }
+  | { missing: "clip" | "suggestion" }
+  | null
 
-// What a suggestion opened in the editor says that the editor has no field for yet: the hook on screen, the thumbnail text and, outside a countdown, a voice line per clip.
-function SuggestionNote({ start }: { start: Start }) {
+// What the editor was started from. For a suggestion, what it says that the editor has no field for yet: the hook on screen, the thumbnail text and, outside a countdown, a voice line per clip.
+function StartNote({ start }: { start: Start }) {
   if (!start) return null
   if ("missing" in start) {
-    return (
+    return start.missing === "clip" ? (
+      <Alert className="mb-8">
+        <AlertTitle>That clip is gone</AlertTitle>
+        <AlertDescription>
+          It was deleted, or is not one of yours. Add it again from{" "}
+          <Link href="/dashboard/viral">Viral clips</Link>, or pick one below.
+        </AlertDescription>
+      </Alert>
+    ) : (
       <Alert className="mb-8">
         <AlertTitle>That suggestion is gone</AlertTitle>
         <AlertDescription>
           A newer plan replaced it, or one of its clips was deleted. Pick another on{" "}
           <Link href="/dashboard/suggestions">Suggestions</Link>.
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  if (start.from === "clip") {
+    if (start.signal !== "viral") return null
+    return (
+      <Alert className="mb-8">
+        <AlertTitle>Added from Viral clips</AlertTitle>
+        <AlertDescription>
+          It is in your clips now. Make it yours: pick a template, set where it starts, add hook
+          text, captions and a voiceover, then render. The finished Short shows up under Your
+          Shorts, ready to download or post.
         </AlertDescription>
       </Alert>
     )
@@ -313,8 +339,8 @@ function SuggestionNote({ start }: { start: Start }) {
   )
 }
 
-// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan.
-export function ShortEditor({ suggestionId }: { suggestionId?: string }) {
+// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip.
+export function ShortEditor({ clipId, suggestionId }: { clipId?: string; suggestionId?: string }) {
   const plan = useQuery({
     enabled: Boolean(suggestionId),
     queryFn: async () => {
@@ -324,16 +350,33 @@ export function ShortEditor({ suggestionId }: { suggestionId?: string }) {
     },
     queryKey: PLAN_KEY,
   })
-  if (suggestionId && plan.isPending) return <Spinner />
-  const suggestion = suggestionId
-    ? plan.data?.suggestions.find((item) => item.id === suggestionId)
-    : undefined
-  const start: Start = !suggestionId
-    ? null
-    : suggestion
-      ? { draft: draftFrom(suggestion), suggestion }
-      : { missing: true }
-  return <Editor key={suggestionId ?? "blank"} start={start} />
+  const opened = useQuery({
+    enabled: Boolean(clipId && !suggestionId),
+    queryFn: async () => {
+      if (!clipId) return null
+      const { data, error } = await unwrap(
+        apiClient.v1.clips[":id"].$get({ param: { id: clipId } }),
+      )
+      return error ? null : data.clip
+    },
+    queryKey: ["clips", "short-editor", clipId],
+  })
+  if (suggestionId) {
+    if (plan.isPending) return <Spinner />
+    const suggestion = plan.data?.suggestions.find((item) => item.id === suggestionId)
+    const start: Start = suggestion
+      ? { draft: draftFrom(suggestion), from: "suggestion", suggestion }
+      : { missing: "suggestion" }
+    return <Editor key={`suggestion:${suggestionId}`} start={start} />
+  }
+  if (clipId) {
+    if (opened.isPending) return <Spinner />
+    const start: Start = opened.data
+      ? { draft: clipDraft(opened.data), from: "clip", signal: opened.data.signal }
+      : { missing: "clip" }
+    return <Editor key={`clip:${clipId}`} start={start} />
+  }
+  return <Editor key="blank" start={null} />
 }
 
 function Editor({ start }: { start: Start }) {
@@ -342,7 +385,10 @@ function Editor({ start }: { start: Start }) {
   const [template, setTemplate] = React.useState<ShortTemplateId>(draft ? draft.template : "float")
   const [entries, setEntries] = React.useState<Entry[]>(draft ? draft.entries : [])
   const [title, setTitle] = React.useState(draft ? draft.title : suggestedTitle("float", 0))
-  const [titleEdited, setTitleEdited] = React.useState(Boolean(draft))
+  // A draft whose title is the one the template would suggest keeps following it.
+  const [titleEdited, setTitleEdited] = React.useState(
+    draft ? draft.title !== suggestedTitle(draft.template, draft.entries.length) : false,
+  )
   // Null until typed, so it follows the template's own length.
   const [secondsSet, setSeconds] = React.useState<number | null>(null)
   const [background, setBackground] = React.useState("")
@@ -531,7 +577,7 @@ function Editor({ start }: { start: Start }) {
         title="Shorts"
         description="Turn your clips into a vertical video from a template, ready for Shorts, TikTok or Reels."
       />
-      <SuggestionNote start={start} />
+      <StartNote start={start} />
       <section aria-labelledby="template-heading" className="mb-8">
         <h2 id="template-heading" className="mb-3 font-medium">
           1. Pick a template
