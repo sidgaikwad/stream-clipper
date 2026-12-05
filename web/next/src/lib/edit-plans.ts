@@ -2,7 +2,7 @@ import type { InferResponseType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 import { formatDuration } from "@/lib/clips"
-import { templateOf, type ShortTemplateId } from "@/lib/shorts"
+import { suggestedTitle, templateOf, type ShortTemplateId } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 
 export type EditPlan = NonNullable<
@@ -28,6 +28,10 @@ export const EDITOR_PATH = "/dashboard/shorts"
 // The editor, filled in from one suggestion of the last plan.
 export const editorHref = (suggestionId: string) =>
   `${EDITOR_PATH}?suggestion=${encodeURIComponent(suggestionId)}`
+
+// The editor, started with one clip already in it.
+export const clipEditorHref = (clipId: string) =>
+  `${EDITOR_PATH}?clip=${encodeURIComponent(clipId)}`
 
 // Where a clip's part starts, as the editor shows it.
 export const startLabel = (startSeconds: number | null) =>
@@ -99,5 +103,22 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
       suggestion.voiceover.outro ||
       suggestion.voiceover.places.some(Boolean),
     ),
+  }
+}
+
+// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, with the title and every edit left for the person to make their own.
+export function clipDraft(clip: DraftClip): ShortDraft {
+  const template: ShortTemplateId = "full"
+  return {
+    captions: false,
+    cuts: false,
+    entries: [{ clip, label: clip.channelName.replace(/^@/, ""), start: null }],
+    hook: "",
+    intro: "",
+    outro: "",
+    places: [],
+    template,
+    title: suggestedTitle(template, 1),
+    voiceover: false,
   }
 }

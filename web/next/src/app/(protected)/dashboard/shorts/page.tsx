@@ -1,16 +1,19 @@
 import { ShortEditor } from "@/components/dashboard/short-editor"
 import { PageShell } from "@/components/shell/page-shell"
 
-// ?suggestion=<id> opens the editor filled in from that suggestion on the Suggestions page.
+const one = (value: string | string[] | undefined) =>
+  typeof value === "string" ? value : undefined
+
+// ?suggestion=<id> opens the editor filled in from that suggestion on the Suggestions page; ?clip=<id> opens it holding that clip, as Edit in Shorts on Viral clips does.
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ suggestion?: string | string[] }>
+  searchParams: Promise<{ clip?: string | string[]; suggestion?: string | string[] }>
 }) {
-  const { suggestion } = await searchParams
+  const { clip, suggestion } = await searchParams
   return (
     <PageShell className="flex flex-1 flex-col">
-      <ShortEditor suggestionId={typeof suggestion === "string" ? suggestion : undefined} />
+      <ShortEditor clipId={one(clip)} suggestionId={one(suggestion)} />
     </PageShell>
   )
 }

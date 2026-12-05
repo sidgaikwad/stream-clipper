@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  clipDraft,
+  clipEditorHref,
   draftFrom,
   editorHref,
   KIND_LABELS,
@@ -57,6 +59,38 @@ describe("editorHref", () => {
   test("opens the Shorts editor on one suggestion", () => {
     expect(editorHref("5f1c1f7a")).toBe("/dashboard/shorts?suggestion=5f1c1f7a")
     expect(editorHref("a b")).toBe("/dashboard/shorts?suggestion=a%20b")
+  })
+})
+
+describe("clipEditorHref", () => {
+  test("opens the Shorts editor holding one clip", () => {
+    expect(clipEditorHref("9a1d6f0e")).toBe("/dashboard/shorts?clip=9a1d6f0e")
+    expect(clipEditorHref("a/b")).toBe("/dashboard/shorts?clip=a%2Fb")
+  })
+})
+
+describe("clipDraft", () => {
+  test("plays the one clip whole and leaves the title and every edit to the person", () => {
+    const clip = {
+      channelName: "@Valkyrae",
+      durationMs: 31_000,
+      id: "9a1d6f0e",
+      platform: "youtube" as const,
+      reviewScore: null,
+      reviewTitle: "she was right all along",
+    }
+    expect(clipDraft(clip)).toEqual({
+      captions: false,
+      cuts: false,
+      entries: [{ clip, label: "Valkyrae", start: null }],
+      hook: "",
+      intro: "",
+      outro: "",
+      places: [],
+      template: "full",
+      title: "",
+      voiceover: false,
+    })
   })
 })
 

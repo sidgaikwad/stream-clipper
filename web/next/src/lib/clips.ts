@@ -1,10 +1,12 @@
+import { formatViews } from "@/lib/viral"
+
 // What the clips list answers per clip, restated here so the pure helpers below need nothing from the API client.
 export type ClipSummary = {
   channelName: string
   durationMs: number
   platform: "kick" | "twitch" | "youtube"
   reviewTitle: string | null
-  signal: "audio" | "chat"
+  signal: "audio" | "chat" | "viral"
   sourceOffsetMs: number | null
   sourceUrl: string | null
   spikeBaseline: number
@@ -29,10 +31,11 @@ export function clipTitle(clip: Pick<ClipSummary, "channelName" | "reviewTitle">
   return clip.reviewTitle ? clip.reviewTitle : `Clip from ${clip.channelName}`
 }
 
-// Why the clipper cut here, in the unit of whichever signal fired.
+// Why the clipper cut here, in the unit of whichever signal fired. A clip added from Viral clips was not cut here: it holds its views instead.
 export function spikeLabel(
   clip: Pick<ClipSummary, "signal" | "spikeBaseline" | "spikeValue">,
 ): string {
+  if (clip.signal === "viral") return `From Viral clips, ${formatViews(clip.spikeValue)}`
   if (clip.signal === "audio") {
     return `${(clip.spikeValue - clip.spikeBaseline).toFixed(1)} dB louder than normal`
   }
@@ -40,12 +43,13 @@ export function spikeLabel(
   return `Chat ${times.toFixed(1)}x busier than normal`
 }
 
-// Where a VOD clip starts in the stream it came from. YouTube and Twitch both read a t parameter in seconds; a live clip has no source to link.
+// Where a VOD clip starts in the stream it came from. YouTube and Twitch both read a t parameter in seconds; a live clip has no source to link, and a clip from Viral clips links its original whole.
 export function sourceLink(
   clip: Pick<ClipSummary, "sourceOffsetMs" | "sourceUrl">,
 ): { href: string; label: string } | null {
   if (!clip.sourceUrl) return null
-  const offsetMs = clip.sourceOffsetMs === null ? 0 : clip.sourceOffsetMs
+  if (clip.sourceOffsetMs === null) return { href: clip.sourceUrl, label: "Original" }
+  const offsetMs = clip.sourceOffsetMs
   let href = clip.sourceUrl
   try {
     const url = new URL(clip.sourceUrl)
