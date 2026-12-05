@@ -336,6 +336,9 @@ function StartNote({ start }: { start: Start }) {
       story.payoff && !draft.outro
         ? `Its payoff, to write your closing line from: ${story.payoff}`
         : "",
+      draft.captions
+        ? "Captions: on, since it heard speech in the clip. Whisper writes them from the finished Short."
+        : "",
     ].filter(Boolean)
     return (
       <Alert className="mb-8">
@@ -357,8 +360,8 @@ function StartNote({ start }: { start: Start }) {
             </>
           ) : (
             <p>
-              Break it down on Viral clips first, and Edit in Shorts starts the title, hook text and
-              voiceover from its breakdown.
+              Break it down on Viral clips first, and Edit in Shorts starts the title, hook text,
+              voiceover and captions from its breakdown.
             </p>
           )}
         </AlertDescription>
@@ -429,6 +432,7 @@ export function ShortEditor({
           from: "clip",
           signal: opened.data.signal,
           story: {
+            captions: story.captions,
             hook: story.hook?.trim(),
             payoff: story.payoff?.trim(),
             setup: story.setup?.trim(),

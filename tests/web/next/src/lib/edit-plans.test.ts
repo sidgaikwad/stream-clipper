@@ -70,20 +70,28 @@ describe("clipEditorHref", () => {
 
   test("carries the breakdown to start from, and leaves out blank parts", () => {
     const href = clipEditorHref("9a1d6f0e", {
+      captions: true,
       hook: ' Opens mid-argument: "I am not wrong about this." ',
       payoff: "At 0:24 the replay proves her right.",
       setup: "Chat doubts her.",
       title: " [Streamer] can't believe [what happened] ",
     })
     const params = new URL(href, "http://localhost").searchParams
+    expect(params.get("captions")).toBe("1")
     expect(params.get("clip")).toBe("9a1d6f0e")
     expect(params.get("hook")).toBe('Opens mid-argument: "I am not wrong about this."')
     expect(params.get("payoff")).toBe("At 0:24 the replay proves her right.")
     expect(params.get("setup")).toBe("Chat doubts her.")
     expect(params.get("title")).toBe("[Streamer] can't believe [what happened]")
-    expect(clipEditorHref("9a1d6f0e", { hook: " ", payoff: "", setup: " ", title: "  " })).toBe(
-      "/dashboard/shorts?clip=9a1d6f0e",
-    )
+    expect(
+      clipEditorHref("9a1d6f0e", {
+        captions: false,
+        hook: " ",
+        payoff: "",
+        setup: " ",
+        title: "  ",
+      }),
+    ).toBe("/dashboard/shorts?clip=9a1d6f0e")
   })
 })
 
@@ -125,6 +133,11 @@ describe("clipDraft", () => {
       "I am not wrong about this",
     )
     expect(clipDraft(clip, { hook: "Opens mid-clutch with chat already screaming." }).hook).toBe("")
+  })
+
+  test("turns captions on only when the breakdown heard speech", () => {
+    expect(clipDraft(clip, { captions: true }).captions).toBe(true)
+    expect(clipDraft(clip).captions).toBe(false)
   })
 
   test("reads its setup over the start and its payoff to close on, as far as each fits", () => {
