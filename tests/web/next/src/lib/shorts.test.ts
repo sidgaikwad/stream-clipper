@@ -6,6 +6,7 @@ import {
   draftProblem,
   isFacecamBox,
   moveEntry,
+  placeLines,
   SHORT_TEMPLATES,
   shortOrders,
   suggestedTitle,
@@ -13,6 +14,7 @@ import {
   thumbnailLine,
   thumbnailUrl,
   toShortOrder,
+  voicedPlaces,
 } from "../../../../../web/next/src/lib/shorts"
 
 const draft = {
@@ -184,5 +186,31 @@ describe("thumbnailLine", () => {
     expect(thumbnailLine({ chosen: 1, reason: null, source: "basic" })).toBe(
       "Thumbnail 1 goes up with the Short. Picked by loudness.",
     )
+  })
+})
+
+describe("voicedPlaces", () => {
+  test("voices every place of a countdown but the last, which opens on the hook", () => {
+    expect(voicedPlaces("float", 4)).toEqual([1, 2, 3])
+    expect(voicedPlaces("top", 2)).toEqual([1])
+  })
+
+  test("voices nothing on a one-clip template or a countdown still short of clips", () => {
+    expect(voicedPlaces("full", 1)).toEqual([])
+    expect(voicedPlaces("float", 1)).toEqual([])
+  })
+})
+
+describe("placeLines", () => {
+  test("sends one trimmed line per voiced place, a missing one empty", () => {
+    expect(placeLines([" And number one ", "Number two"], [1, 2, 3])).toEqual([
+      "And number one",
+      "Number two",
+      "",
+    ])
+  })
+
+  test("drops lines for places that are gone", () => {
+    expect(placeLines(["one", "two", "three"], [1])).toEqual(["one"])
   })
 })

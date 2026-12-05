@@ -200,6 +200,17 @@ export function suggestedTitle(template: ShortTemplateId, entryCount: number): s
   return ""
 }
 
+// The places of a countdown that get a voiceover line of their own, first place first: all but the last, which plays first and opens on the hook. None for a one-clip template.
+export function voicedPlaces(template: ShortTemplateId, entryCount: number): number[] {
+  if (!templateOf(template).countdown || entryCount < MIN_COUNTDOWN) return []
+  return Array.from({ length: entryCount - 1 }, (_, index) => index + 1)
+}
+
+// The place lines a render sends: one per voiced place, trimmed, a missing one empty.
+export function placeLines(lines: string[], places: number[]): string[] {
+  return places.map((place) => (lines[place - 1] ?? "").trim())
+}
+
 // Moves one entry up or down the ranking; out of range leaves the list as it was.
 export function moveEntry<T>(entries: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= entries.length || to >= entries.length) {
