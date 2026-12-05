@@ -1,11 +1,11 @@
 import { streamerName, type CopyClip } from "@/lib/publish-copy"
 import { isCountdown, type ShortTemplate } from "@/lib/shorts"
 
-// The lines an AI voice reads over a Short: a hook over the start, on a countdown or a story a line as each clip starts, and a line to close on after the moment.
+// The lines an AI voice reads over a Short: a hook over the start, on a countdown or a story a line as each clip starts, on a versus a line for each side, and a line to close on after the moment.
 export type VoiceoverLines = {
   intro: string
   outro: string
-  // One per clip in the order the clips are given, leaving out the clip played first, which opens on the hook: a countdown's last place, a story's first part. Empty for a one-clip Short.
+  // One per voiced clip in the order the clips are given: on a countdown or a story every clip but the one played first, which opens on the hook (a countdown's last place, a story's first part); on a versus the top side then the bottom. Empty for a one-clip Short.
   places: string[]
 }
 
@@ -21,9 +21,10 @@ export const MAX_LINE_WORDS = 10
 // A clip's line opens a part only a few seconds long, so it stays shorter.
 export const MAX_PLACE_WORDS = 8
 
-// The clips that get a line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook. A countdown plays its last place first, a story its first part.
+// The clips that get a line of their own, numbered from 1 in the order they are given: every clip of a countdown or a story but the one played first, which opens on the hook, and both sides of a versus. A countdown plays its last place first, a story its first part.
 export const voicedClips = (template: ShortTemplate, clipCount: number): number[] => {
   if (clipCount < 2) return []
+  if (template === "versus") return clipCount === 2 ? [1, 2] : []
   if (isCountdown(template)) return Array.from({ length: clipCount - 1 }, (_, index) => index + 1)
   if (template === "story") return Array.from({ length: clipCount - 1 }, (_, index) => index + 2)
   return []
@@ -56,6 +57,7 @@ export const voiceoverSchema = (numbers: number[]) => ({
 export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: CopyClip[]) => {
   const countdown = isCountdown(template) && clips.length > 1
   const story = template === "story" && clips.length > 1
+  const versus = template === "versus" && clips.length === 2
   const last = clips.length
   return [
     "You write the voiceover for a YouTube Short made from livestream clips. An AI voice reads it, and the clip's own sound ducks under it.",
@@ -73,13 +75,19 @@ export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: C
           `places: a line for each of clips 2 to ${last}, read as that clip starts, at most ${MAX_PLACE_WORDS} words each, with the clip's number as place. Carry the story on ("Then it gets worse", "And then") and tease what that clip shows without giving it away, so the viewer stays for the next part.`,
         ]
       : []),
+    ...(versus
+      ? [
+          "The Short is a versus: two streamers react to the same moment at once, one above the other, and the intro is read before the moment.",
+          `places: two lines read one after the other once both have reacted, at most ${MAX_PLACE_WORDS} words each: place 1 about the top streamer's reaction, place 2 about the bottom's, each naming its streamer.`,
+        ]
+      : []),
     "outro: a short reaction read over the last seconds, after the moment, or an empty string if the clip says it all.",
     "Never invent what happened: work only from the notes and the chat below. No emojis, hashtags, quotes or stage directions, and nothing a voice cannot read aloud.",
     "",
-    `The Short is a "${template}" titled "${title.trim() ? title.trim() : "untitled"}" with ${clips.length} ${clips.length === 1 ? "clip" : "clips"}${countdown ? ", first place first" : story ? ", in the order they play" : ""}:`,
+    `The Short is a "${template}" titled "${title.trim() ? title.trim() : "untitled"}" with ${clips.length} ${clips.length === 1 ? "clip" : "clips"}${countdown ? ", first place first" : story ? ", in the order they play" : versus ? ", the top first" : ""}:`,
     ...clips.flatMap((clip, index) => [
       "",
-      `${countdown ? `#${index + 1}` : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
+      `${countdown ? `#${index + 1}` : versus ? (index === 0 ? "Top" : "Bottom") : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
       clip.reviewTitle ? `Rated title: ${clip.reviewTitle}` : "",
       clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
       clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
@@ -141,7 +149,7 @@ const PLACE_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eig
 const pick = (seed: string, count: number) =>
   [...seed].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 9973, 7) % count
 
-// Without Claude: a hook, a line naming each countdown place and its streamer or each story part, and a closing line, built from who is in the Short. Plain, but they never claim more than the clips show. Without a template, a Short of several clips is read as a countdown with no line per place.
+// Without Claude: a hook, a line naming each countdown place and its streamer, each story part or each versus side, and a closing line, built from who is in the Short. Plain, but they never claim more than the clips show. Without a template, a Short of several clips is read as a countdown with no line per place.
 export const basicVoiceover = (
   clips: CopyClip[],
   seed: string,
@@ -158,6 +166,17 @@ export const basicVoiceover = (
           ? "And the last part."
           : `Part ${PLACE_WORDS[number - 1] ?? String(number)}.`,
       ),
+    }
+  }
+  if (template === "versus" && numbers.length) {
+    const [top, bottom] = clips.map((clip) => streamerName(clip.channelName))
+    return {
+      intro: speakable(`${top} and ${bottom} saw the same moment.`),
+      outro: "Who took it better?",
+      places: [
+        speakablePlace(`Here is how ${top} took it.`),
+        speakablePlace(`And here is ${bottom}.`),
+      ],
     }
   }
   const places = numbers.map((number) => {

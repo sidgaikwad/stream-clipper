@@ -55,10 +55,14 @@ describe("voicedClips", () => {
     expect(voicedClips("story", 2)).toEqual([2])
   })
 
-  test("voices nothing on a one-clip template or a versus", () => {
+  test("voices both sides of a versus, top first", () => {
+    expect(voicedClips("versus", 2)).toEqual([1, 2])
+    expect(voicedClips("versus", 1)).toEqual([])
+  })
+
+  test("voices nothing on a one-clip template", () => {
     expect(voicedClips("full", 1)).toEqual([])
     expect(voicedClips("split", 1)).toEqual([])
-    expect(voicedClips("versus", 2)).toEqual([])
   })
 })
 
@@ -163,6 +167,22 @@ describe("basicVoiceover", () => {
   test("stays within the word limit", () => {
     const lines = basicVoiceover([clip("averyveryverylongstreamername")], "y")
     expect(lines.intro.split(" ").length).toBeLessThanOrEqual(MAX_LINE_WORDS)
+  })
+})
+
+describe("versus voiceover", () => {
+  test("asks Claude for a line about each side's reaction, top first", () => {
+    const prompt = voiceoverPrompt("Who took it worse?", "versus", [clip("xqc"), clip("kai")])
+    expect(prompt).toContain("place 1 about the top streamer's reaction")
+    expect(prompt).toContain("Top: xqc.")
+    expect(prompt).toContain("Bottom: kai.")
+    expect(prompt).toContain("the top first")
+  })
+
+  test("names each side without Claude, top first", () => {
+    const lines = basicVoiceover([clip("@xqc"), clip("kai")], "x", "versus")
+    expect(lines.intro).toBe("xqc and kai saw the same moment.")
+    expect(lines.places).toEqual(["Here is how xqc took it.", "And here is kai."])
   })
 })
 
