@@ -60,6 +60,7 @@ import {
   DEFAULT_VOICE,
   draftProblem,
   linesByClip,
+  MAX_HOOK_CHARS,
   MAX_TITLE,
   moveEntry,
   openingLabel,
@@ -282,7 +283,7 @@ function EntryRow({
 
 // Where the editor starts: blank, filled in from a suggestion, holding one clip, or blank because what was asked for is gone.
 type Start =
-  | { draft: ShortDraft; from: "clip"; signal: string; titled: boolean }
+  | { draft: ShortDraft; from: "clip"; signal: string; storyHook: string; titled: boolean }
   | { draft: ShortDraft; from: "suggestion"; suggestion: EditSuggestion }
   | { missing: "clip" | "suggestion" }
   | null
@@ -322,11 +323,26 @@ function StartNote({ start }: { start: Start }) {
             text, captions and a voiceover, then render. The finished Short shows up under Your
             Shorts, ready to download or post.
           </p>
-          <p>
-            {start.titled
-              ? `The title is the title idea from its breakdown${pattern ? ": swap the parts in [brackets] for your own words" : ""}.`
-              : "Break it down on Viral clips first, and Edit in Shorts starts the title from its title idea."}
-          </p>
+          {!start.titled && !start.storyHook && (
+            <p>
+              Break it down on Viral clips first, and Edit in Shorts starts the title and hook text
+              from its breakdown.
+            </p>
+          )}
+          {start.titled && (
+            <p>
+              The title is the title idea from its breakdown
+              {pattern ? ": swap the parts in [brackets] for your own words" : ""}.
+            </p>
+          )}
+          {start.storyHook &&
+            (start.draft.hook ? (
+              <p>
+                Hook text is the line its breakdown says grabs viewers in the first two seconds.
+              </p>
+            ) : (
+              <p>Its breakdown's hook, to write your hook text from: {start.storyHook}</p>
+            ))}
         </AlertDescription>
       </Alert>
     )
@@ -349,13 +365,15 @@ function StartNote({ start }: { start: Start }) {
   )
 }
 
-// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip under the title given.
+// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip, its hook text and title started from the ones given.
 export function ShortEditor({
   clipId,
+  hook,
   suggestionId,
   title,
 }: {
   clipId?: string
+  hook?: string
   suggestionId?: string
   title?: string
 }) {
@@ -391,9 +409,10 @@ export function ShortEditor({
     if (opened.isPending) return <Spinner />
     const start: Start = opened.data
       ? {
-          draft: clipDraft(opened.data, title),
+          draft: clipDraft(opened.data, { hook, title }),
           from: "clip",
           signal: opened.data.signal,
+          storyHook: hook?.trim() ?? "",
           titled: Boolean(title?.trim()),
         }
       : { missing: "clip" }
@@ -872,7 +891,7 @@ function Editor({ start }: { start: Start }) {
                 <FieldLabel htmlFor="hook-text">Hook</FieldLabel>
                 <Input
                   id="hook-text"
-                  maxLength={60}
+                  maxLength={MAX_HOOK_CHARS}
                   placeholder="Nobody saw this shot coming"
                   value={hookText}
                   onChange={(event) => setHookText(event.target.value)}

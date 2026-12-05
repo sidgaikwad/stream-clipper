@@ -94,7 +94,7 @@ function ViralCard({
 }) {
   const queryClient = useQueryClient()
   const router = useRouter()
-  // Copies the clip into the clips, then opens the Shorts editor with it put in, titled with its breakdown's title idea once there is one.
+  // Copies the clip into the clips, then opens the Shorts editor with it put in, starting its hook and title from its breakdown once there is one.
   const edit = useMutation({
     mutationFn: async () => {
       const { data, error } = await unwrap(
@@ -106,7 +106,7 @@ function ViralCard({
     onError: (error) => toast.add({ title: error.message, type: "error" }),
     onSuccess: async ({ clipId }) => {
       await queryClient.invalidateQueries({ queryKey: ["clips"] })
-      router.push(clipEditorHref(clipId, clip.story?.titleIdea))
+      router.push(clipEditorHref(clipId, { hook: clip.story?.hook, title: clip.story?.titleIdea }))
     },
   })
   const write = useMutation({
