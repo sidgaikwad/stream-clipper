@@ -134,3 +134,19 @@ export const transcriptsFor = async (fileKeys: string[]) => {
   queueTranscripts(missing)
   return found
 }
+
+// Like transcriptsFor, then waits up to timeoutMs while the queue works through the ones missing, answering what is known by then.
+export const transcriptsWithin = async (fileKeys: string[], timeoutMs: number) => {
+  const found = await transcriptsFor(fileKeys)
+  const deadline = Date.now() + timeoutMs
+  let missing = fileKeys.filter((fileKey) => !found.has(fileKey))
+  while (missing.length && Date.now() < deadline && (state.running || state.queue.length)) {
+    await Bun.sleep(500)
+    for (const fileKey of missing) {
+      const words = await readTranscript(fileKey)
+      if (words) found.set(fileKey, words)
+    }
+    missing = missing.filter((fileKey) => !found.has(fileKey))
+  }
+  return found
+}
