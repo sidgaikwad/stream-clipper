@@ -3,7 +3,7 @@ import { parseArgs } from "node:util"
 
 import type { ClipMeta } from "@/output"
 import { stamp } from "@/output"
-import { renderFull, renderSplit, renderTop, type Edits } from "@/shorts/render"
+import { renderFull, renderSplit, renderStory, renderTop, type Edits } from "@/shorts/render"
 import { DEFAULT_VOICE, isVoice, VOICES } from "@/shorts/voice"
 
 const { positionals, values } = parseArgs({
@@ -31,21 +31,24 @@ Templates (every Short is 1080x1920):
   top     a countdown: give the clips first place first, it plays them from last place up to first,
           with the list on the right, under the clip, filling in as it goes
   float   the same countdown with the clip filling the frame and the list floating over it in white
+  story   2 to 4 clips from one stream played back to back in the order given, each filling the
+          frame, with a title on top: the setup, the build-up, then the payoff
   full    one clip played whole, with a title above it
   split   one clip on the top half over background footage (gameplay) on the bottom half
 
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
   --labels <a,b,c>      top and float: the name on each list row, first place first (default: each clip's streamer)
-  --seconds <n>         top and float: seconds shown per clip (default: 8)
-  --start <n>           top and float: seconds into each clip to start from (default: 2 before its moment)
+  --seconds <n>         top, float and story: seconds shown per clip (default: 8)
+  --start <n>           top, float and story: seconds into each clip to start from (default: 2 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
   --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)
 
 Edits (each is off unless given):
   --cuts                full and split: cut the clip down to its moment, drop the dead air,
-                        and punch in on the peak
+                        and punch in on the peak; story: drop the dead air from each part and
+                        punch in on the payoff
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
   --outro <text>        a line read at the end, after the moment
@@ -62,7 +65,9 @@ const fail = (message: string): never => {
 const cwd = process.env.INIT_CWD ?? process.cwd()
 const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
-if (!template || !["float", "full", "split", "top"].includes(template)) fail("pick a template")
+if (!template || !["float", "full", "split", "story", "top"].includes(template)) {
+  fail("pick a template")
+}
 if (!clips.length) fail("no clip given")
 
 // The streamer a clip came from, read from the meta.json the clipper saves beside it.
@@ -106,6 +111,19 @@ if (template === "top" || template === "float") {
     secondsPerEntry: values.seconds === undefined ? undefined : Number(values.seconds),
     style: template === "float" ? "floating" : "below",
     title: values.title ?? `Top ${entries.length} moments`,
+  })
+} else if (template === "story") {
+  if (clips.length < 2 || clips.length > 4) fail("a story takes 2 to 4 clips")
+  await renderStory({
+    edits,
+    log,
+    output,
+    parts: clips.map((file) => ({
+      file,
+      startMs: values.start === undefined ? undefined : Number(values.start) * 1000,
+    })),
+    secondsPerPart: values.seconds === undefined ? undefined : Number(values.seconds),
+    title: values.title ?? "Wait for the ending",
   })
 } else if (template === "full") {
   const streamer = await streamerOf(clips[0]!)

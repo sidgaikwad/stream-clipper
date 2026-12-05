@@ -12,7 +12,7 @@ import {
   transcribe,
   type Word,
 } from "@/shorts/captions"
-import { findPeak, planCuts, spikeOffset } from "@/shorts/cuts"
+import { findPeak, planCuts, planPart, spikeOffset } from "@/shorts/cuts"
 import {
   concatArgs,
   concatList,
@@ -30,6 +30,7 @@ import {
   FULL_CLIP_Y,
   fullOverlay,
   splitOverlay,
+  storyOverlay,
   TOP_CLIP_Y,
   topOverlay,
 } from "@/shorts/layout"
@@ -41,7 +42,7 @@ import { speak, type VoiceId } from "@/shorts/voice"
 export type Edits = {
   // Captions burned in word by word, of whatever is heard in the finished Short.
   captions?: boolean
-  // The clip cut down to its moment, its dead air dropped and its peak punched in on. Single-clip templates only.
+  // The clip cut down to its moment, its dead air dropped and its peak punched in on. Not on a countdown; a story keeps each part's stretch and cuts the dead air out of it.
   cuts?: boolean
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
@@ -93,6 +94,23 @@ export type SplitRenderOptions = {
   output: string
   signal?: AbortSignal
   title?: string
+}
+
+export type StoryPart = {
+  file: string
+  // Where in the clip its part starts; a moment before its peak when not given, like a countdown place.
+  startMs?: number
+}
+
+export type StoryOptions = {
+  edits?: Edits
+  log?: (message: string) => void
+  output: string
+  // In the order they play: the setup first, the payoff last.
+  parts: StoryPart[]
+  secondsPerPart?: number
+  signal?: AbortSignal
+  title: string
 }
 
 const ffmpeg = (args: string[], signal?: AbortSignal) =>
@@ -178,6 +196,21 @@ export const ENTRY_LEAD_MS = 2_000
 // Where a countdown place starts in its clip when none was picked: a moment before the peak, moved earlier when the clip ends too soon to fill the place.
 export const entryStartMs = (peakMs: number, lengthMs: number, durationMs: number) =>
   Math.max(0, Math.min(peakMs - ENTRY_LEAD_MS, lengthMs - durationMs))
+
+// The stretch of a clip a countdown place or story part plays: that many seconds from the start picked, or from a moment before its peak when none was, moved earlier when the clip ends too soon.
+const entryWindow = async (file: string, seconds: number, startMs?: number) => {
+  const moment = startMs === undefined ? await findMoment(file) : null
+  const lengthMs = moment ? moment.durationMs : await probeDurationMs(file)
+  const durationMs = Math.min(seconds * 1000, lengthMs)
+  return {
+    durationMs,
+    lengthMs,
+    loudness: moment?.loudness,
+    startMs: moment
+      ? entryStartMs(moment.peakMs, lengthMs, durationMs)
+      : Math.max(0, Math.min(startMs ?? 0, lengthMs - durationMs)),
+  }
+}
 
 // The clip cut down to its moment when the edits ask for it; otherwise the clip as it is.
 const editedClip = async (
@@ -355,14 +388,15 @@ export const renderTop = ({
       const overlay = join(work, `overlay-${current}.png`)
       const draw = style === "floating" ? floatingOverlay : topOverlay
       await rasterize(draw({ current, font, labels, title }), overlay)
-      const moment = entry.startMs === undefined ? await findMoment(entry.file) : null
-      const lengthMs = moment ? moment.durationMs : await probeDurationMs(entry.file)
-      const durationMs = Math.min(secondsPerEntry * 1000, lengthMs)
-      const startMs = moment
-        ? entryStartMs(moment.peakMs, lengthMs, durationMs)
-        : Math.max(0, Math.min(entry.startMs ?? 0, lengthMs - durationMs))
+      const window = await entryWindow(entry.file, secondsPerEntry, entry.startMs)
       const segment = join(work, `segment-${current}.mp4`)
-      const cut = { clip: entry.file, durationMs, output: segment, overlay, startMs }
+      const cut = {
+        clip: entry.file,
+        durationMs: window.durationMs,
+        output: segment,
+        overlay,
+        startMs: window.startMs,
+      }
       await ffmpeg(
         style === "floating" ? coverArgs(cut) : framedArgs({ ...cut, clipY: TOP_CLIP_Y }),
         signal,
@@ -375,6 +409,66 @@ export const renderTop = ({
     if (edits && rendered !== output) {
       const captionTop = style === "floating" ? CAPTION_TOP.float : CAPTION_TOP.top
       await finish({ captionTop, edits, input: rendered, log, output, signal, work })
+    }
+    return output
+  })
+
+// A story: each part rendered full screen as its own segment, with the bars lit up to it, then joined with hard cuts in the order given.
+export const renderStory = ({
+  edits,
+  log,
+  output,
+  parts,
+  secondsPerPart = 8,
+  signal,
+  title,
+}: StoryOptions) =>
+  withWork(output, async (work) => {
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    const font = await loadFont()
+    const segments: string[] = []
+    for (const [index, part] of parts.entries()) {
+      log?.(`part ${index + 1} of ${parts.length}`)
+      const overlay = join(work, `overlay-${index}.png`)
+      await rasterize(storyOverlay({ current: index, font, parts: parts.length, title }), overlay)
+      const window = await entryWindow(part.file, secondsPerPart, part.startMs)
+      let cut = { clip: part.file, durationMs: window.durationMs, startMs: window.startMs }
+      if (edits?.cuts) {
+        const plan = planPart(
+          window.lengthMs,
+          window.loudness ?? (await measureLoudness(part.file, 0, GAP_WINDOW_MS)),
+          { endMs: window.startMs + window.durationMs, startMs: window.startMs },
+          index === parts.length - 1,
+        )
+        const edited = join(work, `edited-${index}.mp4`)
+        await ffmpeg(
+          editArgs({
+            clip: part.file,
+            cuts: plan.cuts,
+            output: edited,
+            ...(await probeSize(part.file)),
+          }),
+          signal,
+        )
+        cut = { clip: edited, durationMs: await probeDurationMs(edited), startMs: 0 }
+      }
+      const segment = join(work, `segment-${index}.mp4`)
+      await ffmpeg(coverArgs({ ...cut, output: segment, overlay }), signal)
+      segments.push(segment)
+    }
+    const list = join(work, "segments.txt")
+    await Bun.write(list, concatList(segments))
+    await ffmpeg(concatArgs(list, rendered), signal)
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.story,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
     }
     return output
   })

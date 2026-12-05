@@ -287,7 +287,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; full and split take one clip, and split also needs background footage. edits turns on fast cuts (full and split), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; full and split take one clip, and split also needs background footage. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {

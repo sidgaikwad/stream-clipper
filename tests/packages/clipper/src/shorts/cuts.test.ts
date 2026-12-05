@@ -4,6 +4,7 @@ import {
   defaultCutOptions,
   findPeak,
   planCuts,
+  planPart,
   spikeOffset,
 } from "../../../../../packages/clipper/src/shorts/cuts"
 
@@ -111,6 +112,44 @@ describe("planCuts", () => {
     const plan = planCuts(10_000, levels(flat(10, -20)), 4_000)
     expect(plan.cuts[0]!.startMs).toBe(0)
     expect(plan.cuts.at(-1)!.endMs).toBe(10_000)
+  })
+})
+
+describe("planPart", () => {
+  const window = { endMs: 18_000, startMs: 10_000 }
+
+  test("plays only the part's own stretch", () => {
+    const plan = planPart(55_000, levels(flat(55, -20)), window, false)
+    expect(plan.cuts[0]!.startMs).toBe(10_000)
+    expect(plan.cuts.at(-1)!.endMs).toBe(18_000)
+    expect(total(plan.cuts)).toBe(8_000)
+  })
+
+  test("cuts all the dead air out of a part with no peak to keep whole", () => {
+    const loudness = levels([...flat(12, -20), ...flat(2, -50), ...flat(41, -20)])
+    const plan = planPart(55_000, loudness, window, true)
+    const { padMs } = defaultCutOptions
+    expect(
+      plan.cuts.some((cut) => cut.startMs < 14_000 - padMs && cut.endMs > 12_000 + padMs),
+    ).toBe(false)
+    expect(total(plan.cuts)).toBe(8_000 - (2_000 - 2 * padMs))
+    expect(plan.cuts.some((cut) => cut.zoom === defaultCutOptions.punchZoom)).toBe(false)
+  })
+
+  test("keeps the seconds around a part's peak whole", () => {
+    const loudness = levels([...flat(12, -20), ...flat(2, -50), ...flat(1, -5), ...flat(40, -20)])
+    const plan = planPart(55_000, loudness, window, false)
+    const kept = (ms: number) => plan.cuts.some((cut) => cut.startMs <= ms && cut.endMs > ms)
+    expect(kept(13_500)).toBe(true)
+  })
+
+  test("punches in on the loudest second of the payoff and nowhere else", () => {
+    const loudness = levels([...flat(15, -20), ...flat(1, -5), ...flat(39, -20)])
+    const payoff = planPart(55_000, loudness, window, true)
+    const punch = payoff.cuts.find((cut) => cut.zoom === defaultCutOptions.punchZoom)!
+    expect(punch.startMs).toBe(14_800)
+    const setup = planPart(55_000, loudness, window, false)
+    expect(setup.cuts.some((cut) => cut.zoom === defaultCutOptions.punchZoom)).toBe(false)
   })
 })
 

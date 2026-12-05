@@ -36,6 +36,13 @@ describe("draftProblem", () => {
     expect(draftProblem({ ...draft, title: " " }, [])).toBe("Give the Short a title.")
   })
 
+  test("takes 2 to 4 clips for a story", () => {
+    const story = { ...draft, template: "story" as const, title: "Wait for it" }
+    expect(draftProblem({ ...story, entryCount: 3 }, [])).toBeNull()
+    expect(draftProblem({ ...story, entryCount: 1 }, [])).toBe("Add at least 2 clips.")
+    expect(draftProblem({ ...story, entryCount: 5 }, [])).toBe("A story takes at most 4 clips.")
+  })
+
   test("asks for background footage on the split template, and needs no title there", () => {
     const split = { ...draft, entryCount: 1, template: "split" as const, title: "" }
     expect(draftProblem(split, [])).toBe("Put a gameplay video in the backgrounds folder first.")
