@@ -17,6 +17,7 @@ import { errorSummary } from "@/lib/vods"
 import {
   MAX_DESCRIPTION,
   MAX_TITLE,
+  THUMBNAIL_STATUSES,
   YOUTUBE_PRIVACY,
   authorizeUrl,
   uploadTextProblem,
@@ -54,6 +55,13 @@ const uploadSchema = z.object({
   requestedPrivacy: z.enum(YOUTUBE_PRIVACY).meta({ example: "public" }),
   shortId: z.string().meta({ example: "8c1f6c0e-7a0b-4a53-9d0c-2f5f1c1f7a44" }),
   status: z.enum(UPLOAD_STATUSES).meta({ example: "done" }),
+  thumbnail: z
+    .object({
+      error: z.string().nullable().meta({ example: null }),
+      status: z.enum(THUMBNAIL_STATUSES).meta({ example: "set" }),
+    })
+    .nullable()
+    .meta({ example: { error: null, status: "set" } }),
   title: z.string().meta({ example: "He did not see that coming #shorts" }),
   videoUrl: z.string().nullable().meta({ example: "https://www.youtube.com/shorts/dQw4w9WgXcQ" }),
 })
@@ -86,6 +94,7 @@ const asUpload = (upload: Upload) => ({
   requestedPrivacy: upload.requestedPrivacy,
   shortId: upload.shortId,
   status: upload.status,
+  thumbnail: upload.thumbnail && { error: upload.thumbnail.error, status: upload.thumbnail.status },
   title: upload.title,
   videoUrl: upload.videoId ? videoUrl(upload.videoId) : null,
 })
@@ -243,7 +252,7 @@ const { data, error } = await unwrap(apiClient.v1.youtube.uploads.$get())`),
     describeRoute({
       tags: ["YouTube"],
       description:
-        "Upload a finished Short to a connected channel, with an optional list of tags (500 characters in all, as YouTube counts them). Uploads run one at a time. Until the Google project passes YouTube's audit, YouTube keeps every upload private whatever privacy is asked for; the reply's privacy says what it applied",
+        "Upload a finished Short to a connected channel, with an optional list of tags (500 characters in all, as YouTube counts them). Uploads run one at a time. Until the Google project passes YouTube's audit, YouTube keeps every upload private whatever privacy is asked for; the reply's privacy says what it applied. When the Short has a chosen thumbnail it is sent once YouTube has processed the video, and thumbnail says whether YouTube took it (it needs a verified channel)",
       ...codeSample(`import { apiClient, unwrap } from "@/lib/api/client"
 
 const { data, error } = await unwrap(

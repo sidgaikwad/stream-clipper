@@ -5,6 +5,7 @@ import {
   parseTags,
   suggestedUploadTitle,
   tagsLength,
+  thumbnailNote,
   uploadLine,
   uploadTextProblem,
 } from "../../../../../web/next/src/lib/youtube"
@@ -83,5 +84,17 @@ describe("parseTags and tagsLength", () => {
     const long = Array.from({ length: 40 }, (_, index) => `tag number ${index}`)
     expect(uploadTextProblem("ok", "", long)).toBe("Keep the tags to 500 characters in all.")
     expect(uploadTextProblem("ok", "", ["a<b"])).toBe("YouTube does not allow < or > here.")
+  })
+})
+
+describe("thumbnailNote", () => {
+  test("follows the thumbnail after the upload", () => {
+    expect(thumbnailNote({ error: null, status: "waiting" })).toBe(
+      "Thumbnail goes up once YouTube has processed the video.",
+    )
+    expect(thumbnailNote({ error: null, status: "set" })).toBe("Thumbnail set.")
+    expect(thumbnailNote({ error: "YouTube refused the thumbnail.", status: "failed" })).toBe(
+      "Thumbnail not set: YouTube refused the thumbnail.",
+    )
   })
 })

@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm"
 import { clipPath } from "@/lib/clips"
 import { ApiError } from "@/lib/error"
 import { whyNoAi } from "@/lib/short-copy"
-import { loadEngine, saveShort, shortThumbnail } from "@/lib/short-runner"
+import { findShort, loadEngine, saveShort, shortThumbnail } from "@/lib/short-runner"
 import { THUMBNAIL_LAYOUTS, type ShortJob, type ShortThumbnails } from "@/lib/shorts"
 
 declare global {
@@ -98,4 +98,11 @@ export const chosenThumbnail = async (job: Pick<ShortJob, "id" | "thumbnails">) 
   if (!number) return null
   const file = shortThumbnail(job.id, number)
   return (await Bun.file(file).exists()) ? file : null
+}
+
+// The chosen thumbnail as it is when an upload starts, so making new ones meanwhile does not change what goes up; null when none is chosen.
+export const chosenThumbnailBytes = async (userId: string, shortId: string) => {
+  const short = await findShort(userId, shortId)
+  const file = short ? await chosenThumbnail(short) : null
+  return file ? new Uint8Array(await Bun.file(file).arrayBuffer()) : null
 }

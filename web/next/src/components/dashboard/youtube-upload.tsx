@@ -44,6 +44,7 @@ import {
   MAX_TITLE,
   PRIVACY_LABELS,
   suggestedUploadTitle,
+  thumbnailNote,
   uploadLine,
   parseTags,
   tagsLength,
@@ -74,6 +75,9 @@ export const useYoutubeChannels = () =>
     queryKey: CHANNELS_KEY,
   })
 
+// YouTube takes a few minutes to process a video before its thumbnail goes up, so that wait is checked on less often.
+const THUMBNAIL_REFRESH_MS = 20_000
+
 export const useYoutubeUploads = () =>
   useQuery({
     queryFn: async () => {
@@ -85,7 +89,9 @@ export const useYoutubeUploads = () =>
     refetchInterval: (query) =>
       query.state.data?.some((upload) => upload.status === "queued" || upload.status === "running")
         ? ACTIVE_REFRESH_MS
-        : false,
+        : query.state.data?.some((upload) => upload.thumbnail?.status === "waiting")
+          ? THUMBNAIL_REFRESH_MS
+          : false,
   })
 
 // The connected channels, Connect and Disconnect, and the setup note when the server has no Google client yet.
@@ -392,26 +398,36 @@ export function ShortUploads({ uploads }: { uploads: Upload[] }) {
   return (
     <ul className="text-muted-foreground mt-1 flex flex-col gap-1 text-sm">
       {uploads.map((upload) => (
-        <li
-          key={upload.id}
-          className={
-            upload.status === "failed"
-              ? "text-destructive flex items-center gap-2"
-              : "flex items-center gap-2"
-          }
-        >
-          {upload.status === "running" && <Spinner />}
-          <span>{uploadLine(upload)}</span>
-          {upload.videoUrl && (
-            <a
-              className="text-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
-              href={upload.videoUrl}
-              rel="noreferrer"
-              target="_blank"
+        <li key={upload.id} className="flex flex-col gap-0.5">
+          <span
+            className={
+              upload.status === "failed"
+                ? "text-destructive flex items-center gap-2"
+                : "flex items-center gap-2"
+            }
+          >
+            {upload.status === "running" && <Spinner />}
+            <span>{uploadLine(upload)}</span>
+            {upload.videoUrl && (
+              <a
+                className="text-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
+                href={upload.videoUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                Open
+                <RiExternalLinkLine className="size-3.5" />
+              </a>
+            )}
+          </span>
+          {upload.thumbnail && (
+            <span
+              className={
+                upload.thumbnail.status === "failed" ? "text-destructive text-xs" : "text-xs"
+              }
             >
-              Open
-              <RiExternalLinkLine className="size-3.5" />
-            </a>
+              {thumbnailNote(upload.thumbnail)}
+            </span>
           )}
         </li>
       ))}

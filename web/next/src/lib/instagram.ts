@@ -24,6 +24,7 @@ export function captionFromSuggestion(suggestion: { description: string; title: 
 
 // What the row under a Short says about one of its Reels.
 export function postLine(post: {
+  cover: "sent" | "unreachable" | null
   error: string | null
   progress: string | null
   status: "done" | "failed" | "queued" | "running"
@@ -36,8 +37,16 @@ export function postLine(post: {
   if (post.status === "failed") {
     return `Reel on @${post.username} failed: ${post.error ? post.error : "unknown error"}`
   }
-  return `Reel on @${post.username}`
+  return `Reel on @${post.username}${coverNote(post.cover)}`
 }
+
+// What became of the Short's chosen thumbnail as the Reel's cover.
+const coverNote = (cover: "sent" | "unreachable" | null) =>
+  cover === "sent"
+    ? ", with the chosen thumbnail as its cover"
+    : cover === "unreachable"
+      ? ". Instagram picked the cover: it only takes one from a public link, and this server has no public address"
+      : ""
 
 // The message the API's callback leaves in the address after connecting, read once and then cleared.
 export function instagramConnectResult(search: string): { message: string; ok: boolean } | null {
