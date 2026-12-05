@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test"
 
 import {
   editNames,
+  filterShorts,
   isBackgroundFile,
   nextShort,
   restoredShort,
   savedShort,
   shortProblem,
+  sortShorts,
   type ShortJob,
 } from "../../../../../api/hono/src/lib/shorts"
 
@@ -155,5 +157,49 @@ describe("savedShort and restoredShort", () => {
     expect(restoredShort({ id: "a" })).toBeNull()
     expect(restoredShort({ ...savedShort(job("a", "done", 3)), template: "other" })).toBeNull()
     expect(restoredShort({ ...savedShort(job("a", "done", 3)), createdAt: "soon" })).toBeNull()
+  })
+})
+
+describe("filterShorts", () => {
+  const shorts = [
+    { ...job("a", "done", 1), hype: null, title: "Top 6 clutch plays" },
+    { ...job("b", "done", 2), title: "Chat went crazy" },
+    { ...job("c", "done", 3), hype: { channelName: "lacy", strength: 8 }, title: "Big win" },
+  ]
+  const ids = (rows: typeof shorts) => rows.map((row) => row.id)
+
+  test("splits made from hyped", () => {
+    expect(ids(filterShorts(shorts, { hyped: false }))).toEqual(["a"])
+    expect(ids(filterShorts(shorts, { hyped: true }))).toEqual(["b", "c"])
+    expect(ids(filterShorts(shorts, {}))).toEqual(["a", "b", "c"])
+  })
+
+  test("finds every word in the title or a hyped one's streamer", () => {
+    expect(ids(filterShorts(shorts, { q: "CLUTCH top" }))).toEqual(["a"])
+    expect(ids(filterShorts(shorts, { q: "lacy" }))).toEqual(["c"])
+    expect(ids(filterShorts(shorts, { q: "zackrawrr crazy" }))).toEqual(["b"])
+  })
+})
+
+describe("sortShorts", () => {
+  const shorts = [
+    { ...job("a", "done", 5), hype: null, title: "Beta" },
+    { ...job("b", "done", 1), hype: { channelName: "x", strength: 4 }, title: "alpha" },
+    { ...job("c", "done", 9), hype: { channelName: "y", strength: 12 }, title: "Gamma" },
+  ]
+  const ids = (rows: typeof shorts) => rows.map((row) => row.id)
+
+  test("orders by when it was made", () => {
+    expect(ids(sortShorts(shorts, "createdAt", "desc"))).toEqual(["c", "a", "b"])
+    expect(ids(sortShorts(shorts, "createdAt", "asc"))).toEqual(["b", "a", "c"])
+  })
+
+  test("orders titles A to Z regardless of case", () => {
+    expect(ids(sortShorts(shorts, "title", "asc"))).toEqual(["b", "a", "c"])
+  })
+
+  test("puts the most hyped first and a Short with no hype last either way", () => {
+    expect(ids(sortShorts(shorts, "hype", "desc"))).toEqual(["c", "b", "a"])
+    expect(ids(sortShorts(shorts, "hype", "asc"))).toEqual(["b", "c", "a"])
   })
 })

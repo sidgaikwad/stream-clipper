@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  deleteShortsWarning,
   draftProblem,
   moveEntry,
   SHORT_TEMPLATES,
+  shortOrders,
   suggestedTitle,
   templateOf,
+  toShortOrder,
 } from "../../../../../web/next/src/lib/shorts"
 
 const draft = { background: "", entryCount: 6, template: "float" as const, title: "Top 6" }
@@ -68,5 +71,24 @@ describe("moveEntry", () => {
 describe("templateOf", () => {
   test("finds every template by its id", () => {
     for (const template of SHORT_TEMPLATES) expect(templateOf(template.id)).toBe(template)
+  })
+})
+
+describe("shortOrders", () => {
+  test("offers Most hyped only on the hyped list", () => {
+    expect(shortOrders(true).map(([, label]) => label)).toContain("Most hyped")
+    expect(shortOrders(false).map(([, label]) => label)).not.toContain("Most hyped")
+  })
+
+  test("reads each order and falls back to newest", () => {
+    expect(toShortOrder("title-asc")).toEqual({ dir: "asc", sort: "title" })
+    expect(toShortOrder("nonsense")).toEqual({ dir: "desc", sort: "createdAt" })
+  })
+})
+
+describe("deleteShortsWarning", () => {
+  test("says posts stay up", () => {
+    expect(deleteShortsWarning(1)).toContain("stays up")
+    expect(deleteShortsWarning(4)).toContain("Posts already on YouTube or Instagram stay up")
   })
 })

@@ -53,6 +53,39 @@ export type SavedShort = Pick<
 }
 
 // The edits asked for, as the job lists them.
+export const SHORT_SORTS = ["createdAt", "hype", "title"] as const
+export type ShortSort = (typeof SHORT_SORTS)[number]
+
+type Listed = Pick<ShortJob, "createdAt" | "hype" | "id" | "title">
+
+// The Shorts someone is looking for: made by hand or by the recorder from hyped clips, with every word they typed in the title or a hyped one's streamer name.
+export const filterShorts = <T extends Listed>(
+  jobs: T[],
+  { hyped, q = "" }: { hyped?: boolean; q?: string },
+) => {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  return jobs.filter((job) => {
+    if (hyped !== undefined && (job.hype !== null) !== hyped) return false
+    const text = `${job.title} ${job.hype?.channelName ?? ""}`.toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
+}
+
+// By when it was made, its title, or how hard chat went off; a Short with no hype sorts last either way, and a tie falls back to the id so a page never reshuffles.
+export const sortShorts = <T extends Listed>(jobs: T[], sort: ShortSort, dir: "asc" | "desc") => {
+  const sign = dir === "asc" ? 1 : -1
+  return jobs.toSorted((a, b) => {
+    if (sort === "hype" && (a.hype === null) !== (b.hype === null)) return a.hype === null ? 1 : -1
+    const order =
+      sort === "title"
+        ? a.title.localeCompare(b.title)
+        : sort === "hype"
+          ? (a.hype?.strength ?? 0) - (b.hype?.strength ?? 0)
+          : a.createdAt.getTime() - b.createdAt.getTime()
+    return order * sign || a.id.localeCompare(b.id)
+  })
+}
+
 export const editNames = (edits: { captions?: boolean; cuts?: boolean; voiceover?: unknown }) =>
   SHORT_EDITS.filter((name) => Boolean(edits[name]))
 
