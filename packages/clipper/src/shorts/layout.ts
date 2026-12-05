@@ -13,6 +13,31 @@ export const CLIP_HEIGHT = 608
 export const TOP_CLIP_Y = 340
 export const FULL_CLIP_Y = 620
 export const SPLIT_HEIGHT = SHORT_HEIGHT / 2
+// The facecam stack: the streamer's camera fills the band above this line and the gameplay the rest, so the gameplay keeps the larger share.
+export const FACECAM_HEIGHT = 720
+
+// A box in a clip's frame, as fractions of its width and height, so it holds at any resolution.
+export type FrameBox = {
+  height: number
+  width: number
+  x: number
+  y: number
+}
+
+// The smallest box worth cutting out: 5% of the frame each way.
+const MIN_BOX = 0.05
+
+// A box kept inside the frame and no smaller than the least worth cutting out.
+export const clampBox = (box: FrameBox): FrameBox => {
+  const width = Math.min(1, Math.max(MIN_BOX, box.width))
+  const height = Math.min(1, Math.max(MIN_BOX, box.height))
+  return {
+    height,
+    width,
+    x: Math.min(1 - width, Math.max(0, box.x)),
+    y: Math.min(1 - height, Math.max(0, box.y)),
+  }
+}
 
 const MARGIN = 60
 const ACCENT = "#ffd60a"
@@ -160,21 +185,36 @@ export type SplitOverlay = {
   title?: string
 }
 
-// The clip over gameplay: a line where the two meet and, optionally, a title sitting on it.
-export const splitOverlay = ({ font, title }: SplitOverlay) => {
-  const seam = `<rect x="0" y="${SPLIT_HEIGHT - 4}" width="${SHORT_WIDTH}" height="8" fill="${INK}"/>`
+// Two videos stacked: a line where they meet and, optionally, a title sitting on it.
+const seamOverlay = (font: Font, seamY: number, title?: string) => {
+  const seam = `<rect x="0" y="${seamY - 4}" width="${SHORT_WIDTH}" height="8" fill="${INK}"/>`
   if (!title) return svg(seam)
   const fitted = fitText(font, title.toUpperCase(), 64, SHORT_WIDTH - MARGIN * 4)
   const width = textWidth(font, fitted.text, fitted.size) + 80
   const x = (SHORT_WIDTH - width) / 2
-  const pill = `<rect x="${x.toFixed(1)}" y="${SPLIT_HEIGHT - 60}" width="${width.toFixed(1)}" height="120" rx="60" fill="${ACCENT}" stroke="${INK}" stroke-width="8"/>`
-  const text = `<g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 40, SPLIT_HEIGHT + fitted.size * 0.36).svg}</g>`
+  const pill = `<rect x="${x.toFixed(1)}" y="${seamY - 60}" width="${width.toFixed(1)}" height="120" rx="60" fill="${ACCENT}" stroke="${INK}" stroke-width="8"/>`
+  const text = `<g fill="${INK}">${textPath(font, fitted.text, fitted.size, x + 40, seamY + fitted.size * 0.36).svg}</g>`
   return svg(`${seam}${pill}${text}`)
 }
 
+// The clip over gameplay.
+export const splitOverlay = ({ font, title }: SplitOverlay) =>
+  seamOverlay(font, SPLIT_HEIGHT, title)
+
+// The streamer's camera over their gameplay.
+export const facecamOverlay = ({ font, title }: SplitOverlay) =>
+  seamOverlay(font, FACECAM_HEIGHT, title)
+
 // Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list. Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
 export const CAPTION_HEIGHT = 240
-export const CAPTION_TOP = { float: 780, full: 1340, split: 640, story: 1000, top: 708 } as const
+export const CAPTION_TOP = {
+  facecam: 1000,
+  float: 780,
+  full: 1340,
+  split: 640,
+  story: 1000,
+  top: 708,
+} as const
 
 export type CaptionOverlay = {
   // The word being said, counted from 0; -1 for none.

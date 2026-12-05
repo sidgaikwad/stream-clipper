@@ -1,5 +1,13 @@
 import type { Cut } from "@/shorts/cuts"
-import { CLIP_HEIGHT, SHORT_FPS, SHORT_HEIGHT, SHORT_WIDTH, SPLIT_HEIGHT } from "@/shorts/layout"
+import {
+  CLIP_HEIGHT,
+  FACECAM_HEIGHT,
+  type FrameBox,
+  SHORT_FPS,
+  SHORT_HEIGHT,
+  SHORT_WIDTH,
+  SPLIT_HEIGHT,
+} from "@/shorts/layout"
 
 const seconds = (ms: number) => (Math.max(0, ms) / 1000).toFixed(2)
 
@@ -19,6 +27,12 @@ const VIDEO_ENCODE = [
 const AUDIO_ENCODE = ["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]
 
 const ENCODE = [...VIDEO_ENCODE, ...AUDIO_ENCODE, "-movflags", "+faststart"]
+
+// Scaled up and cropped to fill a band the width of the frame and this tall.
+const fillBand = (height: number) =>
+  `scale=${SHORT_WIDTH}:${height}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH}:${height}`
+
+const fraction = (value: number) => value.toFixed(4)
 
 export type FramedOptions = {
   clip: string
@@ -105,7 +119,7 @@ export type SplitOptions = {
 
 // The clip cropped to the top half and the background footage, looped and silent, cropped to the bottom half.
 export const splitArgs = ({ background, clip, durationMs, output, overlay }: SplitOptions) => {
-  const half = `scale=${SHORT_WIDTH}:${SPLIT_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH}:${SPLIT_HEIGHT}`
+  const half = fillBand(SPLIT_HEIGHT)
   return [
     "-i",
     clip,
@@ -121,6 +135,56 @@ export const splitArgs = ({ background, clip, durationMs, output, overlay }: Spl
       `[1:v]fps=${SHORT_FPS},${half}[bottom]`,
       "[top][bottom]vstack=inputs=2[stacked]",
       "[stacked][2:v]overlay=0:0[v]",
+    ].join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "0:a",
+    "-t",
+    seconds(durationMs),
+    ...ENCODE,
+    output,
+  ]
+}
+
+export type FacecamOptions = {
+  clip: string
+  durationMs: number
+  // Where the streamer's camera sits in the clip.
+  facecam: FrameBox
+  output: string
+  overlay: string
+}
+
+// Where the gameplay band is cut from the clip, scaled to the band's height: the middle, moved aside just enough to leave out a camera sitting to one side, so the camera is not shown twice. A camera over the middle stays in.
+export const gameplayX = (facecam: FrameBox) => {
+  const middle = `(iw-${SHORT_WIDTH})/2`
+  if (facecam.x >= 0.5) {
+    return `max(0\\,min(${middle}\\,iw*${fraction(facecam.x)}-${SHORT_WIDTH}))`
+  }
+  if (facecam.x + facecam.width <= 0.5) {
+    return `min(iw-${SHORT_WIDTH}\\,max(${middle}\\,iw*${fraction(facecam.x + facecam.width)}))`
+  }
+  return middle
+}
+
+// The streamer's camera cut out of the clip and filling the top band, the clip cropped to fill the band under it.
+export const facecamArgs = ({ clip, durationMs, facecam, output, overlay }: FacecamOptions) => {
+  const cam = `crop=w=iw*${fraction(facecam.width)}:h=ih*${fraction(facecam.height)}:x=iw*${fraction(facecam.x)}:y=ih*${fraction(facecam.y)}`
+  const playHeight = SHORT_HEIGHT - FACECAM_HEIGHT
+  const play = `scale=${SHORT_WIDTH}:${playHeight}:force_original_aspect_ratio=increase,crop=w=${SHORT_WIDTH}:h=${playHeight}:x=${gameplayX(facecam)}:y=(ih-${playHeight})/2`
+  return [
+    "-i",
+    clip,
+    "-i",
+    overlay,
+    "-filter_complex",
+    [
+      `[0:v]fps=${SHORT_FPS},split[face][play]`,
+      `[face]${cam},${fillBand(FACECAM_HEIGHT)}[top]`,
+      `[play]${play}[bottom]`,
+      "[top][bottom]vstack=inputs=2[stacked]",
+      "[stacked][1:v]overlay=0:0[v]",
     ].join(";"),
     "-map",
     "[v]",
