@@ -116,6 +116,13 @@ function TemplateSketch({ id }: { id: ShortTemplateId }) {
           <div className="bg-foreground/30 absolute inset-x-0 bottom-0 h-1/2" />
         </>
       )}
+      {id === "smart" && (
+        <>
+          <div className="bg-foreground/15 absolute inset-0" />
+          <div className="bg-foreground/60 absolute inset-x-2 top-4 h-1.5 rounded-sm" />
+          <div className="bg-foreground/45 absolute top-9 left-3 size-4 rounded-full" />
+        </>
+      )}
       {id === "facecam" && (
         <>
           <div className="bg-foreground/45 absolute inset-x-0 top-0 h-3/8" />
@@ -486,6 +493,14 @@ function Editor({ start }: { start: Start }) {
             ))}
           </ItemGroup>
         )}
+        {template === "smart" && used[0] && (
+          <p className="text-muted-foreground mb-3 text-sm">
+            The crop finds the streamer&apos;s face a few times a second and pans to keep it in
+            frame. A face as small as a facecam in a corner is left alone, so use this for just
+            chatting and IRL, and the facecam stack for gameplay. The first smart crop installs
+            OpenCV and its face model on this machine once, about a 40 MB download.
+          </p>
+        )}
         {template === "facecam" && used[0] && (
           <Field className="mb-3">
             <FieldLabel>Where is the streamer&apos;s camera?</FieldLabel>
@@ -624,8 +639,8 @@ function Editor({ start }: { start: Start }) {
                   ? "Does not work on a countdown."
                   : ordered
                     ? "Drops the dead air from each part with jump cuts and punches in on the payoff."
-                    : template === "facecam"
-                      ? "Cuts the clip down to its moment and drops the dead air with jump cuts, keeping the whole frame so the camera stays in its box."
+                    : template === "facecam" || template === "smart"
+                      ? "Cuts the clip down to its moment and drops the dead air with jump cuts, keeping the whole frame on every cut."
                       : "Cuts the clip down to its moment, drops the dead air with jump cuts, and punches in on the peak."}
               </FieldDescription>
             </FieldContent>

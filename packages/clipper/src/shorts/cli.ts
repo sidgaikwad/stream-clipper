@@ -7,6 +7,7 @@ import { clampBox } from "@/shorts/layout"
 import {
   renderFacecam,
   renderFull,
+  renderSmart,
   renderSplit,
   renderStory,
   renderTop,
@@ -46,6 +47,8 @@ Templates (every Short is 1080x1920):
   story   2 to 4 clips from one stream played back to back in the order given, each filling the
           frame, with a title on top: the setup, the build-up, then the payoff
   full    one clip played whole, with a title above it
+  smart   one clip filling the frame, the crop following the streamer's face (YuNet, run locally
+          through uv), for just chatting and IRL
   split   one clip on the top half over background footage (gameplay) on the bottom half
   facecam one clip as a stack: the streamer's camera cut out and filling the top, the gameplay
           filling the rest
@@ -69,14 +72,14 @@ Options:
 
 Edits (each is off unless given):
   --cuts                full and split: cut the clip down to its moment, drop the dead air,
-                        and punch in on the peak; facecam: the same without the punch in;
+                        and punch in on the peak; facecam and smart: the same without the punch in;
                         story: drop the dead air from each part and punch in on the payoff
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
   --outro <text>        a line read at the end, after the moment
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
   --captions            burn in word-by-word captions of what is heard (Whisper, run locally)
-  --models <dir>        where the voice and caption models are kept, downloaded once
+  --models <dir>        where the voice, caption and face models are kept, downloaded once
                         (default: ./models)`
 
 const fail = (message: string): never => {
@@ -89,7 +92,7 @@ const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
 if (
   !template ||
-  !["facecam", "float", "full", "split", "story", "thumbnail", "top"].includes(template)
+  !["facecam", "float", "full", "smart", "split", "story", "thumbnail", "top"].includes(template)
 ) {
   fail("pick a template")
 }
@@ -181,6 +184,15 @@ if (template === "top" || template === "float") {
     log,
     output,
     title: values.title,
+  })
+} else if (template === "smart") {
+  await renderSmart({
+    clip: clips[0]!,
+    edits,
+    log,
+    modelsDir: edits.modelsDir!,
+    output,
+    title: values.title ?? `${await streamerOf(clips[0]!)} goes off`,
   })
 } else if (template === "full") {
   const streamer = await streamerOf(clips[0]!)

@@ -1,5 +1,13 @@
 export const SHORT_EDITS = ["captions", "cuts", "voiceover"] as const
-export const SHORT_TEMPLATES = ["facecam", "float", "full", "split", "story", "top"] as const
+export const SHORT_TEMPLATES = [
+  "facecam",
+  "float",
+  "full",
+  "smart",
+  "split",
+  "story",
+  "top",
+] as const
 export const SHORT_STATUSES = ["canceled", "done", "failed", "queued", "running"] as const
 
 export type ShortEdit = (typeof SHORT_EDITS)[number]

@@ -13,6 +13,7 @@ import {
   type Word,
 } from "@/shorts/captions"
 import { findPeak, planCuts, planPart, spikeOffset } from "@/shorts/cuts"
+import { defaultFollowOptions, findFaces, followFace } from "@/shorts/faces"
 import {
   concatArgs,
   concatList,
@@ -22,6 +23,7 @@ import {
   finishArgs,
   framedArgs,
   mixArgs,
+  smartArgs,
   splitArgs,
 } from "@/shorts/graph"
 import {
@@ -35,6 +37,7 @@ import {
   fullOverlay,
   splitOverlay,
   storyOverlay,
+  titleOverlay,
   TOP_CLIP_Y,
   topOverlay,
 } from "@/shorts/layout"
@@ -109,6 +112,17 @@ export type FacecamRenderOptions = {
   output: string
   signal?: AbortSignal
   title?: string
+}
+
+export type SmartRenderOptions = {
+  clip: string
+  edits?: Edits
+  log?: (message: string) => void
+  // Where the face model is kept; it is downloaded there the first time.
+  modelsDir: string
+  output: string
+  signal?: AbortSignal
+  title: string
 }
 
 export type StoryPart = {
@@ -552,6 +566,52 @@ export const renderFacecam = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.facecam,
+        edits,
+        input: rendered,
+        log,
+        output,
+        signal,
+        work,
+      })
+    }
+    return output
+  })
+
+// One clip filling the frame, its 9:16 crop following the streamer's face rather than staying in the middle, under a pinned title. Fast cuts keep the whole frame on every cut, since a change of framing would jolt the face away from where the crop is.
+export const renderSmart = ({
+  clip,
+  edits,
+  log,
+  modelsDir,
+  output,
+  signal,
+  title,
+}: SmartRenderOptions) =>
+  withWork(output, async (work) => {
+    const source = await editedClip(clip, edits, work, signal, log, false)
+    const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
+    log?.("Finding the face")
+    const { height, width } = await probeSize(source)
+    const cropWidth = (9 / 16) * (height / width)
+    const moves = followFace(await findFaces({ log, modelsDir, signal, video: source }), cropWidth)
+    log?.("Rendering")
+    const overlay = join(work, "overlay.png")
+    await rasterize(titleOverlay({ font: await loadFont(), title }), overlay)
+    await ffmpeg(
+      smartArgs({
+        clip: source,
+        cropWidth,
+        durationMs: await probeDurationMs(source),
+        moves,
+        output: rendered,
+        overlay,
+        panMs: defaultFollowOptions.panMs,
+      }),
+      signal,
+    )
+    if (edits && rendered !== output) {
+      await finish({
+        captionTop: CAPTION_TOP.smart,
         edits,
         input: rendered,
         log,

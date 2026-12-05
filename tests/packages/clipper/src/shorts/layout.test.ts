@@ -9,6 +9,7 @@ import {
   fullOverlay,
   splitOverlay,
   storyOverlay,
+  titleOverlay,
   topOverlay,
 } from "../../../../../packages/clipper/src/shorts/layout"
 import { loadFont } from "../../../../../packages/clipper/src/shorts/text"
@@ -54,6 +55,14 @@ describe("storyOverlay", () => {
   test("lights every bar on the payoff", () => {
     const svg = storyOverlay({ current: 3, font, parts: 4, title: "Wait for it" })
     expect(count(svg, /<rect [^>]*fill="#ffd60a"/g)).toBe(4)
+  })
+})
+
+describe("titleOverlay", () => {
+  test("draws only the title", () => {
+    const svg = titleOverlay({ font, title: "She saw it coming" })
+    expect(count(svg, /<rect /g)).toBe(0)
+    expect(count(svg, /<g fill="#fff"/g)).toBe(1)
   })
 })
 
