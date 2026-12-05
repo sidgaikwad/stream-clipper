@@ -1,0 +1,94 @@
+import type { InferResponseType } from "hono/client"
+
+import type { apiClient } from "@/lib/api/client"
+import { formatDuration } from "@/lib/clips"
+import { templateOf, type ShortTemplateId } from "@/lib/shorts"
+import { relativeTime } from "@/lib/time"
+
+export type EditPlan = NonNullable<
+  InferResponseType<typeof apiClient.v1.plans.$get, 200>["data"]["plan"]
+>
+export type EditSuggestion = EditPlan["suggestions"][number]
+export type SuggestionClip = EditSuggestion["clips"][number]
+export type PlanKind = EditSuggestion["kind"]
+
+// How each kind of suggestion is named on its badge.
+export const KIND_LABELS: Record<PlanKind, string> = {
+  coldOpen: "Cold open",
+  countdown: "Countdown",
+  crossover: "Same moment",
+  story: "Story",
+}
+
+// One cache entry for the last plan, shared by the Suggestions page and the editor that opens one.
+export const PLAN_KEY = ["plans"]
+
+export const EDITOR_PATH = "/dashboard/shorts"
+
+// The editor, filled in from one suggestion of the last plan.
+export const editorHref = (suggestionId: string) =>
+  `${EDITOR_PATH}?suggestion=${encodeURIComponent(suggestionId)}`
+
+// Where a clip's part starts, as the editor shows it.
+export const startLabel = (startSeconds: number | null) =>
+  startSeconds === null ? "Auto" : formatDuration(startSeconds * 1000)
+
+// What the plan was made from and by whom, in one line under the header.
+export function planSummary(plan: EditPlan, now: Date): string {
+  const clips = `${plan.clipCount} ${plan.clipCount === 1 ? "clip" : "clips"}`
+  const words =
+    plan.clipCount === 0
+      ? ""
+      : plan.transcribed === plan.clipCount
+        ? ", all with what was said"
+        : `, ${plan.transcribed} with what was said`
+  const by = plan.source === "ai" ? "Claude read" : "Built without AI from"
+  return `${by} ${clips}${words}, ${relativeTime(plan.createdAt, now)}.`
+}
+
+// The clip as the editor's entry list shows it.
+export type DraftClip = {
+  channelName: string
+  durationMs: number
+  id: string
+  platform: SuggestionClip["platform"]
+  reviewScore: number | null
+  reviewTitle: string | null
+}
+
+// What the Shorts editor is filled with when a suggestion is opened in it. Fast cuts go on wherever the template takes them, and captions always: both keep a scroller watching.
+export type ShortDraft = {
+  captions: boolean
+  cuts: boolean
+  entries: { clip: DraftClip; label: string; start: number | null }[]
+  intro: string
+  outro: string
+  template: ShortTemplateId
+  title: string
+  voiceover: boolean
+}
+
+export function draftFrom(suggestion: EditSuggestion): ShortDraft {
+  const template = suggestion.template as ShortTemplateId
+  return {
+    captions: true,
+    cuts: !templateOf(template).countdown,
+    entries: suggestion.clips.map((clip) => ({
+      clip: {
+        channelName: clip.channelName,
+        durationMs: clip.durationMs,
+        id: clip.clipId,
+        platform: clip.platform,
+        reviewScore: clip.reviewScore,
+        reviewTitle: clip.reviewTitle,
+      },
+      label: clip.channelName.replace(/^@/, ""),
+      start: clip.startSeconds,
+    })),
+    intro: suggestion.voiceover.intro,
+    outro: suggestion.voiceover.outro,
+    template,
+    title: suggestion.title,
+    voiceover: Boolean(suggestion.voiceover.intro || suggestion.voiceover.outro),
+  }
+}

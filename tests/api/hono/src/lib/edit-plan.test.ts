@@ -313,6 +313,22 @@ describe("finishPlan", () => {
     expect(story!.voiceover.places).toEqual(["The promise.", "The win."])
   })
 
+  test("a long dash in the text becomes a comma", () => {
+    const [suggestion] = finishPlan(
+      answer([
+        {
+          clips: [{ clip: "c1", startSeconds: 0 }],
+          kind: "coldOpen",
+          reason: "Opens on the peak \u2014 chat goes wild\u2013then calm.",
+          template: "full",
+        },
+      ]),
+      library,
+      { backgrounds: false },
+    )
+    expect(suggestion!.reason).toBe("Opens on the peak, chat goes wild, then calm.")
+  })
+
   test("a clip's prompt name in the text becomes its streamer", () => {
     const [suggestion] = finishPlan(
       answer([

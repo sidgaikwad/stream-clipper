@@ -300,7 +300,7 @@ export const planPrompt = (
     `- thumbnailText: ${MAX_THUMBNAIL_WORDS} words at most, big and punchy.`,
     "- reason: one or two sentences on why these clips in this shape will hold viewers.",
     "Never invent what happened: work only from the notes, the transcripts and the chat below. No emojis, hashtags or stage directions in anything a voice reads.",
-    "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead.",
+    "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead. Use commas, not dashes, for a pause.",
     ...(examples.length
       ? [
           "",
@@ -316,9 +316,11 @@ export const planPrompt = (
     ...clips.flatMap(clipLines),
   ].join("\n")
 
+// One line with no angle brackets, and a comma where a long dash made a pause, since the app's copy never uses one.
 const oneLine = (text: unknown) =>
   String(text ?? "")
     .replace(/[<>]/g, "")
+    .replace(/\s*[\u2013\u2014]\s*/g, ", ")
     .replace(/\s+/g, " ")
     .trim()
 

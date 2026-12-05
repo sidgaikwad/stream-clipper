@@ -1,0 +1,146 @@
+import { describe, expect, test } from "bun:test"
+
+import {
+  draftFrom,
+  editorHref,
+  KIND_LABELS,
+  planSummary,
+  startLabel,
+  type EditPlan,
+  type EditSuggestion,
+} from "../../../../../web/next/src/lib/edit-plans"
+
+const suggestion = (extra: Partial<EditSuggestion> = {}): EditSuggestion => ({
+  clips: [
+    {
+      channelName: "@pixelpete",
+      clipId: "a",
+      durationMs: 20_000,
+      platform: "youtube",
+      reviewScore: 8,
+      reviewTitle: "Pete rage quits",
+      startSeconds: 6,
+    },
+    {
+      channelName: "novaqueen",
+      clipId: "b",
+      durationMs: 30_000,
+      platform: "kick",
+      reviewScore: null,
+      reviewTitle: null,
+      startSeconds: null,
+    },
+  ],
+  hook: "He had one HP",
+  id: "5f1c1f7a",
+  kind: "story",
+  reason: "Promise, fail, win.",
+  template: "story",
+  templateNote: null,
+  thumbnailText: "ONE HP",
+  title: "Pete swore he would beat it",
+  voiceover: { intro: "He promised chat.", outro: "", places: [] },
+  ...extra,
+})
+
+const plan = (extra: Partial<EditPlan> = {}): EditPlan => ({
+  suggestions: [suggestion()],
+  clipCount: 7,
+  createdAt: "2026-12-05T10:00:00.000Z",
+  reason: null,
+  source: "ai",
+  transcribed: 7,
+  ...extra,
+})
+
+describe("editorHref", () => {
+  test("opens the Shorts editor on one suggestion", () => {
+    expect(editorHref("5f1c1f7a")).toBe("/dashboard/shorts?suggestion=5f1c1f7a")
+    expect(editorHref("a b")).toBe("/dashboard/shorts?suggestion=a%20b")
+  })
+})
+
+describe("startLabel", () => {
+  test("names an auto start the way the editor does", () => {
+    expect(startLabel(null)).toBe("Auto")
+    expect(startLabel(8)).toBe("0:08")
+  })
+})
+
+describe("KIND_LABELS", () => {
+  test("names every kind", () => {
+    expect(Object.keys(KIND_LABELS).sort()).toEqual(["coldOpen", "countdown", "crossover", "story"])
+  })
+})
+
+describe("planSummary", () => {
+  const now = new Date("2026-12-05T10:05:00.000Z")
+
+  test("says who read how many clips, and how many had words", () => {
+    expect(planSummary(plan(), now)).toBe(
+      "Claude read 7 clips, all with what was said, 5 min. ago.",
+    )
+    expect(planSummary(plan({ source: "basic", transcribed: 3 }), now)).toBe(
+      "Built without AI from 7 clips, 3 with what was said, 5 min. ago.",
+    )
+  })
+
+  test("an empty library says so plainly", () => {
+    expect(planSummary(plan({ clipCount: 0, transcribed: 0 }), now)).toBe(
+      "Claude read 0 clips, 5 min. ago.",
+    )
+  })
+})
+
+describe("draftFrom", () => {
+  test("fills the editor with the template, title, clips and their starts", () => {
+    const draft = draftFrom(suggestion())
+    expect(draft.template).toBe("story")
+    expect(draft.title).toBe("Pete swore he would beat it")
+    expect(draft.entries).toEqual([
+      {
+        clip: {
+          channelName: "@pixelpete",
+          durationMs: 20_000,
+          id: "a",
+          platform: "youtube",
+          reviewScore: 8,
+          reviewTitle: "Pete rage quits",
+        },
+        label: "pixelpete",
+        start: 6,
+      },
+      {
+        clip: {
+          channelName: "novaqueen",
+          durationMs: 30_000,
+          id: "b",
+          platform: "kick",
+          reviewScore: null,
+          reviewTitle: null,
+        },
+        label: "novaqueen",
+        start: null,
+      },
+    ])
+  })
+
+  test("turns the voiceover on only when there are lines to read", () => {
+    expect(draftFrom(suggestion())).toMatchObject({
+      intro: "He promised chat.",
+      outro: "",
+      voiceover: true,
+    })
+    expect(
+      draftFrom(suggestion({ voiceover: { intro: "", outro: "", places: [] } })).voiceover,
+    ).toBe(false)
+  })
+
+  test("captions always, fast cuts wherever the template takes them", () => {
+    expect(draftFrom(suggestion())).toMatchObject({ captions: true, cuts: true })
+    expect(draftFrom(suggestion({ template: "float" }))).toMatchObject({
+      captions: true,
+      cuts: false,
+    })
+  })
+})
