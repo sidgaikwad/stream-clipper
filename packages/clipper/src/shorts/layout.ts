@@ -112,6 +112,29 @@ export const floatingOverlay = ({ current, font, labels, title }: TopOverlay) =>
   return svg(`${titleBlock(font, title, 84, 400)}${rows}`)
 }
 
+export type StoryOverlay = {
+  // The part being played, counted from 0 for the first.
+  current: number
+  font: Font
+  parts: number
+  title: string
+}
+
+const STORY_BAR_Y = 432
+const STORY_BAR_HEIGHT = 14
+const STORY_BAR_GAP = 14
+
+// A story: the clip fills the frame under a pinned title, and under the title a bar for each part, lit up to the one playing, so a viewer sees there is more to come and stays for the payoff.
+export const storyOverlay = ({ current, font, parts, title }: StoryOverlay) => {
+  const width = (SHORT_WIDTH - MARGIN * 2 - STORY_BAR_GAP * (parts - 1)) / parts
+  const bars = Array.from({ length: parts }, (_, index) => {
+    const x = MARGIN + index * (width + STORY_BAR_GAP)
+    const lit = index <= current
+    return `<rect x="${x.toFixed(1)}" y="${STORY_BAR_Y}" width="${width.toFixed(1)}" height="${STORY_BAR_HEIGHT}" rx="${STORY_BAR_HEIGHT / 2}" fill="${lit ? ACCENT : "#fff"}" fill-opacity="${lit ? 1 : 0.5}" stroke="${INK}" stroke-width="4" paint-order="stroke"/>`
+  }).join("")
+  return svg(`${titleBlock(font, title, 84, 400)}${bars}`)
+}
+
 export type FullOverlay = {
   font: Font
   subtitle?: string
@@ -151,7 +174,7 @@ export const splitOverlay = ({ font, title }: SplitOverlay) => {
 
 // Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list. Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
 export const CAPTION_HEIGHT = 240
-export const CAPTION_TOP = { float: 780, full: 1340, split: 640, top: 708 } as const
+export const CAPTION_TOP = { float: 780, full: 1340, split: 640, story: 1000, top: 708 } as const
 
 export type CaptionOverlay = {
   // The word being said, counted from 0; -1 for none.
