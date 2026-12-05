@@ -155,5 +155,6 @@ describe("draftFrom", () => {
       captions: true,
       cuts: false,
     })
+    expect(draftFrom(suggestion({ template: "versus" })).cuts).toBe(false)
   })
 })
