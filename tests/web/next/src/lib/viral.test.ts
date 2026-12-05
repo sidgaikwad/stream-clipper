@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  DEFAULT_MIN_VIEWS,
   fetchLine,
   formatViews,
   isRange,
+  MIN_VIEWS_LABELS,
   RANGE_LABELS,
   STORY_PARTS,
+  toMinViews,
+  toViralOrder,
+  VIRAL_ORDERS,
   type FetchState,
 } from "../../../../../web/next/src/lib/viral"
 
@@ -16,6 +21,7 @@ const state = (overrides: Partial<FetchState> = {}): FetchState => ({
   error: null,
   failed: 0,
   saved: 0,
+  skipped: 0,
   status: "idle",
   ...overrides,
 })
@@ -78,5 +84,42 @@ describe("fetchLine", () => {
 
   test("is empty before any fetch", () => {
     expect(fetchLine(state())).toBe("")
+  })
+})
+
+describe("fetchLine when stopped or leaving clips out", () => {
+  test("says where a stopped fetch got to and how to go on", () => {
+    expect(
+      fetchLine(state({ channelsDone: 3, channelsTotal: 12, saved: 7, status: "stopped" })),
+    ).toBe(
+      "Stopped after 3 of 12 streamers. 7 new clips saved. Fetch again to pick up where it stopped.",
+    )
+  })
+
+  test("counts the clips under the views floor", () => {
+    expect(fetchLine(state({ channelsTotal: 2, saved: 1, skipped: 4, status: "done" }))).toBe(
+      "Checked 2 streamers. 1 new clip saved, 4 under the views floor left out.",
+    )
+  })
+})
+
+describe("views floor", () => {
+  test("starts at 10K, one of the choices", () => {
+    expect(DEFAULT_MIN_VIEWS).toBe(10_000)
+    expect(MIN_VIEWS_LABELS.map(([floor]) => floor)).toContain(DEFAULT_MIN_VIEWS)
+  })
+
+  test("reads a choice back and falls back to the default for anything else", () => {
+    expect(toMinViews("50000")).toBe(50_000)
+    expect(toMinViews("0")).toBe(0)
+    expect(toMinViews("123")).toBe(DEFAULT_MIN_VIEWS)
+  })
+})
+
+describe("toViralOrder", () => {
+  test("reads each order and falls back to most viewed", () => {
+    expect(toViralOrder("createdAt-asc")).toEqual({ dir: "asc", sort: "createdAt" })
+    expect(toViralOrder("nonsense")).toEqual({ dir: "desc", sort: "views" })
+    expect(new Set(VIRAL_ORDERS.map(([key]) => key)).size).toBe(VIRAL_ORDERS.length)
   })
 })

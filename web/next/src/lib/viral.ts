@@ -11,6 +11,36 @@ export const RANGE_LABELS: [ViralRange, string][] = [
 export const isRange = (value: unknown): value is ViralRange =>
   RANGE_LABELS.some(([range]) => range === value)
 
+// The floor a fetch and the list start at: under this a clip has not gone viral, whatever its rank on a small channel. Matches the API's own default.
+export const DEFAULT_MIN_VIEWS = 10_000
+
+export const MIN_VIEWS_LABELS: [number, string][] = [
+  [0, "Any views"],
+  [1_000, "1K+ views"],
+  [10_000, "10K+ views"],
+  [50_000, "50K+ views"],
+  [100_000, "100K+ views"],
+]
+
+export const toMinViews = (value: string) => {
+  const views = Number(value)
+  return MIN_VIEWS_LABELS.some(([floor]) => floor === views) ? views : DEFAULT_MIN_VIEWS
+}
+
+export type ViralOrder = { dir: "asc" | "desc"; sort: "createdAt" | "savedAt" | "views" }
+
+// Each order as the one value a select holds.
+export const VIRAL_ORDERS: [string, string, ViralOrder][] = [
+  ["views-desc", "Most viewed", { dir: "desc", sort: "views" }],
+  ["createdAt-desc", "Newest", { dir: "desc", sort: "createdAt" }],
+  ["createdAt-asc", "Oldest", { dir: "asc", sort: "createdAt" }],
+  ["savedAt-desc", "Fetched last", { dir: "desc", sort: "savedAt" }],
+  ["views-asc", "Least viewed", { dir: "asc", sort: "views" }],
+]
+
+export const toViralOrder = (value: string): ViralOrder =>
+  (VIRAL_ORDERS.find(([key]) => key === value) ?? VIRAL_ORDERS[0])[2]
+
 // The parts of a story in the order the clip plays them, then what to take away.
 export const STORY_PARTS = [
   ["hook", "Hook"],
@@ -34,7 +64,8 @@ export type FetchState = {
   error: string | null
   failed: number
   saved: number
-  status: "done" | "idle" | "running"
+  skipped: number
+  status: "done" | "idle" | "running" | "stopped"
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`
@@ -43,14 +74,18 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 export function fetchLine(state: FetchState): string {
   const saved = `${plural(state.saved, "new clip")} saved`
   const failed = state.failed ? `, ${state.failed} failed` : ""
+  const skipped = state.skipped ? `, ${state.skipped} under the views floor left out` : ""
   if (state.status === "running") {
     const where = state.current ? `, now ${state.current.replace(/^\w+:/, "")}` : ""
-    return `Checked ${state.channelsDone} of ${plural(state.channelsTotal, "streamer")}${where}. ${saved}${failed}.`
+    return `Checked ${state.channelsDone} of ${plural(state.channelsTotal, "streamer")}${where}. ${saved}${skipped}${failed}.`
+  }
+  if (state.status === "stopped") {
+    return `Stopped after ${state.channelsDone} of ${plural(state.channelsTotal, "streamer")}. ${saved}${skipped}${failed}. Fetch again to pick up where it stopped.`
   }
   if (state.status === "done") {
     if (!state.channelsTotal)
       return "Track a streamer first: viral clips come from the streamers you track."
-    return `Checked ${plural(state.channelsTotal, "streamer")}. ${saved}${failed}.`
+    return `Checked ${plural(state.channelsTotal, "streamer")}. ${saved}${skipped}${failed}.`
   }
   return ""
 }

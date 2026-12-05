@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test"
 
 import {
   basicStory,
+  filterViral,
   finishStory,
   idleFetch,
+  sortViral,
   storyPrompt,
   trackedOnly,
   transcriptText,
@@ -158,6 +160,61 @@ describe("idleFetch", () => {
     const first = idleFetch()
     first.saved = 3
     expect(idleFetch().saved).toBe(0)
+    expect(idleFetch().skipped).toBe(0)
     expect(idleFetch().status).toBe("idle")
+  })
+})
+
+const listed = (fileKey: string, overrides: Partial<ViralMeta>) => ({
+  fileKey,
+  meta: meta(overrides),
+})
+
+describe("filterViral", () => {
+  const clips = [
+    listed("twitch/pokimane/a/clip.mp4", { title: "Chat lost it", views: 800 }),
+    listed("twitch/pokimane/b/clip.mp4", { title: "She was right all along", views: 25_000 }),
+    listed("kick/xqc/c/clip.mp4", {
+      channel: "xqc",
+      platform: "kick",
+      title: "Juice",
+      views: 90_000,
+    }),
+  ]
+  const keys = (rows: typeof clips) => rows.map((row) => row.fileKey.split("/")[2])
+
+  test("drops clips under the views floor", () => {
+    expect(keys(filterViral(clips, { minViews: 10_000 }))).toEqual(["b", "c"])
+    expect(keys(filterViral(clips, {}))).toEqual(["a", "b", "c"])
+  })
+
+  test("matches every typed word in the title or the streamer name, any case", () => {
+    expect(keys(filterViral(clips, { q: "RIGHT along" }))).toEqual(["b"])
+    expect(keys(filterViral(clips, { q: "xqc" }))).toEqual(["c"])
+    expect(keys(filterViral(clips, { q: "pokimane chat" }))).toEqual(["a"])
+    expect(keys(filterViral(clips, { q: "  " }))).toEqual(["a", "b", "c"])
+  })
+
+  test("narrows to one platform", () => {
+    expect(keys(filterViral(clips, { platform: "kick" }))).toEqual(["c"])
+  })
+})
+
+describe("sortViral", () => {
+  const clips = [
+    listed("t/p/a/clip.mp4", { createdAt: "2026-12-01T00:00:00.000Z", views: 500 }),
+    listed("t/p/b/clip.mp4", { createdAt: null, views: 50_000 }),
+    listed("t/p/c/clip.mp4", { createdAt: "2026-12-04T00:00:00.000Z", views: 500 }),
+  ]
+  const keys = (rows: typeof clips) => rows.map((row) => row.fileKey.split("/")[2])
+
+  test("orders by views either way, a tie by file key", () => {
+    expect(keys(sortViral(clips, "views", "desc"))).toEqual(["b", "a", "c"])
+    expect(keys(sortViral(clips, "views", "asc"))).toEqual(["a", "c", "b"])
+  })
+
+  test("puts a clip with no date last both ways", () => {
+    expect(keys(sortViral(clips, "createdAt", "desc"))).toEqual(["c", "a", "b"])
+    expect(keys(sortViral(clips, "createdAt", "asc"))).toEqual(["a", "c", "b"])
   })
 })
