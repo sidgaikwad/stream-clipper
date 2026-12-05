@@ -196,6 +196,7 @@ export const writeViralStory = async (userId: string, id: string, fresh: boolean
     const answer = await askClaude<StoryAnswer>(
       storyPrompt(found.meta, transcript),
       viralStorySchema,
+      { thinking: false },
     )
     story = finishStory(answer, transcript, "ai")
   } catch (error) {

@@ -500,6 +500,7 @@ const { data, error } = await unwrap(
         const answer = await askClaude<ClaudeCopy>(
           copyPrompt(job.title, job.template, clips),
           copySchema,
+          { thinking: false },
         )
         const suggestion = { ...finishCopy(answer, clips), reason: null, source: "ai" as const }
         return c.json({ data: { suggestion: ordered(suggestion) } })

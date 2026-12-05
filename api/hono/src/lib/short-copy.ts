@@ -82,6 +82,7 @@ export const writeVoiceover = async (
     const answer = await askClaude<VoiceoverLines>(
       voiceoverPrompt(title, template, clips),
       voiceoverSchema,
+      { thinking: false },
     )
     const lines = finishVoiceover(answer)
     if (!lines.intro && !lines.outro) throw new Error("Claude answered with no lines")
