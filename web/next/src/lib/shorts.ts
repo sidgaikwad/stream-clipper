@@ -2,81 +2,124 @@ import type { InferRequestType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 
-export type ShortTemplateId = "facecam" | "float" | "full" | "smart" | "split" | "story" | "top"
+export type ShortTemplateId =
+  | "facecam"
+  | "float"
+  | "full"
+  | "smart"
+  | "split"
+  | "story"
+  | "top"
+  | "versus"
 
 export type ShortTemplate = {
   // A countdown ranks its clips and names each on a list; a story plays them in order with no list.
   countdown: boolean
+  // Whether fast cuts work on it: not on a countdown's short places, nor a versus whose sides must stay in step.
+  cuts: boolean
   description: string
   id: ShortTemplateId
   maxClips: number
   minClips: number
   name: string
+  // Each clip's name is drawn on the Short, so it can be changed.
+  named: boolean
+  // How a message about its clips names it.
+  noun: string
+  // Whether it needs a title; a stacked template carries one only as an optional pill.
+  titled: boolean
 }
 
 export const MIN_COUNTDOWN = 2
 export const MAX_COUNTDOWN = 10
 export const MAX_STORY = 4
 
-// In the order the picker shows them: the two countdowns, the story, then the single-clip formats.
+const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
+
+// In the order the picker shows them: the two countdowns, the two that put clips together, then the single-clip formats.
 export const SHORT_TEMPLATES: ShortTemplate[] = [
   {
     countdown: true,
+    cuts: false,
     description: "The clip fills the screen and the ranked list floats bottom-left in white.",
     id: "float",
     maxClips: MAX_COUNTDOWN,
     minClips: MIN_COUNTDOWN,
     name: "Top list, floating",
+    named: true,
+    noun: "A countdown",
+    titled: true,
   },
   {
     countdown: true,
+    cuts: false,
     description: "The whole clip on top, with a big place number and the list under it.",
     id: "top",
     maxClips: MAX_COUNTDOWN,
     minClips: MIN_COUNTDOWN,
     name: "Top list, under the clip",
+    named: true,
+    noun: "A countdown",
+    titled: true,
   },
   {
     countdown: false,
+    cuts: true,
     description:
       "2 to 4 clips from one stream back to back, full screen: the setup, the build-up, the payoff.",
     id: "story",
     maxClips: MAX_STORY,
     minClips: 2,
     name: "Story",
+    named: false,
+    noun: "A story",
+    titled: true,
   },
   {
     countdown: false,
+    cuts: false,
+    description:
+      "Two streamers reacting to the same moment, one over the other, lined up so both moments land together.",
+    id: "versus",
+    maxClips: 2,
+    minClips: 2,
+    name: "Versus",
+    named: true,
+    noun: "A versus",
+    titled: false,
+  },
+  {
+    ...single,
+    cuts: true,
     description: "One clip played whole with a title above it. Good for a rant.",
     id: "full",
-    maxClips: 1,
-    minClips: 1,
     name: "Full clip",
+    titled: true,
   },
   {
-    countdown: false,
+    ...single,
+    cuts: true,
     description:
       "One clip filling the screen, the crop following the streamer's face. For just chatting and IRL.",
     id: "smart",
-    maxClips: 1,
-    minClips: 1,
     name: "Smart crop",
+    titled: true,
   },
   {
-    countdown: false,
+    ...single,
+    cuts: true,
     description: "The clip on the top half, your gameplay footage looping on the bottom half.",
     id: "split",
-    maxClips: 1,
-    minClips: 1,
     name: "Clip over gameplay",
+    titled: false,
   },
   {
-    countdown: false,
+    ...single,
+    cuts: true,
     description: "The streamer's camera cut out on top, their gameplay under it, both large.",
     id: "facecam",
-    maxClips: 1,
-    minClips: 1,
     name: "Facecam stack",
+    titled: false,
   },
 ]
 
@@ -125,19 +168,22 @@ export type ShortDraft = {
   title: string
 }
 
+// How many clips a template takes, as said when there are too many.
+export const clipLimit = (template: ShortTemplate) =>
+  template.minClips === template.maxClips
+    ? `${template.noun} takes exactly ${template.maxClips} ${template.maxClips === 1 ? "clip" : "clips"}.`
+    : `${template.noun} takes at most ${template.maxClips} clips.`
+
 // What still stands between the draft and a render, in the words the API uses for the same check. Null when it is ready.
 export function draftProblem(draft: ShortDraft, backgrounds: string[]): string | null {
   const template = templateOf(draft.template)
-  if (template.maxClips > 1) {
-    if (draft.entryCount < template.minClips) return `Add at least ${template.minClips} clips.`
-    if (draft.entryCount > template.maxClips) {
-      return `${template.countdown ? "A countdown" : "A story"} takes at most ${template.maxClips} clips.`
-    }
-  } else if (draft.entryCount !== 1) {
-    return draft.entryCount ? "This template takes exactly 1 clip." : "Add a clip."
+  const exact = template.minClips === template.maxClips
+  if (draft.entryCount < template.minClips) {
+    if (template.minClips === 1) return "Add a clip."
+    return exact ? `Add ${template.minClips} clips.` : `Add at least ${template.minClips} clips.`
   }
-  const titled = draft.template !== "facecam" && draft.template !== "split"
-  if (titled && !draft.title.trim()) return "Give the Short a title."
+  if (draft.entryCount > template.maxClips) return clipLimit(template)
+  if (template.titled && !draft.title.trim()) return "Give the Short a title."
   if (draft.template === "facecam" && !draft.facecam) return "Mark where the streamer's camera is."
   if (draft.template === "split") {
     if (!backgrounds.length) return "Put a gameplay video in the backgrounds folder first."
