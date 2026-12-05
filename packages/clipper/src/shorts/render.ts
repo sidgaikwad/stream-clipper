@@ -58,7 +58,7 @@ export type Voiceover = {
 export type TopEntry = {
   file: string
   label: string
-  // Where in the clip its moment starts; the clipper keeps 30 seconds before a spike, so the reaction sits a little before that.
+  // Where in the clip its part starts; left out, it starts a moment before the clip's peak.
   startMs?: number
 }
 
@@ -94,8 +94,6 @@ export type SplitRenderOptions = {
   signal?: AbortSignal
   title?: string
 }
-
-const DEFAULT_ENTRY_START_MS = 24_000
 
 const ffmpeg = (args: string[], signal?: AbortSignal) =>
   run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", ...args], { signal })
@@ -156,8 +154,8 @@ const DEFAULT_SPIKE_MS = 30_000
 // Loudness is read in half seconds to find gaps worth cutting.
 const GAP_WINDOW_MS = 500
 
-// The edit of a clip: its moment found from the spike in the notes saved beside it, and its loudness.
-export const planClip = async (clip: string) => {
+// A clip's moment, found from the spike in the notes saved beside it and the clip's loudness.
+export const findMoment = async (clip: string) => {
   const durationMs = await probeDurationMs(clip)
   const loudness = await measureLoudness(clip, 0, GAP_WINDOW_MS)
   const notes = Bun.file(join(dirname(clip), "meta.json"))
@@ -165,8 +163,21 @@ export const planClip = async (clip: string) => {
     ? ((await notes.json().catch(() => null)) as ClipMeta | null)
     : null
   const spikeMs = meta?.spike ? spikeOffset(meta) : Math.min(DEFAULT_SPIKE_MS, durationMs / 2)
-  return planCuts(durationMs, loudness, findPeak(loudness, spikeMs, durationMs))
+  return { durationMs, loudness, peakMs: findPeak(loudness, spikeMs, durationMs) }
 }
+
+// The edit of a clip, cut around its moment.
+export const planClip = async (clip: string) => {
+  const { durationMs, loudness, peakMs } = await findMoment(clip)
+  return planCuts(durationMs, loudness, peakMs)
+}
+
+// A countdown place opens this long before its moment, so the moment lands in its first seconds and the reaction fills the rest.
+export const ENTRY_LEAD_MS = 2_000
+
+// Where a countdown place starts in its clip when none was picked: a moment before the peak, moved earlier when the clip ends too soon to fill the place.
+export const entryStartMs = (peakMs: number, lengthMs: number, durationMs: number) =>
+  Math.max(0, Math.min(peakMs - ENTRY_LEAD_MS, lengthMs - durationMs))
 
 // The clip cut down to its moment when the edits ask for it; otherwise the clip as it is.
 const editedClip = async (
@@ -344,17 +355,14 @@ export const renderTop = ({
       const overlay = join(work, `overlay-${current}.png`)
       const draw = style === "floating" ? floatingOverlay : topOverlay
       await rasterize(draw({ current, font, labels, title }), overlay)
-      const lengthMs = await probeDurationMs(entry.file)
+      const moment = entry.startMs === undefined ? await findMoment(entry.file) : null
+      const lengthMs = moment ? moment.durationMs : await probeDurationMs(entry.file)
       const durationMs = Math.min(secondsPerEntry * 1000, lengthMs)
-      const startMs = Math.min(entry.startMs ?? DEFAULT_ENTRY_START_MS, lengthMs - durationMs)
+      const startMs = moment
+        ? entryStartMs(moment.peakMs, lengthMs, durationMs)
+        : Math.max(0, Math.min(entry.startMs ?? 0, lengthMs - durationMs))
       const segment = join(work, `segment-${current}.mp4`)
-      const cut = {
-        clip: entry.file,
-        durationMs,
-        output: segment,
-        overlay,
-        startMs: Math.max(0, startMs),
-      }
+      const cut = { clip: entry.file, durationMs, output: segment, overlay, startMs }
       await ffmpeg(
         style === "floating" ? coverArgs(cut) : framedArgs({ ...cut, clipY: TOP_CLIP_Y }),
         signal,

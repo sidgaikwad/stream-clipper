@@ -38,7 +38,7 @@ Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
   --labels <a,b,c>      top and float: the name on each list row, first place first (default: each clip's streamer)
   --seconds <n>         top and float: seconds shown per clip (default: 8)
-  --start <n>           top and float: seconds into each clip to start from (default: 24)
+  --start <n>           top and float: seconds into each clip to start from (default: 2 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
   --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)

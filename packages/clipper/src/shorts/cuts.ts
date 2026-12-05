@@ -17,7 +17,7 @@ export type CutPlan = {
 export type CutOptions = {
   // Pieces alternate between the whole frame and this, the classic way to hide a jump cut.
   altZoom: number
-  // Kept before and after the peak; the rest of the clip is dropped.
+  // Kept before the peak: just enough build-up to follow, since a scroller decides in the first seconds. The rest of the clip is dropped.
   leadMs: number
   // A take running longer than this is broken up by a change of framing, so nothing plays as one long shot.
   maxTakeMs: number
@@ -37,12 +37,13 @@ export type CutOptions = {
   punchZoom: number
   // How far under the clip's typical loudness counts as quiet.
   quietDb: number
+  // Kept after the peak, for the reaction; the edit runs about 15 seconds, short enough to watch again.
   tailMs: number
 }
 
 export const defaultCutOptions: CutOptions = {
   altZoom: 1.12,
-  leadMs: 12_000,
+  leadMs: 5_000,
   maxTakeMs: 4_500,
   minGapMs: 800,
   minPieceMs: 1_500,
@@ -53,7 +54,7 @@ export const defaultCutOptions: CutOptions = {
   punchMs: 2_500,
   punchZoom: 1.3,
   quietDb: 12,
-  tailMs: 14_000,
+  tailMs: 10_000,
 }
 
 // Chat reacts a few seconds after the moment, so it is looked for from a little before the spike to a little into it.
