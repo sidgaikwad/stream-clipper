@@ -77,9 +77,107 @@ export const isChatSpike = (
   messages >= norm.baseline * options.multiplier &&
   norm.strength >= options.threshold
 
+// A raid sends another channel's viewers in, and they flood chat with greetings and emotes that say nothing about the stream.
+const RAIDED = /\braided\b/i
+const WELCOME_RAIDERS = /\bwelcome,? raiders?\b/i
+const RAID_WORD = /\bra+i+d+\b/i
+// A raid shouted on its own, as raiders do: a few words at most around a single "raid", not a sentence about raids in a game.
+const RAID_SHOUT_WORDS = 4
+
+// A message announcing or greeting a raid: "milk just raided the channel", "welcome raiders", "CURVY RAID".
+export const isRaidMessage = (text: string) => {
+  if (RAIDED.test(text) || WELCOME_RAIDERS.test(text)) return true
+  return RAID_WORD.test(text) && text.trim().split(/\s+/).length <= RAID_SHOUT_WORDS
+}
+
+// Two raid messages this close together mean a raid is under way.
+const RAID_PAIR_MS = 30_000
+// How long a raid keeps chat flooded: no spike is called from when one starts until this long after.
+export const RAID_HOLD_MS = 90_000
+// Raiders often greet before anyone names the raid, so a window that ends this long before a raid starts still counts as part of it.
+const RAID_LEAD_MS = 10_000
+
+// When raids started, from the times of raid messages: a raid message with another within RAID_PAIR_MS starts one, unless it falls inside the hold of the raid before.
+export const raidStarts = (raidTimes: number[]) => {
+  const sorted = raidTimes.toSorted((a, b) => a - b)
+  const starts: number[] = []
+  for (let index = 1; index < sorted.length; index += 1) {
+    const first = sorted[index - 1]!
+    const last = starts.at(-1)
+    if (
+      sorted[index]! - first <= RAID_PAIR_MS &&
+      (last === undefined || first - last > RAID_HOLD_MS)
+    ) {
+      starts.push(first)
+    }
+  }
+  return starts
+}
+
+// Whether a window of chat from `windowStart` to `now` falls in a raid's flood, so its burst is not a moment.
+export const heldByRaid = (windowStart: number, now: number, starts: number[]) =>
+  starts.some((start) => start <= now + RAID_LEAD_MS && start + RAID_HOLD_MS >= windowStart)
+
+// A burst is at least this many messages inside BURST_MS, and well above the chat's pace.
+const MIN_BURST = 3
+const BURST_MS = 4_000
+const BURST_OVER_PACE = 2.5
+// The burst is looked for from this long before a spike's window to a little after it was called.
+const ONSET_SEARCH_MS = 10_000
+const ONSET_AFTER_MS = 2_000
+
+// When chat took off around a spike, in the time the messages carry: the first message of the earliest run that packs well above the chat's pace into a few seconds. The spike's own time is only where its window began, as much as ten seconds before or after chat reacted. The pace is read from the messages from `from` until shortly before the spike. Null when there is no such run.
+export const chatOnset = (
+  times: number[],
+  spike: { at: number; detectedAt: number; from: number },
+) => {
+  const sorted = times.toSorted((a, b) => a - b)
+  const searchFrom = spike.at - ONSET_SEARCH_MS
+  const paceMs = Math.max(ONSET_SEARCH_MS, searchFrom - spike.from)
+  const before = sorted.filter((time) => time >= spike.from && time < searchFrom).length
+  const needed = Math.max(MIN_BURST, Math.ceil((BURST_OVER_PACE * before * BURST_MS) / paceMs))
+  for (let index = 0; index + needed - 1 < sorted.length; index += 1) {
+    const time = sorted[index]!
+    if (time < searchFrom) continue
+    if (time > spike.detectedAt + ONSET_AFTER_MS) break
+    if (sorted[index + needed - 1]! - time <= BURST_MS) return time
+  }
+  return null
+}
+
+type SavedSpike = Pick<Spike, "at"> & Partial<Pick<Spike, "detectedAt">>
+type SavedMessage = { at: number; text?: unknown }
+
+// When a spike was called, for notes saved before that was kept: a window after it opened.
+const calledAt = (spike: SavedSpike) =>
+  spike.detectedAt ?? spike.at + defaultDetectorOptions.windowMs
+
+// When chat took off for a spike saved with its clip, from the messages kept beside it. Null when the burst cannot be found.
+export const spikeOnset = (chat: SavedMessage[], spike: SavedSpike, from: number) =>
+  chat.length
+    ? chatOnset(
+        chat.map((message) => message.at),
+        { at: spike.at, detectedAt: calledAt(spike), from },
+      )
+    : null
+
+// Whether a spike saved with its clip was a raid's flood rather than a moment, from the messages kept beside it.
+export const isRaidSpike = (chat: SavedMessage[], spike: SavedSpike) =>
+  heldByRaid(
+    spike.at,
+    calledAt(spike),
+    raidStarts(
+      chat
+        .filter((message) => isRaidMessage(String(message.text ?? "")))
+        .map((message) => message.at),
+    ),
+  )
+
 export class SpikeDetector {
   private firstAt = Infinity
   private lastSpikeAt = -Infinity
+  private raidTimes: number[] = []
+  private raids: number[] = []
   private times: number[] = []
 
   constructor(
@@ -87,15 +185,23 @@ export class SpikeDetector {
     private readonly options: DetectorOptions = defaultDetectorOptions,
   ) {}
 
-  add(at: number) {
+  add(at: number, text = "") {
     this.firstAt = Math.min(this.firstAt, at)
     this.times.push(at)
+    if (isRaidMessage(text)) this.raidTimes.push(at)
+  }
+
+  // A raid the platform announced, which holds off spikes like one read from chat.
+  raid(at: number) {
+    this.raids.push(at)
   }
 
   // Forgets the chat so far and warms up again, as when a new recording starts: the chat before it was an offline channel's or a dropped stream's, and its jump as the stream begins is not a moment.
   restart(at: number) {
     this.firstAt = Infinity
     this.startedAt = at
+    this.raidTimes = []
+    this.raids = []
     this.times = []
   }
 
@@ -122,6 +228,9 @@ export class SpikeDetector {
 
     const norm = chatDeviation(messages, counts)
     if (!isChatSpike(messages, norm, this.options)) return null
+    this.raidTimes = this.raidTimes.filter((t) => t > now - RAID_HOLD_MS - RAID_PAIR_MS)
+    this.raids = this.raids.filter((t) => t > now - RAID_HOLD_MS - windowMs)
+    if (heldByRaid(windowStart, now, [...this.raids, ...raidStarts(this.raidTimes)])) return null
 
     this.lastSpikeAt = now
     return {

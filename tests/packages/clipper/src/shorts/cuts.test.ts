@@ -4,6 +4,8 @@ import {
   cutsLength,
   defaultCutOptions,
   findPeak,
+  momentAnchor,
+  ONSET_SEARCH,
   planCuts,
   planCutsToLength,
   planLength,
@@ -237,5 +239,47 @@ describe("planLength", () => {
       cuts: [{ endMs: 50_000, startMs: 20_000, zoom: 1 }],
       peakMs: 10_000,
     })
+  })
+})
+
+describe("findPeak around chat's burst", () => {
+  test("looks in the seconds before the burst, where the moment that set chat off is", () => {
+    const loudness = levels([
+      ...flat(23, -40),
+      ...flat(1, -5),
+      ...flat(7, -40),
+      ...flat(1, -15),
+      ...flat(23, -40),
+    ])
+    expect(findPeak(loudness, 33_300, 55_000, ONSET_SEARCH)).toBe(31_000)
+    expect(findPeak(loudness, 30_000, 55_000)).toBe(23_000)
+  })
+})
+
+describe("momentAnchor", () => {
+  const chat = [7_700, 13_400, 15_100, 28_000, 29_500, 30_100, 31_900, 33_500].map((at) => ({
+    at: 1_000_000 + at,
+    text: "W",
+    user: "viewer",
+  }))
+  const spike = {
+    at: 1_030_000,
+    baseline: 1,
+    detectedAt: 1_040_000,
+    signal: "chat" as const,
+    value: 11,
+  }
+
+  test("anchors on the burst of chat when the messages were kept", () => {
+    expect(momentAnchor({ chat, from: 1_000_000, spike }, 55_000)).toEqual({
+      anchorMs: 28_000,
+      search: ONSET_SEARCH,
+    })
+  })
+
+  test("falls back to the spike's window, then to halfway in", () => {
+    expect(momentAnchor({ chat: [], from: 1_000_000, spike }, 55_000).anchorMs).toBe(30_000)
+    expect(momentAnchor(null, 55_000).anchorMs).toBe(27_500)
+    expect(momentAnchor(null, 90_000).anchorMs).toBe(30_000)
   })
 })

@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import {
   basicPlan,
   finishPlan,
-  fitStart,
   fitTemplate,
   MAX_HOOK_WORDS,
   MAX_SUGGESTIONS,
@@ -153,15 +152,6 @@ describe("planSchema", () => {
   })
 })
 
-describe("fitStart", () => {
-  test("whole seconds inside the clip, a few left to play", () => {
-    expect(fitStart(12.6, 40_000)).toBe(13)
-    expect(fitStart(-4, 40_000)).toBe(0)
-    expect(fitStart(39, 40_000)).toBe(37)
-    expect(fitStart(Number.NaN, 40_000)).toBe(0)
-  })
-})
-
 describe("fitTemplate", () => {
   const plain = { backgrounds: false, kind: "countdown" as const }
 
@@ -190,10 +180,7 @@ describe("finishPlan", () => {
     const [suggestion] = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c2", startSeconds: 10 },
-            { clip: "c1", startSeconds: 12 },
-          ],
+          clips: [{ clip: "c2" }, { clip: "c1" }],
         },
       ]),
       library,
@@ -207,39 +194,34 @@ describe("finishPlan", () => {
       platform: "twitch",
       reviewScore: null,
       reviewTitle: null,
-      startSeconds: 10,
+      startSeconds: null,
     })
     expect(suggestion!.id).toHaveLength(8)
   })
 
-  test("a start of -1 or none leaves the clip to start just before its moment", () => {
+  test("leaves every clip to start before its own moment, whatever start Claude adds", () => {
+    const loose = { suggestions: [{ clips: [{ clip: "c1" }, { clip: "c2" }] }] }
     const [suggestion] = finishPlan(
-      answer([
-        {
-          clips: [
-            { clip: "c1", startSeconds: -1 },
-            { clip: "c2", startSeconds: Number.NaN },
-          ],
-        },
-      ]),
+      answer(loose.suggestions as Parameters<typeof answer>[0]),
       library,
       { backgrounds: false },
     )
     expect(suggestion!.clips.map((entry) => entry.startSeconds)).toEqual([null, null])
   })
 
+  test("asks Claude for clips by name only, never where they start", () => {
+    const clipItem = planSchema(["float"]).properties.suggestions.items.properties.clips.items
+    expect(clipItem.required).toEqual(["clip"])
+    expect(Object.keys(clipItem.properties)).toEqual(["clip"])
+  })
+
   test("drops unknown and repeated clips, and a suggestion left with none", () => {
     const suggestions = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c1", startSeconds: 1 },
-            { clip: "c9", startSeconds: 1 },
-            { clip: "c1", startSeconds: 5 },
-            { clip: "c3", startSeconds: 1 },
-          ],
+          clips: [{ clip: "c1" }, { clip: "c9" }, { clip: "c1" }, { clip: "c3" }],
         },
-        { clips: [{ clip: "zz", startSeconds: 1 }], title: "Nothing real" },
+        { clips: [{ clip: "zz" }], title: "Nothing real" },
       ]),
       library,
       { backgrounds: false },
@@ -252,16 +234,13 @@ describe("finishPlan", () => {
     const [cold, single, split] = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c1", startSeconds: 0 },
-            { clip: "c2", startSeconds: 0 },
-          ],
+          clips: [{ clip: "c1" }, { clip: "c2" }],
           kind: "coldOpen",
           template: "top",
           title: "Cold",
         },
-        { clips: [{ clip: "c3", startSeconds: 0 }], template: "float", title: "One" },
-        { clips: [{ clip: "c2", startSeconds: 0 }], template: "split", title: "Split" },
+        { clips: [{ clip: "c3" }], template: "float", title: "One" },
+        { clips: [{ clip: "c2" }], template: "split", title: "Split" },
       ]),
       library,
       { backgrounds: false },
@@ -278,10 +257,7 @@ describe("finishPlan", () => {
     const [story] = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c1", startSeconds: 0 },
-            { clip: "c2", startSeconds: 0 },
-          ],
+          clips: [{ clip: "c1" }, { clip: "c2" }],
           kind: "story",
           template: "story",
         },
@@ -297,11 +273,7 @@ describe("finishPlan", () => {
     const [story] = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c1", startSeconds: 0 },
-            { clip: "c9", startSeconds: 0 },
-            { clip: "c2", startSeconds: 0 },
-          ],
+          clips: [{ clip: "c1" }, { clip: "c9" }, { clip: "c2" }],
           kind: "story",
           template: "story",
           voiceoverPlaces: ["The win.", "Gone.", "The promise."],
@@ -318,7 +290,7 @@ describe("finishPlan", () => {
     const [suggestion] = finishPlan(
       answer([
         {
-          clips: [{ clip: "c1", startSeconds: 0 }],
+          clips: [{ clip: "c1" }],
           kind: "coldOpen",
           reason: "Opens on the peak \u2014 chat goes wild\u2013then calm.",
           template: "full",
@@ -334,7 +306,7 @@ describe("finishPlan", () => {
     const [suggestion] = finishPlan(
       answer([
         {
-          clips: [{ clip: "c3", startSeconds: 0 }],
+          clips: [{ clip: "c3" }],
           kind: "coldOpen",
           reason: "c3's clutch beats c1, and c9 is unknown.",
           template: "full",
@@ -367,10 +339,7 @@ describe("finishPlan", () => {
     const [suggestion] = finishPlan(
       answer([
         {
-          clips: [
-            { clip: "c1", startSeconds: 99 },
-            { clip: "c2", startSeconds: 3 },
-          ],
+          clips: [{ clip: "c1" }, { clip: "c2" }],
           hook: "one two three four five six seven eight nine ten",
           templateNote: "  ",
           thumbnailText: "THIS IS WAY TOO MANY WORDS",
@@ -382,7 +351,6 @@ describe("finishPlan", () => {
       library,
       { backgrounds: false },
     )
-    expect(suggestion!.clips[0]!.startSeconds).toBe(37)
     expect(suggestion!.hook.split(" ")).toHaveLength(MAX_HOOK_WORDS)
     expect(suggestion!.thumbnailText).toBe("THIS IS WAY TOO")
     expect(suggestion!.title).toHaveLength(80)
@@ -396,10 +364,7 @@ describe("finishPlan", () => {
 
   test("leaves out repeats and stops at the most suggestions", () => {
     const one = {
-      clips: [
-        { clip: "c1", startSeconds: 0 },
-        { clip: "c2", startSeconds: 0 },
-      ],
+      clips: [{ clip: "c1" }, { clip: "c2" }],
     }
     expect(finishPlan(answer([one, one]), library, { backgrounds: false })).toHaveLength(1)
     const many = Array.from({ length: 12 }, (_, index) => ({

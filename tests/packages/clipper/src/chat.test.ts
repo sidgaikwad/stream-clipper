@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { parseTwitchChatLine } from "../../../../packages/clipper/src/chat"
+import { isTwitchRaidLine, parseTwitchChatLine } from "../../../../packages/clipper/src/chat"
 
 describe("parseTwitchChatLine", () => {
   test("parses a tagged PRIVMSG", () => {
@@ -17,5 +17,18 @@ describe("parseTwitchChatLine", () => {
   test("ignores other IRC lines", () => {
     expect(parseTwitchChatLine(":tmi.twitch.tv 001 justinfan123 :Welcome, GLHF!", 0)).toBeNull()
     expect(parseTwitchChatLine("PING :tmi.twitch.tv", 0)).toBeNull()
+  })
+})
+
+describe("isTwitchRaidLine", () => {
+  test("knows Twitch's raid notice and nothing else", () => {
+    const raid =
+      "@badge-info=;login=curvy;msg-id=raid;msg-param-displayName=Curvy;msg-param-viewerCount=812;room-id=1 :tmi.twitch.tv USERNOTICE #kkatamina"
+    const sub = raid.replace("msg-id=raid", "msg-id=sub")
+    const chat =
+      "@badge-info=;color=#FF0000 :viewer1!viewer1@viewer1.tmi.twitch.tv PRIVMSG #kkatamina :raid"
+    expect(isTwitchRaidLine(raid)).toBe(true)
+    expect(isTwitchRaidLine(sub)).toBe(false)
+    expect(isTwitchRaidLine(chat)).toBe(false)
   })
 })

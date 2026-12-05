@@ -1,5 +1,6 @@
-import type { Spike } from "@/detector"
+import { spikeOnset, type Spike } from "@/detector"
 import { median, type LoudnessSample } from "@/loudness"
+import type { ClipMeta } from "@/output"
 
 export type Cut = {
   endMs: number
@@ -57,9 +58,12 @@ export const defaultCutOptions: CutOptions = {
   tailMs: 10_000,
 }
 
-// Chat reacts a few seconds after the moment, so it is looked for from a little before the spike to a little into it.
-const SEARCH_BEFORE_MS = 8_000
-const SEARCH_AFTER_MS = 4_000
+export type PeakSearch = { afterMs: number; beforeMs: number }
+
+// A spike's window opens anywhere up to ten seconds around when chat reacted, so the moment is looked for from a little before it to a little into it.
+export const SPIKE_SEARCH: PeakSearch = { afterMs: 4_000, beforeMs: 8_000 }
+// Chat's first burst is a reaction: the moment came in the seconds before it, and the streamer's own outburst rarely more than a beat after.
+export const ONSET_SEARCH: PeakSearch = { afterMs: 2_000, beforeMs: 6_000 }
 // A loudest second this close to the typical level is no peak, and the moment is taken to be just before chat took off.
 const FLAT_DB = 3
 const FALLBACK_BEFORE_MS = 2_000
@@ -82,11 +86,16 @@ const loudestSecond = (samples: LoudnessSample[], step: number) => {
   return best.db - median(samples.map((sample) => sample.db)) < FLAT_DB ? null : best.at
 }
 
-// Where the moment most likely is, in ms from the start of the clip: the loudest second near where chat took off.
-export const findPeak = (loudness: LoudnessSample[], spikeMs: number, durationMs: number) => {
-  const fallback = Math.min(Math.max(0, spikeMs - FALLBACK_BEFORE_MS), durationMs)
+// Where the moment most likely is, in ms from the start of the clip: the loudest second near `anchorMs`, which is when chat took off, or when its spike's window opened when that is all there is.
+export const findPeak = (
+  loudness: LoudnessSample[],
+  anchorMs: number,
+  durationMs: number,
+  search: PeakSearch = SPIKE_SEARCH,
+) => {
+  const fallback = Math.min(Math.max(0, anchorMs - FALLBACK_BEFORE_MS), durationMs)
   const near = loudness.filter(
-    (sample) => sample.at >= spikeMs - SEARCH_BEFORE_MS && sample.at <= spikeMs + SEARCH_AFTER_MS,
+    (sample) => sample.at >= anchorMs - search.beforeMs && sample.at <= anchorMs + search.afterMs,
   )
   return loudestSecond(near, stepOf(loudness)) ?? fallback
 }
@@ -287,3 +296,21 @@ const splitTake = (span: Span, maxMs: number) => {
 // The moment's spike in ms from the start of its clip, read from what the clipper saved beside it.
 export const spikeOffset = (meta: { from: number; spike: Pick<Spike, "at"> }) =>
   meta.spike.at - meta.from
+
+// The clipper saves 30 seconds before a spike, which is where a clip without its notes is taken to peak.
+const DEFAULT_SPIKE_MS = 30_000
+
+// Where to look for a clip's moment, in ms from its start, and how far either side: the burst of chat its spike was called on when its messages were kept, else its spike's window, else halfway in, up to 30 seconds.
+export const momentAnchor = (
+  meta: Partial<Pick<ClipMeta, "chat" | "from" | "spike">> | null,
+  durationMs: number,
+) => {
+  const { chat, from, spike } = meta ?? {}
+  if (!spike || typeof from !== "number") {
+    return { anchorMs: Math.min(DEFAULT_SPIKE_MS, durationMs / 2), search: SPIKE_SEARCH }
+  }
+  const onset = spikeOnset(chat ?? [], spike, from)
+  return onset === null
+    ? { anchorMs: spikeOffset({ from, spike }), search: SPIKE_SEARCH }
+    : { anchorMs: onset - from, search: ONSET_SEARCH }
+}

@@ -73,7 +73,7 @@ Options:
                         long it runs (default: 12); full, smart, split and facecam: how long the
                         Short runs, cold open included, cut from around the moment (default: the
                         whole clip, or about 15 with --cuts)
-  --start <n>           top, float, story and versus: seconds into each clip to start from (default: 2 before its moment)
+  --start <n>           top, float, story and versus: seconds into each clip to start from (default: 4 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
   --facecam <x,y,w,h>   facecam only: where the camera is, as fractions of the frame from its top

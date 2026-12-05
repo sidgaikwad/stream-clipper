@@ -4,9 +4,16 @@ import {
   aboveChance,
   chatDeviation,
   chatNorm,
+  chatOnset,
   defaultDetectorOptions,
+  heldByRaid,
   isChatSpike,
+  isRaidMessage,
+  isRaidSpike,
+  RAID_HOLD_MS,
+  raidStarts,
   SpikeDetector,
+  spikeOnset,
   spikeStrength,
 } from "../../../../packages/clipper/src/detector"
 
@@ -276,5 +283,123 @@ describe("spikeStrength", () => {
     expect(spikeStrength({ ...spike, strength: 6.3 })).toBe(6.3)
     expect(spikeStrength(spike)).toBe(3)
     expect(spikeStrength({ ...spike, baseline: -30, signal: "audio", value: -18 })).toBe(12)
+  })
+})
+
+// Message times, in seconds into a clip, from two real clutch clips whose spike window opened 30 seconds in.
+const goatClip = [
+  3.7, 10, 10.1, 14, 16.7, 19.3, 22.5, 22.6, 29.9, 33.3, 35.2, 36, 36, 37.1, 37.5, 38.6, 38.7, 38.8,
+  39.1, 39.7, 41.1,
+]
+const clutchClip = [7.7, 13.4, 15.1, 28, 29.5, 30.1, 31.9, 33.5, 33.6, 33.6, 35, 36.6, 38.1, 38.1]
+const ms = (seconds: number[]) => seconds.map((second) => second * 1000)
+const spikeAt30 = { at: 30_000, detectedAt: 40_000, from: 0 }
+
+describe("chatOnset", () => {
+  test("finds the first message of the burst chat reacted with, not where the spike window opened", () => {
+    expect(chatOnset(ms(goatClip), spikeAt30)).toBe(33_300)
+    expect(chatOnset(ms(clutchClip), spikeAt30)).toBe(28_000)
+  })
+
+  test("asks more of a busy chat before it calls a run a burst", () => {
+    const run = [26_000, 26_200, 26_400, 26_600, 26_800, 27_000, 27_200, 27_400, 27_600, 27_800]
+    const busy = Array.from({ length: 40 }, (_, index) => index * 500)
+    expect(chatOnset([...busy, ...run], spikeAt30)).toBeNull()
+    expect(chatOnset([5_000, 12_000, ...run], spikeAt30)).toBe(26_000)
+  })
+
+  test("is null when chat never bunches up near the spike", () => {
+    expect(chatOnset(ms([5, 12, 25, 31, 39, 47]), spikeAt30)).toBeNull()
+    expect(chatOnset([], spikeAt30)).toBeNull()
+  })
+})
+
+describe("spikeOnset", () => {
+  test("reads the burst from the messages saved with a clip, in their own clock", () => {
+    const chat = ms(clutchClip).map((at) => ({ at: 1_000_000 + at, text: "W" }))
+    expect(spikeOnset(chat, { at: 1_030_000, detectedAt: 1_040_000 }, 1_000_000)).toBe(1_028_000)
+    expect(spikeOnset(chat, { at: 1_030_000 }, 1_000_000)).toBe(1_028_000)
+    expect(spikeOnset([], { at: 1_030_000 }, 1_000_000)).toBeNull()
+  })
+})
+
+describe("isRaidMessage", () => {
+  test("knows a raid arriving", () => {
+    for (const text of [
+      "milksooda just raided the channel with 1200 viewers",
+      "welcome raiders groupHug",
+      "CURVY RAID curvyeBlush curvyeBlush",
+      "CURVYYY RAIIDDDD",
+      "curvy raid!!!!",
+    ]) {
+      expect(isRaidMessage(text)).toBe(true)
+    }
+  })
+
+  test("leaves talk about raids in a game alone", () => {
+    for (const text of [
+      "back to being a raid puller",
+      "@TimTheTatman Do you think its essential to have .5 set for raiding?",
+      "Tim the goat scump wants to join the guild for the raids",
+      "W",
+    ]) {
+      expect(isRaidMessage(text)).toBe(false)
+    }
+  })
+})
+
+describe("raidStarts and heldByRaid", () => {
+  test("a raid starts at the first of two raid messages close together, and one is enough only with a partner", () => {
+    expect(raidStarts([31_900, 33_500, 41_200])).toEqual([31_900])
+    expect(raidStarts([31_900])).toEqual([])
+    expect(
+      raidStarts([10_000, 20_000, 10_000 + RAID_HOLD_MS + 5_000, 10_000 + RAID_HOLD_MS + 9_000]),
+    ).toEqual([10_000, 10_000 + RAID_HOLD_MS + 5_000])
+  })
+
+  test("holds a window that the raid's flood covers, including the greetings just before it is named", () => {
+    expect(heldByRaid(30_000, 40_000, [31_900])).toBe(true)
+    expect(heldByRaid(20_000, 30_000, [35_000])).toBe(true)
+    expect(heldByRaid(150_000, 160_000, [31_900])).toBe(false)
+    expect(heldByRaid(0, 10_000, [31_900])).toBe(false)
+  })
+
+  test("tells a saved raid spike from a clutch", () => {
+    const raid = [
+      { at: 31_900, text: "CURVY RAID curvyeBlush" },
+      { at: 33_500, text: "Curvy RAID KPOPlove raeHi" },
+      { at: 33_600, text: "welcome raiders groupHug" },
+    ]
+    expect(isRaidSpike(raid, { at: 30_000, detectedAt: 40_000 })).toBe(true)
+    const clutch = ms(clutchClip).map((at) => ({ at, text: "CLUTCH QUEEN MUGA" }))
+    expect(isRaidSpike(clutch, { at: 30_000, detectedAt: 40_000 })).toBe(false)
+  })
+})
+
+describe("SpikeDetector and raids", () => {
+  const flood = (detector: SpikeDetector, from: number, text: (index: number) => string) => {
+    for (let index = 0; index < 30; index += 1) detector.add(from + index * 300, text(index))
+  }
+
+  test("calls no spike on a raid's flood, from the raid messages in it", () => {
+    const detector = new SpikeDetector(0, options)
+    steadyChat(detector, 0, 60_000, 5_000)
+    flood(detector, 60_000, (index) => (index % 5 === 0 ? "CURVY RAID" : "curvyeBlush"))
+    expect(detector.check(70_000)).toBeNull()
+  })
+
+  test("calls no spike after the platform announces a raid", () => {
+    const detector = new SpikeDetector(0, options)
+    steadyChat(detector, 0, 60_000, 5_000)
+    detector.raid(59_000)
+    flood(detector, 60_000, () => "hiii")
+    expect(detector.check(70_000)).toBeNull()
+  })
+
+  test("still calls the same burst a spike when it is no raid", () => {
+    const detector = new SpikeDetector(0, options)
+    steadyChat(detector, 0, 60_000, 5_000)
+    flood(detector, 60_000, () => "CLUTCH QUEEN")
+    expect(detector.check(70_000)).not.toBeNull()
   })
 })

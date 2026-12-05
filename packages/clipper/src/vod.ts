@@ -7,7 +7,10 @@ import { cutFile } from "@/cutter"
 import {
   chatDeviation,
   defaultDetectorOptions,
+  heldByRaid,
   isChatSpike,
+  isRaidMessage,
+  raidStarts,
   spikeStrength,
   type DetectorOptions,
   type Spike,
@@ -79,6 +82,7 @@ export const chatSpikes = (chat: ChatMessage[], durationMs: number, options: Det
   const { baselineMs, cooldownMs, warmupMs, windowMs } = options
   const times = chat.map((m) => m.at).sort((a, b) => a - b)
   const between = (from: number, to: number) => firstAfter(times, to) - firstAfter(times, from)
+  const raids = raidStarts(chat.filter((m) => isRaidMessage(m.text)).map((m) => m.at))
   const candidates: Spike[] = []
   for (let now = Math.max(warmupMs, windowMs + 2_000); now <= durationMs; now += 2_000) {
     const windowStart = now - windowMs
@@ -89,7 +93,7 @@ export const chatSpikes = (chat: ChatMessage[], durationMs: number, options: Det
       between(windowStart - (bucket + 1) * windowMs, windowStart - bucket * windowMs),
     )
     const norm = chatDeviation(messages, counts)
-    if (isChatSpike(messages, norm, options)) {
+    if (isChatSpike(messages, norm, options) && !heldByRaid(windowStart, now, raids)) {
       candidates.push({
         at: windowStart,
         baseline: norm.baseline,

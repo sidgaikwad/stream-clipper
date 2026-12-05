@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
-import { askClaude, type ClipMeta } from "@packages/clipper"
+import { askClaude, isRaidSpike, spikeOnset, type ClipMeta } from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, desc, eq, inArray } from "drizzle-orm"
@@ -80,7 +80,10 @@ const planClips = async (userId: string, clipIds?: string[]) => {
   for (const row of rows) {
     const video = clipPath(root, row.fileKey)
     if (!video || !(await Bun.file(video).exists())) continue
-    read.push({ meta: await readMeta(video), row })
+    const meta = await readMeta(video)
+    // A raid floods chat with greetings, so its spike is no moment to build a Short on.
+    if (meta?.spike && isRaidSpike(meta.chat ?? [], meta.spike)) continue
+    read.push({ meta, row })
   }
   const words = await transcriptsWithin(
     read.map(({ row }) => row.fileKey),
@@ -98,13 +101,15 @@ const planClips = async (userId: string, clipIds?: string[]) => {
   const clips: PlanClip[] = read.map(({ meta, row }) => {
     const from = typeof meta?.from === "number" ? meta.from : null
     const spikeAt = typeof meta?.spike?.at === "number" ? meta.spike.at : null
+    const onset =
+      from !== null && meta?.spike ? spikeOnset(meta.chat ?? [], meta.spike, from) : null
     return {
       at: row.startedAt ? row.startedAt.getTime() : null,
       channelName: row.channelName,
       chat: chatSample((meta?.chat ?? []).map((message) => String(message?.text ?? ""))),
       durationMs: row.durationMs,
       id: row.id,
-      momentSeconds: from !== null && spikeAt !== null ? (spikeAt - from) / 1000 : null,
+      momentSeconds: from !== null && spikeAt !== null ? ((onset ?? spikeAt) - from) / 1000 : null,
       platform: row.platform,
       reviewReason: row.reviewReason,
       reviewScore: row.reviewScore,

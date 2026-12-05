@@ -33,6 +33,18 @@ describe("chatSpikes", () => {
   })
 })
 
+describe("chatSpikes and raids", () => {
+  test("leaves out a burst that is a raid's flood", () => {
+    const steady = Array.from({ length: 150 }, (_, i) => message(i * 2_000))
+    const flood = Array.from({ length: 60 }, (_, i) => ({
+      at: 200_100 + i * 150,
+      text: i % 6 === 0 ? "CURVY RAID" : "curvyeBlush",
+      user: "raider",
+    }))
+    expect(chatSpikes([...flood, ...steady], 300_000, options)).toHaveLength(0)
+  })
+})
+
 describe("chatSpikes on a busy chat", () => {
   test("finds a modest rise the old three-times rule could never reach", () => {
     const steady = Array.from({ length: 6_000 }, (_, i) => message(i * 50))
