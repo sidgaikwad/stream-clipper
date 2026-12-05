@@ -32,6 +32,7 @@ const { positionals, values } = parseArgs({
     models: { type: "string" },
     out: { type: "string" },
     outro: { type: "string" },
+    place: { multiple: true, type: "string" },
     seconds: { type: "string" },
     start: { type: "string" },
     subtitle: { type: "string" },
@@ -84,6 +85,8 @@ Edits (each is off unless given):
   --cold-open           one-clip templates: play the moment first, rewind, then play the build-up
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
+  --place <text>        top and float: a line read as a place starts, given once per place,
+                        first place first, for every place but the last, which opens on --voiceover
   --outro <text>        a line read at the end, after the moment
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
   --hook <text>         big text over the first two seconds, a few words that make a scroller stay
@@ -145,10 +148,11 @@ const edits: Edits = {
   hookText: values.hook,
   modelsDir: resolve(cwd, values.models ?? "models"),
   voiceover:
-    values.voiceover || values.outro
+    values.voiceover || values.outro || values.place?.length
       ? {
           intro: values.voiceover ?? "",
           outro: values.outro,
+          places: values.place,
           voice: isVoice(values.voice) ? values.voice : undefined,
         }
       : undefined,

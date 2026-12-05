@@ -63,13 +63,15 @@ export type Edits = {
   hookText?: string
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
-  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start and, optionally, a line to close on, so the moment between plays clean.
+  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown a line as each place starts, and, optionally, a line to close on.
   voiceover?: Voiceover
 }
 
 export type Voiceover = {
   intro: string
   outro?: string
+  // Countdowns only: a line read as each place starts, first place first like the entries. The place played first opens on the intro, so a line given for it is not read.
+  places?: string[]
   voice?: VoiceId
 }
 
@@ -303,21 +305,50 @@ const editedClip = async (
 }
 
 const needsFinish = (edits?: Edits) =>
-  Boolean(edits?.hookText?.trim()) ||
-  Boolean(edits?.voiceover?.intro.trim() || edits?.voiceover?.outro?.trim() || edits?.captions)
+  Boolean(
+    edits?.hookText?.trim() ||
+    edits?.voiceover?.intro.trim() ||
+    edits?.voiceover?.outro?.trim() ||
+    edits?.voiceover?.places?.some((line) => line.trim()) ||
+    edits?.captions,
+  )
 
-// The hook starts a moment in, so the Short opens on the clip's own sound, and the closing line ends a moment before the Short does.
+// The hook and each place's line start a moment in, so a part opens on the clip's own sound, and the closing line ends a moment before the Short does.
 const VOICE_EDGE_MS = 300
-// The closing line never starts sooner than this after the hook ends.
+// A place's line that would start while the line before it is still being read waits this long after it.
+const VOICE_PAUSE_MS = 300
+// The closing line never starts sooner than this after the line before it ends.
 const VOICE_GAP_MS = 1_500
 
-// When each line of the voiceover starts: the hook at the top, the closing line timed to end with the Short. A closing line with no room after the hook is left out.
-export const voiceTimes = (durationMs: number, introMs: number, outroMs: number | null) => {
+// Where a place's line may be heard in the finished Short: its part of the countdown, and how long the line runs.
+export type PlaceSlot = {
+  endMs: number
+  lengthMs: number
+  startMs: number
+}
+
+// When each line of the voiceover starts: the hook at the top, each place's line as its part begins, and the closing line timed to end with the Short. A place's line that would run into the next part, or a closing line with no room after the line before it, is left out as null.
+export const voiceTimes = (
+  durationMs: number,
+  introMs: number,
+  outroMs: number | null,
+  places: PlaceSlot[] = [],
+) => {
   const intro = introMs > 0 ? VOICE_EDGE_MS : null
-  if (outroMs === null) return { intro, outro: null }
+  let spokenUntil = intro === null ? null : intro + introMs
+  const placed = places.map((slot) => {
+    const at = Math.max(
+      slot.startMs + VOICE_EDGE_MS,
+      spokenUntil === null ? 0 : spokenUntil + VOICE_PAUSE_MS,
+    )
+    if (slot.lengthMs <= 0 || at + slot.lengthMs > slot.endMs) return null
+    spokenUntil = at + slot.lengthMs
+    return at
+  })
+  if (outroMs === null) return { intro, outro: null, places: placed }
   const outro = durationMs - VOICE_EDGE_MS - outroMs
-  const earliest = intro === null ? VOICE_EDGE_MS : intro + introMs + VOICE_GAP_MS
-  return { intro, outro: outro >= earliest ? outro : null }
+  const earliest = spokenUntil === null ? VOICE_EDGE_MS : spokenUntil + VOICE_GAP_MS
+  return { intro, outro: outro >= earliest ? outro : null, places: placed }
 }
 
 const speakLine = async (
@@ -363,6 +394,15 @@ const captionTrack = async (words: Word[], durationMs: number, work: string) => 
   return list
 }
 
+// A countdown place's part of the rendered Short and the line read as it starts.
+type PlacePart = {
+  endMs: number
+  // Counted from 1 for first place.
+  place: number
+  startMs: number
+  text: string
+}
+
 type FinishStep = {
   captionTop: number
   edits: Edits
@@ -370,6 +410,8 @@ type FinishStep = {
   input: string
   log?: (message: string) => void
   output: string
+  // In the order they play.
+  parts?: PlacePart[]
   signal?: AbortSignal
   work: string
 }
@@ -382,6 +424,7 @@ const finish = async ({
   input,
   log,
   output,
+  parts = [],
   signal,
   work,
 }: FinishStep) => {
@@ -392,25 +435,29 @@ const finish = async ({
   const spoken: { endMs: number; startMs: number; text: string }[] = []
   if (edits.voiceover) {
     log?.("Recording the voiceover")
-    const intro = await speakLine(
-      "intro",
-      edits.voiceover.intro,
-      edits,
-      modelsDir,
-      work,
-      signal,
-      log,
+    const say = (name: string, text: string | undefined) =>
+      speakLine(name, text, edits, modelsDir, work, signal, log)
+    const intro = await say("intro", edits.voiceover.intro)
+    const lines = []
+    for (const part of parts) {
+      lines.push({ ...part, said: await say(`place-${part.place}`, part.text) })
+    }
+    const outro = await say("outro", edits.voiceover.outro)
+    const times = voiceTimes(
+      durationMs,
+      intro?.lengthMs ?? 0,
+      outro ? outro.lengthMs : null,
+      lines.map((line) => ({
+        endMs: line.endMs,
+        lengthMs: line.said?.lengthMs ?? 0,
+        startMs: line.startMs,
+      })),
     )
-    const outro = await speakLine(
-      "outro",
-      edits.voiceover.outro,
-      edits,
-      modelsDir,
-      work,
-      signal,
-      log,
-    )
-    const times = voiceTimes(durationMs, intro?.lengthMs ?? 0, outro ? outro.lengthMs : null)
+    lines.forEach((line, index) => {
+      if (line.said && times.places[index] === null) {
+        log?.(`The line for #${line.place} runs past its part of the Short, so it is left out`)
+      }
+    })
     const placed = [
       intro && times.intro !== null
         ? {
@@ -420,6 +467,12 @@ const finish = async ({
             text: edits.voiceover.intro,
           }
         : null,
+      ...lines.map((line, index) => {
+        const at = times.places[index]
+        return line.said && at !== null && at !== undefined
+          ? { delayMs: at, file: line.said.file, lengthMs: line.said.lengthMs, text: line.text }
+          : null
+      }),
       outro && times.outro !== null
         ? {
             delayMs: times.outro,
@@ -472,6 +525,8 @@ export const renderTop = ({
     const font = await loadFont()
     const labels = entries.map((entry) => entry.label)
     const segments: string[] = []
+    const parts: PlacePart[] = []
+    let playedMs = 0
     for (let current = entries.length - 1; current >= 0; current -= 1) {
       const entry = entries[current]!
       log?.(`place ${current + 1} of ${entries.length}: ${entry.label}`)
@@ -492,6 +547,16 @@ export const renderTop = ({
         signal,
       )
       segments.push(segment)
+      const line = edits?.voiceover?.places?.[current]?.trim()
+      if (line && current < entries.length - 1) {
+        parts.push({
+          endMs: playedMs + durationMs,
+          place: current + 1,
+          startMs: playedMs,
+          text: line,
+        })
+      }
+      playedMs += durationMs
     }
     const list = join(work, "segments.txt")
     await Bun.write(list, concatList(segments))
@@ -505,6 +570,7 @@ export const renderTop = ({
         input: rendered,
         log,
         output,
+        parts,
         signal,
         work,
       })

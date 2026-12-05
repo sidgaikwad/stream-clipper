@@ -8,19 +8,53 @@ import {
 
 describe("voiceTimes", () => {
   test("starts the hook a moment in and ends the closing line a moment before the Short", () => {
-    expect(voiceTimes(18_000, 2_500, 2_000)).toEqual({ intro: 300, outro: 15_700 })
+    expect(voiceTimes(18_000, 2_500, 2_000)).toEqual({ intro: 300, outro: 15_700, places: [] })
   })
 
   test("leaves out a closing line that would run into the hook", () => {
-    expect(voiceTimes(6_000, 3_000, 2_500)).toEqual({ intro: 300, outro: null })
+    expect(voiceTimes(6_000, 3_000, 2_500)).toEqual({ intro: 300, outro: null, places: [] })
   })
 
   test("plays a closing line alone when there is no hook", () => {
-    expect(voiceTimes(18_000, 0, 2_000)).toEqual({ intro: null, outro: 15_700 })
+    expect(voiceTimes(18_000, 0, 2_000)).toEqual({ intro: null, outro: 15_700, places: [] })
   })
 
   test("has nothing to place without a closing line", () => {
-    expect(voiceTimes(18_000, 2_500, null)).toEqual({ intro: 300, outro: null })
+    expect(voiceTimes(18_000, 2_500, null)).toEqual({ intro: 300, outro: null, places: [] })
+  })
+
+  test("reads each place's line a moment into its part of the countdown", () => {
+    const places = [
+      { endMs: 16_000, lengthMs: 2_000, startMs: 8_000 },
+      { endMs: 24_000, lengthMs: 2_200, startMs: 16_000 },
+    ]
+    expect(voiceTimes(24_000, 2_500, 2_000, places)).toEqual({
+      intro: 300,
+      outro: 21_700,
+      places: [8_300, 16_300],
+    })
+  })
+
+  test("holds a place's line until the line before it is done", () => {
+    const places = [{ endMs: 6_000, lengthMs: 2_000, startMs: 3_000 }]
+    expect(voiceTimes(6_000, 3_000, null, places).places).toEqual([3_600])
+  })
+
+  test("leaves out a place's line that would run into the next part", () => {
+    const places = [
+      { endMs: 6_000, lengthMs: 3_000, startMs: 3_000 },
+      { endMs: 9_000, lengthMs: 2_000, startMs: 6_000 },
+    ]
+    expect(voiceTimes(9_000, 2_500, null, places).places).toEqual([null, 6_300])
+  })
+
+  test("times the closing line from the last line read, so it never runs into a place", () => {
+    const places = [{ endMs: 8_000, lengthMs: 2_500, startMs: 4_000 }]
+    expect(voiceTimes(8_000, 2_000, 2_000, places)).toEqual({
+      intro: 300,
+      outro: null,
+      places: [4_300],
+    })
   })
 })
 
