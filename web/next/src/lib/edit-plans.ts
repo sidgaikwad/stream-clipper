@@ -4,7 +4,7 @@ import type { apiClient } from "@/lib/api/client"
 import { formatDuration } from "@/lib/clips"
 import { MAX_TITLE, suggestedTitle, templateOf, type ShortTemplateId } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
-import { spokenHook } from "@/lib/viral"
+import { spokenHook, voiceLine } from "@/lib/viral"
 
 export type EditPlan = NonNullable<
   InferResponseType<typeof apiClient.v1.plans.$get, 200>["data"]["plan"]
@@ -30,14 +30,16 @@ export const EDITOR_PATH = "/dashboard/shorts"
 export const editorHref = (suggestionId: string) =>
   `${EDITOR_PATH}?suggestion=${encodeURIComponent(suggestionId)}`
 
-// What a clip opened in the editor starts from: a viral breakdown's hook and title idea, when it has them.
-export type ClipStart = { hook?: string; title?: string }
+// What a clip opened in the editor starts from: a viral breakdown's hook, payoff, setup and title idea, when it has them.
+export type ClipStart = { hook?: string; payoff?: string; setup?: string; title?: string }
 
-// The editor, started with one clip already in it, and what to start its hook and title from when there is any.
-export const clipEditorHref = (clipId: string, { hook, title }: ClipStart = {}) => {
+// The editor, started with one clip already in it, and what to start its text from when there is any.
+export const clipEditorHref = (clipId: string, start: ClipStart = {}) => {
   const params = new URLSearchParams({ clip: clipId })
-  if (hook?.trim()) params.set("hook", hook.trim())
-  if (title?.trim()) params.set("title", title.trim())
+  for (const key of ["hook", "payoff", "setup", "title"] as const) {
+    const value = start[key]?.trim()
+    if (value) params.set(key, value)
+  }
   return `${EDITOR_PATH}?${params}`
 }
 
@@ -114,19 +116,24 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
   }
 }
 
-// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or none, hook text when the breakdown's hook quotes a line that fits, and every other edit left for the person to make their own.
-export function clipDraft(clip: DraftClip, { hook = "", title = "" }: ClipStart = {}): ShortDraft {
+// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or none, hook text when the breakdown's hook quotes a line that fits, a voiceover from its setup over the start and its payoff to close on as far as they fit, and every other edit left for the person to make their own.
+export function clipDraft(
+  clip: DraftClip,
+  { hook = "", payoff = "", setup = "", title = "" }: ClipStart = {},
+): ShortDraft {
   const template: ShortTemplateId = "full"
+  const intro = voiceLine(setup)
+  const outro = voiceLine(payoff)
   return {
     captions: false,
     cuts: false,
     entries: [{ clip, label: clip.channelName.replace(/^@/, ""), start: null }],
     hook: spokenHook(hook),
-    intro: "",
-    outro: "",
+    intro,
+    outro,
     places: [],
     template,
     title: title.trim() ? title.trim().slice(0, MAX_TITLE) : suggestedTitle(template, 1),
-    voiceover: false,
+    voiceover: Boolean(intro || outro),
   }
 }

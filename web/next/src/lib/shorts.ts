@@ -38,6 +38,8 @@ export const MAX_TITLE = 80
 export const MAX_HOOK_CHARS = 60
 export const MAX_HOOK_WORDS = 6
 export const MIN_HOOK_WORDS = 3
+// A voiceover line the API writes: about three seconds of speech.
+export const MAX_LINE_WORDS = 10
 export const MAX_STORY = 4
 
 const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
