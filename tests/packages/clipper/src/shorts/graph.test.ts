@@ -12,6 +12,7 @@ import {
   mixArgs,
   smartArgs,
   splitArgs,
+  versusArgs,
 } from "../../../../../packages/clipper/src/shorts/graph"
 
 const cut = {
@@ -118,6 +119,41 @@ describe("smartArgs", () => {
     expect(args[args.indexOf("-filter_complex") + 1]).toContain(
       "crop=1080:1920[cover]".replace("[cover]", ""),
     )
+  })
+})
+
+describe("versusArgs", () => {
+  const args = versusArgs({
+    bottom: { clip: "b.mp4", startMs: 24_000 },
+    durationMs: 12_000,
+    output: "out.mp4",
+    overlay: "overlay.png",
+    top: { clip: "a.mp4", startMs: 18_000 },
+  })
+
+  test("starts each side at its own moment, for the same length", () => {
+    expect(args.slice(0, 12)).toEqual([
+      "-ss",
+      "18.00",
+      "-t",
+      "12.00",
+      "-i",
+      "a.mp4",
+      "-ss",
+      "24.00",
+      "-t",
+      "12.00",
+      "-i",
+      "b.mp4",
+    ])
+  })
+
+  test("stacks the halves and mixes both sides' sound", () => {
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("[top][bottom]vstack=inputs=2")
+    expect(graph).toContain("[a0][a1]amix=inputs=2")
+    expect(args).toContain("[a]")
+    expect(args).not.toContain("0:a")
   })
 })
 

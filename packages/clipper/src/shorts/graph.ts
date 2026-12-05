@@ -261,6 +261,62 @@ export const smartArgs = ({
   ]
 }
 
+export type VersusInput = {
+  clip: string
+  // Where in the clip its stretch starts, so both sides reach the moment together.
+  startMs: number
+}
+
+export type VersusOptions = {
+  bottom: VersusInput
+  durationMs: number
+  output: string
+  overlay: string
+  top: VersusInput
+}
+
+// Each side brought to the same format and turned down a little, so the two together leave the limiter room.
+const SIDE_SOUND = "aresample=48000,aformat=channel_layouts=stereo,volume=0.8"
+
+// Two clips of the same moment, one over the other, each cropped to fill its half, with both their sounds mixed so either reaction can be heard.
+export const versusArgs = ({ bottom, durationMs, output, overlay, top }: VersusOptions) => {
+  const half = fillBand(SPLIT_HEIGHT)
+  return [
+    "-ss",
+    seconds(top.startMs),
+    "-t",
+    seconds(durationMs),
+    "-i",
+    top.clip,
+    "-ss",
+    seconds(bottom.startMs),
+    "-t",
+    seconds(durationMs),
+    "-i",
+    bottom.clip,
+    "-i",
+    overlay,
+    "-filter_complex",
+    [
+      `[0:v]fps=${SHORT_FPS},${half}[top]`,
+      `[1:v]fps=${SHORT_FPS},${half}[bottom]`,
+      "[top][bottom]vstack=inputs=2[stacked]",
+      "[stacked][2:v]overlay=0:0[v]",
+      `[0:a]${SIDE_SOUND}[a0]`,
+      `[1:a]${SIDE_SOUND}[a1]`,
+      "[a0][a1]amix=inputs=2:duration=shortest:normalize=0,alimiter=limit=0.95[a]",
+    ].join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-t",
+    seconds(durationMs),
+    ...ENCODE,
+    output,
+  ]
+}
+
 // Joins segments that were all encoded the same way, by framedArgs or coverArgs, so they can be copied without encoding again.
 export const concatArgs = (list: string, output: string) => [
   "-f",
