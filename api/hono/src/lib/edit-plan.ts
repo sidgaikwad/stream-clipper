@@ -290,6 +290,7 @@ export const planPrompt = (
     `- thumbnailText: ${MAX_THUMBNAIL_WORDS} words at most, big and punchy.`,
     "- reason: one or two sentences on why these clips in this shape will hold viewers.",
     "Never invent what happened: work only from the notes, the transcripts and the chat below. No emojis, hashtags or stage directions in anything a voice reads.",
+    "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead.",
     ...(examples.length
       ? [
           "",
@@ -353,11 +354,18 @@ const keyOf = (suggestion: Pick<EditSuggestion, "clips" | "template">) =>
   `${suggestion.template}:${suggestion.clips.map((clip) => clip.clipId).join(",")}`
 
 // A story plays in the order things happened, whatever order it was given in; a clip with no time keeps its place.
-const inOrder = (picked: SuggestionClip[], clips: PlanClip[]) => {
+const inOrder = (picked: { clip: SuggestionClip }[], clips: PlanClip[]) => {
   const at = new Map(clips.map((clip) => [clip.id, clip.at]))
-  if (picked.some((entry) => at.get(entry.clipId) === null)) return
-  picked.sort((a, b) => at.get(a.clipId)! - at.get(b.clipId)!)
+  if (picked.some((entry) => at.get(entry.clip.clipId) === null)) return
+  picked.sort((a, b) => at.get(a.clip.clipId)! - at.get(b.clip.clipId)!)
 }
+
+// A clip's prompt name that slipped into the text, swapped for the streamer it stands for.
+export const unalias = (text: unknown, clips: Pick<PlanClip, "channelName">[]) =>
+  String(text ?? "").replace(/\bc(\d+)\b/g, (match, number: string) => {
+    const clip = clips[Number(number) - 1]
+    return clip ? streamerName(clip.channelName) : match
+  })
 
 // Claude's answer held to what can be rendered: known clips only, each once, the right count for the template, text cut to fit, and no two suggestions alike.
 export const finishPlan = (
@@ -370,30 +378,40 @@ export const finishPlan = (
   const suggestions: EditSuggestion[] = []
   for (const raw of Array.isArray(answer?.suggestions) ? answer.suggestions : []) {
     const kind = PLAN_KINDS.find((item) => item === raw.kind) ?? "countdown"
-    const picked: SuggestionClip[] = []
-    for (const item of Array.isArray(raw.clips) ? raw.clips : []) {
+    const say = (text: unknown) => unalias(text, clips)
+    const places = Array.isArray(raw.voiceoverPlaces) ? raw.voiceoverPlaces : []
+    // Each clip keeps the voice line given beside it, whatever is dropped or reordered.
+    const picked: { clip: SuggestionClip; place: string }[] = []
+    for (const [index, item] of (Array.isArray(raw.clips) ? raw.clips : []).entries()) {
       const clip = byAlias.get(String(item?.clip ?? "").trim())
-      if (!clip || picked.some((entry) => entry.clipId === clip.id)) continue
+      if (!clip || picked.some((entry) => entry.clip.clipId === clip.id)) continue
       const start = Number(item.startSeconds)
-      picked.push(asSuggestionClip(clip, Number.isFinite(start) && start >= 0 ? start : null))
+      picked.push({
+        clip: asSuggestionClip(clip, Number.isFinite(start) && start >= 0 ? start : null),
+        place: say(places[index]),
+      })
     }
     if (!picked.length) continue
     if (kind === "story") inOrder(picked, clips)
     const asked = SHORT_TEMPLATES.find((item) => item === raw.template) ?? "float"
     const template = fitTemplate(asked, picked.length, { backgrounds, kind })
     const used = picked.slice(0, TEMPLATE_GUIDE[template].max)
-    const title = fitText(raw.title, MAX_TITLE)
+    const title = fitText(say(raw.title), MAX_TITLE)
     const suggestion: EditSuggestion = {
-      clips: used,
-      hook: fitWords(raw.hook, MAX_HOOK_WORDS, 60),
+      clips: used.map((entry) => entry.clip),
+      hook: fitWords(say(raw.hook), MAX_HOOK_WORDS, 60),
       id: newId(),
       kind,
-      reason: fitText(raw.reason, MAX_REASON),
+      reason: fitText(say(raw.reason), MAX_REASON),
       template,
-      templateNote: fitText(raw.templateNote, MAX_NOTE) || null,
-      thumbnailText: fitWords(raw.thumbnailText, MAX_THUMBNAIL_WORDS, 32),
-      title: title || fitText(used[0]!.reviewTitle ?? "", MAX_TITLE),
-      voiceover: finishLines(raw.voiceoverIntro, raw.voiceoverOutro, raw.voiceoverPlaces, used),
+      templateNote: fitText(say(raw.templateNote), MAX_NOTE) || null,
+      thumbnailText: fitWords(say(raw.thumbnailText), MAX_THUMBNAIL_WORDS, 32),
+      title: title || fitText(used[0]!.clip.reviewTitle ?? "", MAX_TITLE),
+      voiceover: finishLines(
+        say(raw.voiceoverIntro),
+        say(raw.voiceoverOutro),
+        used.map((entry) => entry.place),
+      ),
     }
     if (!suggestion.title || seen.has(keyOf(suggestion))) continue
     seen.add(keyOf(suggestion))
@@ -403,15 +421,13 @@ export const finishPlan = (
   return suggestions
 }
 
-const finishLines = (intro: unknown, outro: unknown, places: unknown, clips: unknown[]) => {
-  const lines = (Array.isArray(places) ? places : []).slice(0, clips.length).map(String)
-  const spoken = lines.map(speakable)
+// One line per clip, or none at all when every line is empty.
+const finishLines = (intro: string, outro: string, places: string[]) => {
+  const spoken = places.map(speakable)
   return {
-    intro: speakable(String(intro ?? "")),
-    outro: speakable(String(outro ?? "")),
-    places: spoken.some(Boolean)
-      ? [...spoken, ...Array(clips.length - spoken.length).fill("")]
-      : [],
+    intro: speakable(intro),
+    outro: speakable(outro),
+    places: spoken.some(Boolean) ? spoken : [],
   }
 }
 

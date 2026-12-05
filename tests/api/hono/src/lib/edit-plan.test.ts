@@ -14,6 +14,7 @@ import {
   streamsOf,
   TEMPLATE_GUIDE,
   toppedUp,
+  unalias,
   withClips,
   type EditPlan,
   type PlanAnswer,
@@ -290,6 +291,44 @@ describe("finishPlan", () => {
     expect(story!.clips.map((entry) => entry.clipId)).toEqual(["early", "late"])
   })
 
+  test("each voice line stays with its clip when clips are dropped or reordered", () => {
+    const clips = [clip("late", { at: T0 + HOUR }), clip("early", { at: T0 })]
+    const [story] = finishPlan(
+      answer([
+        {
+          clips: [
+            { clip: "c1", startSeconds: 0 },
+            { clip: "c9", startSeconds: 0 },
+            { clip: "c2", startSeconds: 0 },
+          ],
+          kind: "story",
+          template: "story",
+          voiceoverPlaces: ["The win.", "Gone.", "The promise."],
+        },
+      ]),
+      clips,
+      { backgrounds: false },
+    )
+    expect(story!.clips.map((entry) => entry.clipId)).toEqual(["early", "late"])
+    expect(story!.voiceover.places).toEqual(["The promise.", "The win."])
+  })
+
+  test("a clip's prompt name in the text becomes its streamer", () => {
+    const [suggestion] = finishPlan(
+      answer([
+        {
+          clips: [{ clip: "c3", startSeconds: 0 }],
+          kind: "coldOpen",
+          reason: "c3's clutch beats c1, and c9 is unknown.",
+          template: "full",
+        },
+      ]),
+      library,
+      { backgrounds: false },
+    )
+    expect(suggestion!.reason).toBe("novaqueen's clutch beats pixelpete, and c9 is unknown.")
+  })
+
   test("keeps a story to the clips the template plays", () => {
     const many = Array.from({ length: 6 }, (_, index) => clip(`s${index}`))
     const [story] = finishPlan(
@@ -430,6 +469,12 @@ describe("basicPlan", () => {
 
   test("an empty library gives nothing", () => {
     expect(basicPlan([], { backgrounds: false })).toEqual([])
+  })
+})
+
+describe("unalias", () => {
+  test("leaves words that only look like a name alone", () => {
+    expect(unalias("c1 and abc1 and C1", [clip("a")])).toBe("pixelpete and abc1 and C1")
   })
 })
 
