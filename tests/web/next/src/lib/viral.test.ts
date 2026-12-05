@@ -8,6 +8,7 @@ import {
   MIN_VIEWS_LABELS,
   RANGE_LABELS,
   spokenHook,
+  voiceLine,
   STORY_PARTS,
   toMinViews,
   toViralOrder,
@@ -44,6 +45,38 @@ describe("spokenHook", () => {
       "",
     )
     expect(spokenHook("")).toBe("")
+  })
+})
+
+describe("voiceLine", () => {
+  test("reads a short description as it is, without its timestamp or quote marks", () => {
+    expect(voiceLine("Down to one life, everyone watching.")).toBe(
+      "Down to one life, everyone watching.",
+    )
+    expect(voiceLine("At 0:24, the replay proves her right and chat explodes.")).toBe(
+      "The replay proves her right and chat explodes.",
+    )
+    expect(voiceLine('The shot lands around 0:31 and she screams "no way".')).toBe(
+      "The shot lands and she screams no way.",
+    )
+  })
+
+  test("keeps the first sentence, cut back to whole phrases that fit in ten words", () => {
+    expect(
+      voiceLine(
+        "Chat doubts her, so she pulls up the replay frame by frame to prove it. Then it lands.",
+      ),
+    ).toBe("Chat doubts her")
+  })
+
+  test("gives nothing when even the first phrase is too long to read in time", () => {
+    expect(
+      voiceLine(
+        "She keeps insisting that she was right about the map the whole time while chat argues",
+      ),
+    ).toBe("")
+    expect(voiceLine("Ends.")).toBe("")
+    expect(voiceLine("")).toBe("")
   })
 })
 

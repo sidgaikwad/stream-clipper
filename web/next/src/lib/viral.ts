@@ -1,4 +1,4 @@
-import { MAX_HOOK_CHARS, MAX_HOOK_WORDS, MIN_HOOK_WORDS } from "@/lib/shorts"
+import { MAX_HOOK_CHARS, MAX_HOOK_WORDS, MAX_LINE_WORDS, MIN_HOOK_WORDS } from "@/lib/shorts"
 
 export type ViralRange = "24h" | "30d" | "7d" | "all"
 
@@ -63,6 +63,29 @@ export function spokenHook(storyHook: string): string {
     words.length <= MAX_HOOK_WORDS &&
     line.length <= MAX_HOOK_CHARS
   return fits ? line : ""
+}
+
+const wordCount = (text: string) =>
+  text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length
+
+// A voiceover line from a breakdown's setup or payoff, which describe the clip (At 0:24 the replay proves her right): its first sentence with timestamps and quote marks taken out, cut back to the whole phrases that fit in what a voice reads in about three seconds. Empty when even the first phrase is too long, since a line cut mid-phrase reads badly aloud.
+export function voiceLine(text: string): string {
+  const sentence =
+    text
+      .replace(/\(?\b(?:at|around|about|by|near)?\s*~?\d{1,2}:\d{2}s?\b\)?,?/gi, " ")
+      .replace(/["\u201C\u201D]/g, "")
+      .replace(/\s+([.,!?;:])/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(/(?<=[.!?])\s/)[0] ?? ""
+  let line = ""
+  for (const phrase of sentence.split(/(?<=[,;:\u2013\u2014])\s+|\s+-\s+/)) {
+    const next = line ? `${line} ${phrase}` : phrase
+    if (wordCount(next) > MAX_LINE_WORDS) break
+    line = next
+  }
+  const tidy = line.replace(/[\s,;:\u2013\u2014-]+$/, "")
+  return wordCount(tidy) >= 2 ? tidy.charAt(0).toUpperCase() + tidy.slice(1) : ""
 }
 
 // 453, 12K, 1.2M: the way platforms show a view count.

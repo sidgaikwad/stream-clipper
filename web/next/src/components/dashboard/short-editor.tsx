@@ -50,6 +50,7 @@ import {
   clipDraft,
   draftFrom,
   PLAN_KEY,
+  type ClipStart,
   type DraftClip,
   type EditSuggestion,
   type ShortDraft,
@@ -283,7 +284,7 @@ function EntryRow({
 
 // Where the editor starts: blank, filled in from a suggestion, holding one clip, or blank because what was asked for is gone.
 type Start =
-  | { draft: ShortDraft; from: "clip"; signal: string; storyHook: string; titled: boolean }
+  | { draft: ShortDraft; from: "clip"; signal: string; story: ClipStart }
   | { draft: ShortDraft; from: "suggestion"; suggestion: EditSuggestion }
   | { missing: "clip" | "suggestion" }
   | null
@@ -312,8 +313,30 @@ function StartNote({ start }: { start: Start }) {
   }
   if (start.from === "clip") {
     if (start.signal !== "viral") return null
+    const { draft, story } = start
     // A breakdown's title idea is a pattern, with [brackets] around the parts to swap.
-    const pattern = /\[[^\]]+\]/.test(start.draft.title)
+    const pattern = /\[[^\]]+\]/.test(draft.title)
+    const voiced = [
+      draft.intro ? "its setup over the start" : "",
+      draft.outro ? "its payoff to close on" : "",
+    ].filter(Boolean)
+    const parts = [
+      story.title
+        ? `Title: its title idea${pattern ? ", with the parts in [brackets] to swap for your own words" : ""}.`
+        : "",
+      story.hook
+        ? draft.hook
+          ? "Hook text: the line it says grabs viewers in the first two seconds."
+          : `Its hook, to write your hook text from: ${story.hook}`
+        : "",
+      voiced.length ? `Voiceover: ${voiced.join(" and ")}, cut to what a voice reads in time.` : "",
+      story.setup && !draft.intro
+        ? `Its setup, to write your opening line from: ${story.setup}`
+        : "",
+      story.payoff && !draft.outro
+        ? `Its payoff, to write your closing line from: ${story.payoff}`
+        : "",
+    ].filter(Boolean)
     return (
       <Alert className="mb-8">
         <AlertTitle>Added from Viral clips</AlertTitle>
@@ -323,26 +346,21 @@ function StartNote({ start }: { start: Start }) {
             text, captions and a voiceover, then render. The finished Short shows up under Your
             Shorts, ready to download or post.
           </p>
-          {!start.titled && !start.storyHook && (
+          {parts.length ? (
+            <>
+              <p>Started from its breakdown:</p>
+              <ul className="list-disc pl-5">
+                {parts.map((part) => (
+                  <li key={part}>{part}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
             <p>
-              Break it down on Viral clips first, and Edit in Shorts starts the title and hook text
-              from its breakdown.
+              Break it down on Viral clips first, and Edit in Shorts starts the title, hook text and
+              voiceover from its breakdown.
             </p>
           )}
-          {start.titled && (
-            <p>
-              The title is the title idea from its breakdown
-              {pattern ? ": swap the parts in [brackets] for your own words" : ""}.
-            </p>
-          )}
-          {start.storyHook &&
-            (start.draft.hook ? (
-              <p>
-                Hook text is the line its breakdown says grabs viewers in the first two seconds.
-              </p>
-            ) : (
-              <p>Its breakdown's hook, to write your hook text from: {start.storyHook}</p>
-            ))}
         </AlertDescription>
       </Alert>
     )
@@ -365,17 +383,15 @@ function StartNote({ start }: { start: Start }) {
   )
 }
 
-// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip, its hook text and title started from the ones given.
+// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan; with a clip id, holding that clip, its text started from the viral breakdown given.
 export function ShortEditor({
   clipId,
-  hook,
+  story = {},
   suggestionId,
-  title,
 }: {
   clipId?: string
-  hook?: string
+  story?: ClipStart
   suggestionId?: string
-  title?: string
 }) {
   const plan = useQuery({
     enabled: Boolean(suggestionId),
@@ -409,11 +425,15 @@ export function ShortEditor({
     if (opened.isPending) return <Spinner />
     const start: Start = opened.data
       ? {
-          draft: clipDraft(opened.data, { hook, title }),
+          draft: clipDraft(opened.data, story),
           from: "clip",
           signal: opened.data.signal,
-          storyHook: hook?.trim() ?? "",
-          titled: Boolean(title?.trim()),
+          story: {
+            hook: story.hook?.trim(),
+            payoff: story.payoff?.trim(),
+            setup: story.setup?.trim(),
+            title: story.title?.trim(),
+          },
         }
       : { missing: "clip" }
     return <Editor key={`clip:${clipId}`} start={start} />
@@ -448,7 +468,11 @@ function Editor({ start }: { start: Start }) {
   // A line for each clip position of a countdown or a story, in the order the clips are given; kept by position, so reordering the clips keeps "number two" on second place.
   const [places, setPlaces] = React.useState<string[]>(draft ? draft.places : [])
   const [writtenBy, setWrittenBy] = React.useState<string | null>(
-    draft?.voiceover ? "From the suggestion. Edit it as you like." : null,
+    !draft?.voiceover
+      ? null
+      : start && "from" in start && start.from === "clip"
+        ? "From its breakdown's setup and payoff. Edit it as you like."
+        : "From the suggestion. Edit it as you like.",
   )
   const format = templateOf(template)
   const { countdown, maxClips } = format

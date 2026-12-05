@@ -68,16 +68,20 @@ describe("clipEditorHref", () => {
     expect(clipEditorHref("a/b")).toBe("/dashboard/shorts?clip=a%2Fb")
   })
 
-  test("carries the hook and title to start from, and leaves out blank ones", () => {
+  test("carries the breakdown to start from, and leaves out blank parts", () => {
     const href = clipEditorHref("9a1d6f0e", {
       hook: ' Opens mid-argument: "I am not wrong about this." ',
+      payoff: "At 0:24 the replay proves her right.",
+      setup: "Chat doubts her.",
       title: " [Streamer] can't believe [what happened] ",
     })
     const params = new URL(href, "http://localhost").searchParams
     expect(params.get("clip")).toBe("9a1d6f0e")
     expect(params.get("hook")).toBe('Opens mid-argument: "I am not wrong about this."')
+    expect(params.get("payoff")).toBe("At 0:24 the replay proves her right.")
+    expect(params.get("setup")).toBe("Chat doubts her.")
     expect(params.get("title")).toBe("[Streamer] can't believe [what happened]")
-    expect(clipEditorHref("9a1d6f0e", { hook: " ", title: "  " })).toBe(
+    expect(clipEditorHref("9a1d6f0e", { hook: " ", payoff: "", setup: " ", title: "  " })).toBe(
       "/dashboard/shorts?clip=9a1d6f0e",
     )
   })
@@ -121,6 +125,22 @@ describe("clipDraft", () => {
       "I am not wrong about this",
     )
     expect(clipDraft(clip, { hook: "Opens mid-clutch with chat already screaming." }).hook).toBe("")
+  })
+
+  test("reads its setup over the start and its payoff to close on, as far as each fits", () => {
+    const draft = clipDraft(clip, {
+      payoff: "At 0:24 the replay proves her right and chat explodes.",
+      setup: "Chat doubts her: she swears the map was wrong.",
+    })
+    expect(draft.voiceover).toBe(true)
+    expect(draft.intro).toBe("Chat doubts her: she swears the map was wrong.")
+    expect(draft.outro).toBe("The replay proves her right and chat explodes.")
+    const long = clipDraft(clip, {
+      setup:
+        "She keeps insisting that she was right about the map the whole time while chat argues",
+    })
+    expect(long.intro).toBe("")
+    expect(long.voiceover).toBe(false)
   })
 })
 
