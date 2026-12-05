@@ -12,9 +12,9 @@ import { errorSummary } from "@/lib/vods"
 import {
   basicVoiceover,
   finishVoiceover,
-  placeLineCount,
   voiceoverPrompt,
   voiceoverSchema,
+  voicedClips,
   type VoiceoverAnswer,
   type VoiceoverLines,
 } from "@/lib/voiceover"
@@ -81,15 +81,15 @@ export const writeVoiceover = async (
   template: ShortTemplate,
 ): Promise<WrittenVoiceover> => {
   const clips = await copyClips(userId, clipIds)
-  const placeCount = placeLineCount(template, clips.length)
-  const basic = basicVoiceover(clips, clipIds.join(","), placeCount)
+  const numbers = voicedClips(template, clips.length)
+  const basic = basicVoiceover(clips, clipIds.join(","), template)
   try {
     const answer = await askClaude<VoiceoverAnswer>(
       voiceoverPrompt(title, template, clips),
-      voiceoverSchema(placeCount),
+      voiceoverSchema(numbers),
       { thinking: false },
     )
-    const lines = finishVoiceover(answer, basic.places)
+    const lines = finishVoiceover(answer, basic.places, numbers)
     if (!lines.intro && !lines.outro) throw new Error("Claude answered with no lines")
     return { ...lines, reason: null, source: "ai" }
   } catch (error) {
