@@ -1,4 +1,5 @@
 export * from "@/shorts/captions"
+export * from "@/shorts/cold-open"
 export * from "@/shorts/cuts"
 export * from "@/shorts/faces"
 export * from "@/shorts/graph"

@@ -1,4 +1,4 @@
-export const SHORT_EDITS = ["captions", "cuts", "voiceover"] as const
+export const SHORT_EDITS = ["captions", "coldOpen", "cuts", "voiceover"] as const
 export const SHORT_TEMPLATES = [
   "facecam",
   "float",
@@ -77,7 +77,7 @@ export type FacecamBox = {
 
 export type ShortRequest = {
   background?: string
-  edits?: { cuts?: boolean }
+  edits?: { coldOpen?: boolean; cuts?: boolean }
   entries: ShortEntry[]
   facecam?: FacecamBox
   template: ShortTemplate
@@ -127,8 +127,12 @@ export const sortShorts = <T extends Listed>(jobs: T[], sort: ShortSort, dir: "a
   })
 }
 
-export const editNames = (edits: { captions?: boolean; cuts?: boolean; voiceover?: unknown }) =>
-  SHORT_EDITS.filter((name) => Boolean(edits[name]))
+export const editNames = (edits: {
+  captions?: boolean
+  coldOpen?: boolean
+  cuts?: boolean
+  voiceover?: unknown
+}) => SHORT_EDITS.filter((name) => Boolean(edits[name]))
 
 export const MAX_ENTRIES = 10
 export const MAX_STORY_PARTS = 4
@@ -141,12 +145,15 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   if (isCountdown(request.template)) {
     if (count < 2) return "A countdown needs at least 2 clips."
     if (count > MAX_ENTRIES) return `A countdown takes at most ${MAX_ENTRIES} clips.`
+    if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
     if (request.edits?.cuts) return "Fast cuts do not work on a countdown."
   } else if (request.template === "versus") {
     if (count !== 2) return "A versus takes exactly 2 clips."
+    if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
     if (request.edits?.cuts) return "Fast cuts do not work on a versus."
   } else if (request.template === "story") {
     if (count < 2 || count > MAX_STORY_PARTS) return `A story takes 2 to ${MAX_STORY_PARTS} clips.`
+    if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
   } else if (count !== 1) {
     return "This template takes exactly 1 clip."
   }

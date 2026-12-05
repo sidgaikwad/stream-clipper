@@ -230,6 +230,7 @@ export const DEFAULT_VOICE: VoiceId = "af_heart"
 // How each edit a Short was made with is named in the list.
 export const EDIT_LABELS = {
   captions: "Captions",
+  coldOpen: "Cold open",
   cuts: "Fast cuts",
   voiceover: "Voiceover",
 } as const

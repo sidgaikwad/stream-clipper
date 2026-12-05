@@ -24,6 +24,7 @@ const { positionals, values } = parseArgs({
     background: { type: "string" },
     captions: { type: "boolean" },
     claude: { type: "boolean" },
+    "cold-open": { type: "boolean" },
     cuts: { type: "boolean" },
     facecam: { type: "string" },
     labels: { type: "string" },
@@ -79,6 +80,7 @@ Edits (each is off unless given):
   --cuts                full and split: cut the clip down to its moment, drop the dead air,
                         and punch in on the peak; facecam and smart: the same without the punch in;
                         story: drop the dead air from each part and punch in on the payoff
+  --cold-open           one-clip templates: play the moment first, rewind, then play the build-up
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
   --outro <text>        a line read at the end, after the moment
@@ -136,6 +138,7 @@ const log = (message: string) => console.log(`[short] ${message}`)
 if (values.voice !== undefined && !isVoice(values.voice)) fail(`no voice called ${values.voice}`)
 const edits: Edits = {
   captions: values.captions,
+  coldOpen: values["cold-open"],
   cuts: values.cuts,
   modelsDir: resolve(cwd, values.models ?? "models"),
   voiceover:
