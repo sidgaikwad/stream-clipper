@@ -7,6 +7,7 @@ import { clipValues } from "@/lib/clips"
 import { queueHypedShort } from "@/lib/hyped-shorts"
 import { planRecording, recordingStatus, streamKey } from "@/lib/recording"
 import { onShutdown } from "@/lib/shutdown"
+import { queueTranscripts } from "@/lib/transcript-runner"
 
 type Recording = {
   live: boolean
@@ -72,6 +73,7 @@ const start = (platform: Platform, name: string, out: string) => {
         console.error(`[recorder] ${key}: clip not stored: ${error}`)
         return []
       })
+      if (owners.length) queueTranscripts([stored.fileKey])
       await queueHyped(key, owners, stored, entry.liveSince).catch((error) =>
         console.error(`[recorder] ${key}: hyped Short not queued: ${error}`),
       )

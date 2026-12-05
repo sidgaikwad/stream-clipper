@@ -41,7 +41,7 @@ A chat spike is judged against that chat's own normal: its usual pace over the l
 
 A live channel is watched from before it goes live, but a spike only becomes a clip while the stream is being recorded: chat that spikes while the channel is offline is logged and skipped. Each time a recording starts, the chat's normal is learned afresh, from its first message on and through the `--warmup` (2 minutes live), so the jump in chat as a stream begins, or as a late chat reader connects, is not taken for a moment. A spike whose moment the recording does not hold, because it had stopped or not yet caught up, is skipped rather than cut into an empty clip. Several live channels can run at once. While a stream records, only its last 3 minutes stay on disk (in a `.segments` folder, about 100 MB at 720p60), enough to cut any clip from. A VOD is downloaded at up to 720p, scanned, and cut into its best `--max-clips` moments (default 10); the download is deleted afterwards unless you pass `--keep`.
 
-Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--threshold`, or `--audio-threshold` to make detection more or less sensitive.
+Clips land in `clips/<platform>-<channel>/<time>/` (VODs: `clips/<platform>-vod-<id>/<hh-mm-ss>/`) as `clip.mp4` plus `meta.json` (chat during the clip, the spike, AI score, title), and, once the API has transcribed it, `transcript.json` (see [Transcripts](#transcripts)). AI rating needs chat, so audio-only clips are saved unrated. Run `bun run clip` with no source to see every option, such as `--ai ollama`, `--ai none`, `--threshold`, or `--audio-threshold` to make detection more or less sensitive.
 
 ### Viral clips
 
@@ -194,6 +194,10 @@ Each streamer answers a `status`: `live` (being recorded now), `offline` (enable
 ### Recorder
 
 Set `RECORDER_ENABLED=true` beside `CLIPS_DIR` and the API records every enabled streamer itself, the same way `bun run clip` does: it starts at boot, follows every add, pause, resume and remove, and stops its ffmpeg and streamlink processes when the API exits. A clip it cuts is saved under `CLIPS_DIR` and lands in the dashboard for everyone tracking that streamer, with no import step. One stream is recorded once however many people track it. It needs ffmpeg and streamlink on the machine and a process that stays up, so leave it off on a serverless host.
+
+#### Transcripts
+
+Each clip the recorder or a past stream saves is transcribed once in the background, by the same local Whisper the captions use, into `transcript.json` beside its `meta.json`: every word heard, with when it is said in milliseconds from the start of the clip (an empty list for a clip with no speech). Clips run one at a time after they are stored, so a recording never waits on Whisper. A clip saved before then, or by `bun run clip`, is transcribed the first time something asks for its words. The first one downloads the Whisper model (148 MB) into `models/`. If whisper-cli is missing or the download fails, transcribing pauses for 10 minutes rather than failing every clip; a clip Whisper cannot read is skipped until the API restarts.
 
 #### Disk space
 

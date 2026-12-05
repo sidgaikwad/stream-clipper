@@ -10,6 +10,7 @@ import { clipValues } from "@/lib/clips"
 import { recorderAvailable } from "@/lib/recorder"
 import { streamKey } from "@/lib/recording"
 import { onShutdown } from "@/lib/shutdown"
+import { queueTranscripts } from "@/lib/transcript-runner"
 import { errorSummary, expiredJobs, isActive, nextJob, vodSection, type VodJob } from "@/lib/vods"
 
 declare global {
@@ -65,6 +66,7 @@ const run = async (job: VodJob, out: string) => {
           .values(clipValues(job.userId, channelIds, stored))
           .onConflictDoNothing({ target: [clip.userId, clip.fileKey] })
         job.clipCount += 1
+        queueTranscripts([stored.fileKey])
       },
       onInfo: ({ title }) => {
         job.title = title ? title : null
