@@ -77,6 +77,19 @@ describe("voiceoverSchema", () => {
 })
 
 describe("finishVoiceover", () => {
+  test("drops a line about missing details, and a place falls back to its plain line", () => {
+    const lines = finishVoiceover(
+      {
+        intro: "Waiting for clip details to write voiceover",
+        outro: "Chat lost it.",
+        places: [{ line: "Unable to complete missing livestream notes", place: 2 }],
+      },
+      ["Number two, xqc."],
+      [2],
+    )
+    expect(lines).toEqual({ intro: "", outro: "Chat lost it.", places: ["Number two, xqc."] })
+  })
+
   test("cleans both lines and allows an empty closing line", () => {
     expect(finishVoiceover({ intro: " Watch this 🔥 ", outro: "" }, [], [])).toEqual({
       intro: "Watch this",

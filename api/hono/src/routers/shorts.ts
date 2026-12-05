@@ -21,7 +21,14 @@ import { facecamSchema } from "@/lib/facecam"
 import { MAX_HOOK_CHARS } from "@/lib/hook-text"
 import { writeHookText } from "@/lib/hook-writer"
 import { paging, pagingFields } from "@/lib/paging"
-import { basicCopy, copyPrompt, copySchema, finishCopy, type ClaudeCopy } from "@/lib/publish-copy"
+import {
+  basicCopy,
+  copyPrompt,
+  copySchema,
+  finishCopy,
+  isNonAnswer,
+  type ClaudeCopy,
+} from "@/lib/publish-copy"
 import { copyClips, whyNoAi, writeVoiceover } from "@/lib/short-copy"
 import {
   enqueueShort,
@@ -649,6 +656,9 @@ const { data, error } = await unwrap(
           copySchema,
           { thinking: false },
         )
+        if (isNonAnswer(answer.title) || isNonAnswer(answer.description)) {
+          throw new Error("Claude wrote about missing details instead of the Short")
+        }
         const suggestion = { ...finishCopy(answer, clips), reason: null, source: "ai" as const }
         return c.json({ data: { suggestion: ordered(suggestion) } })
       } catch (error) {
