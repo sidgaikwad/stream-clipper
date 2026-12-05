@@ -25,6 +25,8 @@ export type ShortPlan = {
     captions: boolean
     coldOpen: boolean
     cuts: boolean
+    // Written when the render starts when it was left empty, like the voiceover.
+    hookText: { text: () => Promise<string> } | null
     // The lines are fetched when the render starts, since writing them can take Claude a while.
     voiceover: { lines: () => Promise<{ intro: string; outro: string }>; voice: VoiceId } | null
   }
@@ -118,10 +120,15 @@ const finish = (job: ShortJob, status: "canceled" | "done" | "failed", error: st
   aborts.delete(job.id)
 }
 
-// The edits for the engine, with the voiceover's lines written now if they were left to be.
+// The edits for the engine, with the hook text and the voiceover's lines written now if they were left to be.
 const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | undefined> => {
   if (!plan.edits) return undefined
-  const { captions, coldOpen, cuts, voiceover } = plan.edits
+  const { captions, coldOpen, cuts, hookText, voiceover } = plan.edits
+  let hook = ""
+  if (hookText) {
+    job.progress = "Writing the hook"
+    hook = await hookText.text()
+  }
   let lines = null
   if (voiceover) {
     job.progress = "Writing the voiceover"
@@ -131,6 +138,7 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
     captions,
     coldOpen,
     cuts,
+    hookText: hook ? hook : undefined,
     modelsDir: modelsDir(),
     voiceover:
       voiceover && lines && (lines.intro || lines.outro)

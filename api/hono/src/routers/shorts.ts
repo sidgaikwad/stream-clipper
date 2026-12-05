@@ -17,6 +17,8 @@ import {
   notFoundErrorResponses,
   validationErrorResponses,
 } from "@/lib/error"
+import { MAX_HOOK_CHARS } from "@/lib/hook-text"
+import { writeHookText } from "@/lib/hook-writer"
 import { paging, pagingFields } from "@/lib/paging"
 import { basicCopy, copyPrompt, copySchema, finishCopy, type ClaudeCopy } from "@/lib/publish-copy"
 import { copyClips, whyNoAi, writeVoiceover } from "@/lib/short-copy"
@@ -71,7 +73,7 @@ const shortSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T16:40:00.000Z" }),
   edits: z
     .array(z.enum(SHORT_EDITS))
-    .meta({ example: ["captions", "coldOpen", "cuts", "voiceover"] }),
+    .meta({ example: ["captions", "coldOpen", "cuts", "hookText", "voiceover"] }),
   entryCount: z.number().meta({ example: 6 }),
   error: z.string().nullable().meta({ example: null }),
   finishedAt: z
@@ -128,6 +130,8 @@ const createSchema = z.object({
       captions: z.boolean().default(false),
       coldOpen: z.boolean().default(false),
       cuts: z.boolean().default(false),
+      // Left empty, it is written when the render starts, by Claude when it is signed in.
+      hookText: z.object({ text: z.string().trim().max(MAX_HOOK_CHARS).default("") }).optional(),
       // Lines left empty are written when the render starts, by Claude when it is signed in.
       voiceover: z
         .object({
@@ -210,6 +214,21 @@ const suggestionSchema = z.object({
   source: z.enum(["ai", "basic"]).meta({ example: "ai" }),
   tags: z.array(z.string()).meta({ example: ["xqc", "xqc clips", "stream highlights"] }),
   title: z.string().meta({ example: "xQc did not see that coming #shorts" }),
+})
+
+const hookTextRequestSchema = z.object({
+  clipIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_ENTRIES),
+  template: z.enum(SHORT_TEMPLATES),
+  title: z.string().trim().max(80).default(""),
+})
+
+const hookTextSchema = z.object({
+  text: z.string().meta({ example: "Nobody saw this shot coming" }),
+  reason: z
+    .string()
+    .nullable()
+    .meta({ example: "Claude is not signed in on this machine. Run claude, then /login." }),
+  source: z.enum(["ai", "basic"]).meta({ example: "ai" }),
 })
 
 const voiceoverRequestSchema = z.object({
@@ -344,7 +363,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -431,6 +450,7 @@ const { data, error } = await unwrap(
         title,
         userId,
       }
+      const hookText = request.edits?.hookText
       const voiceover = request.edits?.voiceover
       enqueueShort(job, {
         background: request.background,
@@ -438,6 +458,14 @@ const { data, error } = await unwrap(
           captions: request.edits.captions,
           coldOpen: request.edits.coldOpen,
           cuts: request.edits.cuts,
+          hookText: hookText
+            ? {
+                text: async () =>
+                  hookText.text
+                    ? hookText.text
+                    : (await writeHookText(userId, clipIds, title, request.template)).text,
+              }
+            : null,
           voiceover: voiceover
             ? {
                 lines: async () =>
@@ -454,6 +482,51 @@ const { data, error } = await unwrap(
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })
       return c.json({ data: { short: asShort(job) } })
+    },
+  )
+  .post(
+    "/hook-text",
+    describeRoute({
+      tags: ["Shorts"],
+      description:
+        "Write the hook text for a Short from its clips: 3 to 6 words drawn big over its first two seconds. Claude writes it from the clips, their notes and their chat, with the hooks of saved viral clips' stories as examples, when the Claude CLI is signed in on this machine; otherwise a plain line is built from the clips, and reason says why",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(
+  apiClient.v1.shorts["hook-text"].$post({
+    json: { clipIds: [clipId], template: "full", title: "He did not see that coming" },
+  }),
+)`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ hookText: hookTextSchema }) })),
+            },
+          },
+        },
+        ...validationErrorResponses,
+        ...authErrorResponses,
+      },
+    }),
+    sValidator("json", hookTextRequestSchema, invalid),
+    async (c) => {
+      const { clipIds, template, title } = c.req.valid("json")
+      const written = await writeHookText(c.get("user").id, clipIds, title, template)
+      return c.json({
+        data: {
+          hookText: { text: written.text, reason: written.reason, source: written.source },
+        },
+      })
     },
   )
   .post(

@@ -1,4 +1,4 @@
-export const SHORT_EDITS = ["captions", "coldOpen", "cuts", "voiceover"] as const
+export const SHORT_EDITS = ["captions", "coldOpen", "cuts", "hookText", "voiceover"] as const
 export const SHORT_TEMPLATES = [
   "facecam",
   "float",
@@ -131,6 +131,7 @@ export const editNames = (edits: {
   captions?: boolean
   coldOpen?: boolean
   cuts?: boolean
+  hookText?: unknown
   voiceover?: unknown
 }) => SHORT_EDITS.filter((name) => Boolean(edits[name]))
 

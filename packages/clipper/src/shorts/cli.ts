@@ -27,6 +27,7 @@ const { positionals, values } = parseArgs({
     "cold-open": { type: "boolean" },
     cuts: { type: "boolean" },
     facecam: { type: "string" },
+    hook: { type: "string" },
     labels: { type: "string" },
     models: { type: "string" },
     out: { type: "string" },
@@ -85,6 +86,7 @@ Edits (each is off unless given):
                         locally through uv); the clip's own sound ducks under it
   --outro <text>        a line read at the end, after the moment
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
+  --hook <text>         big text over the first two seconds, a few words that make a scroller stay
   --captions            burn in word-by-word captions of what is heard (Whisper, run locally)
   --models <dir>        where the voice, caption and face models are kept, downloaded once
                         (default: ./models)`
@@ -140,6 +142,7 @@ const edits: Edits = {
   captions: values.captions,
   coldOpen: values["cold-open"],
   cuts: values.cuts,
+  hookText: values.hook,
   modelsDir: resolve(cwd, values.models ?? "models"),
   voiceover:
     values.voiceover || values.outro
