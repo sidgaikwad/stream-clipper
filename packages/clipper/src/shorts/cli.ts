@@ -12,6 +12,7 @@ import {
   renderTop,
   type Edits,
 } from "@/shorts/render"
+import { makeThumbnails, THUMBNAIL_LAYOUTS } from "@/shorts/thumbnail"
 import { DEFAULT_VOICE, isVoice, VOICES } from "@/shorts/voice"
 
 const { positionals, values } = parseArgs({
@@ -47,6 +48,11 @@ Templates (every Short is 1080x1920):
   facecam one clip as a stack: the streamer's camera cut out and filling the top, the gameplay
           filling the rest
 
+Thumbnails: bun run short thumbnail <clip> [--title <text>] [--out <dir>]
+  three 1080x1920 JPEG thumbnails from frames around the clip's moment, one per layout
+  (${THUMBNAIL_LAYOUTS.join(", ")}), saved to ./shorts/ by default; a title of up to 4 words is
+  the text on them, otherwise stock lines are
+
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
   --labels <a,b,c>      top and float: the name on each list row, first place first (default: each clip's streamer)
@@ -78,10 +84,26 @@ const fail = (message: string): never => {
 const cwd = process.env.INIT_CWD ?? process.cwd()
 const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
-if (!template || !["facecam", "float", "full", "split", "story", "top"].includes(template)) {
+if (
+  !template ||
+  !["facecam", "float", "full", "split", "story", "thumbnail", "top"].includes(template)
+) {
   fail("pick a template")
 }
 if (!clips.length) fail("no clip given")
+
+if (template === "thumbnail") {
+  const name = `thumbnail-${stamp(Date.now())}`
+  const folder = resolve(cwd, values.out ?? "shorts")
+  const made = await makeThumbnails({
+    clip: clips[0]!,
+    log: (message) => console.log(`[short] ${message}`),
+    outputs: THUMBNAIL_LAYOUTS.map((_, index) => join(folder, `${name}-${index + 1}.jpg`)),
+    title: values.title ?? "",
+  })
+  for (const thumbnail of made) console.log(`[short] saved ${thumbnail.file} (${thumbnail.layout})`)
+  process.exit(0)
+}
 
 // The streamer a clip came from, read from the meta.json the clipper saves beside it.
 const streamerOf = async (clip: string) => {
