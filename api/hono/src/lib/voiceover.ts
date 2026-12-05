@@ -78,8 +78,8 @@ export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: C
     .join("\n")
 }
 
-// A line a voice can read: one line, no emojis, hashtags, links, quotes or bracketed directions, cut to the word limit at a word.
-export const speakable = (text: string, limit = MAX_LINE_WORDS) => {
+// What a voice can read of a line: one line, no emojis, hashtags, links, quotes or bracketed directions, cut to the word limit at a word.
+const readable = (text: string, limit: number) => {
   const words = text
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ")
     .replace(/https?:\/\/\S+|#\S+|@/g, " ")
@@ -91,6 +91,12 @@ export const speakable = (text: string, limit = MAX_LINE_WORDS) => {
   return words.length > limit ? kept.replace(/[,\s-]+$/, "") : kept
 }
 
+// A hook or closing line a voice can read. One argument only, so it is safe to pass to map.
+export const speakable = (text: string) => readable(text, MAX_LINE_WORDS)
+
+// A place's line a voice can read, held to the shorter place limit.
+export const speakablePlace = (text: string) => readable(text, MAX_PLACE_WORDS)
+
 // Claude's answer made readable; a place it left out or left empty gets its plain line from `basicPlaces`, so every place has one.
 export const finishVoiceover = (
   answer: VoiceoverAnswer,
@@ -100,7 +106,7 @@ export const finishVoiceover = (
   outro: speakable(answer.outro),
   places: basicPlaces.map((basic, index) => {
     const written = answer.places?.find((entry) => entry.place === index + 1)?.line ?? ""
-    return speakable(written, MAX_PLACE_WORDS) || basic
+    return speakablePlace(written) || basic
   }),
 })
 
@@ -129,10 +135,7 @@ export const basicVoiceover = (clips: CopyClip[], seed: string, placeCount = 0):
   const places = clips.slice(0, placeCount).map((clip, index) => {
     const place = PLACE_WORDS[index] ?? String(index + 1)
     const name = streamerName(clip.channelName)
-    return speakable(
-      index === 0 ? `And number one, ${name}.` : `Number ${place}, ${name}.`,
-      MAX_PLACE_WORDS,
-    )
+    return speakablePlace(index === 0 ? `And number one, ${name}.` : `Number ${place}, ${name}.`)
   })
   if (clips.length > 1) {
     return {

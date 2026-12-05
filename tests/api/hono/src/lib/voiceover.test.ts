@@ -8,6 +8,7 @@ import {
   MAX_PLACE_WORDS,
   placeLineCount,
   speakable,
+  speakablePlace,
   voiceoverPrompt,
   voiceoverSchema,
 } from "../../../../../api/hono/src/lib/voiceover"
@@ -39,7 +40,7 @@ describe("speakable", () => {
 
   test("takes a shorter limit for a place's line", () => {
     const long = Array.from({ length: 14 }, (_, index) => `word${index}`).join(" ")
-    expect(speakable(long, MAX_PLACE_WORDS).split(" ")).toHaveLength(MAX_PLACE_WORDS)
+    expect(speakablePlace(long).split(" ")).toHaveLength(MAX_PLACE_WORDS)
   })
 })
 
