@@ -13,12 +13,17 @@ import {
   composeThumbnail,
   coverCrop,
   designs,
+  fillPicks,
+  findFace,
   fitHeadline,
   frameTimes,
   headline,
+  GRID_CELLS,
   inCrop,
+  isSkin,
   loudnessAt,
   rankFrames,
+  skinIn,
   THUMBNAIL_LAYOUTS,
   type ThumbnailFrame,
 } from "../../../../../packages/clipper/src/shorts/thumbnail"
@@ -130,6 +135,24 @@ describe("basicPicks and designs", () => {
     expect(made[2]!.before).toBe(frames[3])
   })
 
+  test("pair the split with the calm frame given, unless it is the pick itself", () => {
+    const picks = basicPicks(frames, "No way")
+    expect(designs(frames, picks, 2)[2]!.before).toBe(frames[0])
+    expect(designs(frames, picks, 1)[2]!.before).toBe(frames[1])
+  })
+
+  test("fill out AI picks with the best of the rest, never the same frame twice", () => {
+    const at = (frame: number) => ({
+      focus: { x: 0.5, y: 0.5 },
+      frame,
+      mark: "none" as const,
+      text: `${frame}`,
+      zoom: 1,
+    })
+    expect(fillPicks([at(3)], [at(3), at(1), at(2)]).map((pick) => pick.frame)).toEqual([3, 1, 2])
+    expect(fillPicks([at(0), at(1), at(2)], [at(3)]).map((pick) => pick.frame)).toEqual([0, 1, 2])
+  })
+
   test("make nothing without a pick", () => {
     expect(designs(frames, [])).toEqual([])
   })
@@ -179,7 +202,20 @@ describe("headline", () => {
     for (const line of fitted.lines) {
       expect(textWidth(font, line, fitted.size)).toBeLessThanOrEqual(940)
     }
-    expect(balancedLines(font, "WAIT FOR IT NOW", 100)).toEqual(["WAIT FOR", "IT NOW"])
+    expect(balancedLines(font, "WAIT FOR IT NOW", 2)).toEqual(["WAIT FOR", "IT NOW"])
+  })
+
+  test("goes to three lines rather than cutting a long word", () => {
+    const fitted = fitHeadline(font, "totally unexpected moment", 184, 940)
+    expect(fitted.lines).toEqual(["TOTALLY", "UNEXPECTED", "MOMENT"])
+    expect(fitted.lines.join(" ")).not.toContain("…")
+  })
+
+  test("shrinks to fit a height", () => {
+    const fitted = fitHeadline(font, "could not believe it", 156, 940, 280)
+    expect(fitted.size * 0.72 + (fitted.lines.length - 1) * fitted.size * 1.04).toBeLessThanOrEqual(
+      280,
+    )
   })
 
   test("is drawn in the accent color over a shadow", () => {
@@ -238,5 +274,50 @@ describe("composeThumbnail", () => {
       })
       expect(Bun.file(output).size).toBeLessThan(2 * 1024 * 1024)
     }
+  })
+})
+
+describe("finding a face by skin", () => {
+  // A 90x60 picture of dark blue with one skin-colored block, as raw RGB.
+  const picture = (block: { left: number; top: number; size: number }) => {
+    const size = { height: 60, width: 90 }
+    const pixels = new Uint8Array(size.width * size.height * 3)
+    for (let y = 0; y < size.height; y += 1) {
+      for (let x = 0; x < size.width; x += 1) {
+        const inside =
+          x >= block.left &&
+          x < block.left + block.size &&
+          y >= block.top &&
+          y < block.top + block.size
+        pixels.set(inside ? [224, 172, 130] : [20, 30, 70], (y * size.width + x) * 3)
+      }
+    }
+    return { pixels, size }
+  }
+
+  test("tells skin from other colors across tones", () => {
+    expect(isSkin(224, 172, 130)).toBe(true)
+    expect(isSkin(141, 85, 36)).toBe(true)
+    expect(isSkin(20, 30, 70)).toBe(false)
+    expect(isSkin(0, 224, 160)).toBe(false)
+  })
+
+  test("finds the middle of the skin in an area", () => {
+    const { pixels, size } = picture({ left: 6, top: 42, size: 12 })
+    const skin = skinIn(pixels, size, GRID_CELLS[6]!)
+    expect(skin.x).toBeCloseTo(12 / 90)
+    expect(skin.y).toBeCloseTo(48 / 60)
+    expect(skin.share).toBeCloseTo(144 / 600)
+  })
+
+  test("looks in the areas given, then in the cell with the most skin", () => {
+    const { pixels, size } = picture({ left: 6, top: 42, size: 12 })
+    expect(findFace(pixels, size, [GRID_CELLS[6]!])).toEqual({ x: 12 / 90, y: 48 / 60 })
+    expect(findFace(pixels, size, [GRID_CELLS[0]!])).toEqual({ x: 12 / 90, y: 48 / 60 })
+  })
+
+  test("finds nothing in a picture with no skin", () => {
+    const { pixels, size } = picture({ left: 0, top: 0, size: 0 })
+    expect(findFace(pixels, size, [GRID_CELLS[4]!])).toBeNull()
   })
 })

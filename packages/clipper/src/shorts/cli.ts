@@ -13,6 +13,7 @@ import {
   type Edits,
 } from "@/shorts/render"
 import { makeThumbnails, THUMBNAIL_LAYOUTS } from "@/shorts/thumbnail"
+import { claudeChooser } from "@/shorts/thumbnail-ai"
 import { DEFAULT_VOICE, isVoice, VOICES } from "@/shorts/voice"
 
 const { positionals, values } = parseArgs({
@@ -20,6 +21,7 @@ const { positionals, values } = parseArgs({
   options: {
     background: { type: "string" },
     captions: { type: "boolean" },
+    claude: { type: "boolean" },
     cuts: { type: "boolean" },
     facecam: { type: "string" },
     labels: { type: "string" },
@@ -48,10 +50,11 @@ Templates (every Short is 1080x1920):
   facecam one clip as a stack: the streamer's camera cut out and filling the top, the gameplay
           filling the rest
 
-Thumbnails: bun run short thumbnail <clip> [--title <text>] [--out <dir>]
+Thumbnails: bun run short thumbnail <clip> [--title <text>] [--out <dir>] [--claude]
   three 1080x1920 JPEG thumbnails from frames around the clip's moment, one per layout
-  (${THUMBNAIL_LAYOUTS.join(", ")}), saved to ./shorts/ by default; a title of up to 4 words is
-  the text on them, otherwise stock lines are
+  (${THUMBNAIL_LAYOUTS.join(", ")}), saved to ./shorts/ by default. With --claude, Claude looks at
+  the frames, picks the best reactions and writes the words (the claude CLI must be signed in);
+  otherwise the loudest, sharpest frames are used, with a title of up to 4 words or stock lines
 
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
@@ -95,13 +98,19 @@ if (!clips.length) fail("no clip given")
 if (template === "thumbnail") {
   const name = `thumbnail-${stamp(Date.now())}`
   const folder = resolve(cwd, values.out ?? "shorts")
+  const title = values.title ?? ""
   const made = await makeThumbnails({
+    choose: values.claude ? claudeChooser({ clip: clips[0]!, title }) : undefined,
     clip: clips[0]!,
     log: (message) => console.log(`[short] ${message}`),
     outputs: THUMBNAIL_LAYOUTS.map((_, index) => join(folder, `${name}-${index + 1}.jpg`)),
-    title: values.title ?? "",
+    title,
   })
-  for (const thumbnail of made) console.log(`[short] saved ${thumbnail.file} (${thumbnail.layout})`)
+  if (made.error)
+    console.log(`[short] Claude could not pick, so the loudest frames were used: ${made.error}`)
+  for (const thumbnail of made.thumbnails) {
+    console.log(`[short] saved ${thumbnail.file} (${thumbnail.layout}: ${thumbnail.text})`)
+  }
   process.exit(0)
 }
 
