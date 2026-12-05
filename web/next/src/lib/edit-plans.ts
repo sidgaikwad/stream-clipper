@@ -75,7 +75,7 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
   const template = suggestion.template as ShortTemplateId
   return {
     captions: true,
-    cuts: !templateOf(template).countdown,
+    cuts: templateOf(template).cuts,
     entries: suggestion.clips.map((clip) => ({
       clip: {
         channelName: clip.channelName,

@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -15,6 +16,21 @@ import { user } from "@/schema/auth"
 export const CLIP_PLATFORMS = ["kick", "twitch", "youtube"] as const
 export const CLIP_SIGNALS = ["audio", "chat"] as const
 
+// jsonb handed to Bun's SQL client as it is. Drizzle's own jsonb stringifies the value first and Bun encodes that string again, so the column would hold a JSON string instead of the object.
+const json = <T>(name: string) =>
+  customType<{ data: T; driverData: T }>({
+    dataType: () => "jsonb",
+    toDriver: (value) => value,
+  })(name)
+
+// Where a streamer's camera sits in their stream, as fractions of the frame from its top left corner, so one box fits every resolution they stream at.
+export type FacecamBox = {
+  height: number
+  width: number
+  x: number
+  y: number
+}
+
 // A streamer the owner tracks. The name is the handle the clipper takes: lowercase for Twitch and Kick, "@Handle" for YouTube.
 export const channel = pgTable(
   "channel",
@@ -28,6 +44,8 @@ export const channel = pgTable(
     platform: text("platform", { enum: CLIP_PLATFORMS }).notNull(),
     name: text("name").notNull(),
     enabled: boolean("enabled").default(true).notNull(),
+    // Marked once in the Shorts editor for the facecam stack; null until then.
+    facecam: json<FacecamBox>("facecam"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [

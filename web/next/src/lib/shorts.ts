@@ -153,6 +153,40 @@ export const FACECAM_CORNERS: { box: FacecamBox; name: string }[] = [
   { box: { height: 0.32, width: 0.26, x: 0.72, y: 0.65 }, name: "Bottom right" },
 ]
 
+// A box drawn on one clip in the editor.
+export type DrawnBox = { box: FacecamBox; clipId: string }
+
+// The box a facecam Short starts from: the one drawn on this clip, else the one saved for its streamer.
+export function facecamFor(
+  clipId: string,
+  drawn: DrawnBox | null,
+  saved: FacecamBox | null,
+): FacecamBox | null {
+  return drawn && drawn.clipId === clipId ? drawn.box : saved
+}
+
+// What happens to the box, said under the picker: saved for a tracked streamer when the Short renders, or used once for one who is not tracked.
+export function facecamNote({
+  drawn,
+  saved,
+  streamer,
+  tracked,
+}: {
+  drawn: boolean
+  saved: boolean
+  streamer: string
+  tracked: boolean
+}): string | null {
+  if (!tracked) {
+    return drawn
+      ? `${streamer} is not one of your streamers, so this box is used for this Short only.`
+      : null
+  }
+  if (drawn)
+    return `Saved for ${streamer} when you render, so their next facecam Short starts here.`
+  return saved ? `Saved for ${streamer} from an earlier Short. Draw over it to change it.` : null
+}
+
 export const isFacecamBox = (box: FacecamBox) =>
   box.width >= MIN_FACECAM && box.height >= MIN_FACECAM
 

@@ -1,3 +1,7 @@
+import type { FacecamBox } from "@packages/db"
+
+export type { FacecamBox }
+
 export const SHORT_EDITS = ["captions", "coldOpen", "cuts", "hookText", "voiceover"] as const
 export const SHORT_TEMPLATES = [
   "facecam",
@@ -65,14 +69,6 @@ export type ShortEntry = {
   clipId: string
   label?: string
   startSeconds?: number
-}
-
-// Where the streamer's camera sits in a clip, as fractions of its frame.
-export type FacecamBox = {
-  height: number
-  width: number
-  x: number
-  y: number
 }
 
 export type ShortRequest = {

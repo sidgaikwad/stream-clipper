@@ -1,6 +1,6 @@
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
-import { channel, CLIP_PLATFORMS, db } from "@packages/db"
+import { channel, CLIP_PLATFORMS, db, type FacecamBox } from "@packages/db"
 import { and, asc, eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
@@ -14,6 +14,7 @@ import {
   notFoundErrorResponses,
   validationErrorResponses,
 } from "@/lib/error"
+import { facecamSchema } from "@/lib/facecam"
 import { paging, pagingFields } from "@/lib/paging"
 import { statusOf, syncRecorder } from "@/lib/recorder"
 import { RECORDING_STATUSES } from "@/lib/recording"
@@ -21,6 +22,8 @@ import { RECORDING_STATUSES } from "@/lib/recording"
 const channelSchema = z.object({
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-04T14:22:54.000Z" }),
   enabled: z.boolean().meta({ example: true }),
+  // Where the streamer's camera sits, saved by the facecam stack; null until marked.
+  facecam: facecamSchema.nullable(),
   id: z.string().meta({ example: "2f0c1f0e-6f0b-4a53-9d0c-5f5f1c1f7a11" }),
   name: z.string().meta({ example: "xqc" }),
   platform: z.enum(CLIP_PLATFORMS).meta({ example: "kick" }),
@@ -36,13 +39,20 @@ const createSchema = z.object({
   source: z.string().trim().min(1).max(200),
 })
 
-const updateSchema = z.object({
-  enabled: z.boolean(),
-})
+// Either or both: pause or resume, and set or clear (null) the facecam box.
+const updateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    facecam: facecamSchema.nullable().optional(),
+  })
+  .refine((body) => body.enabled !== undefined || body.facecam !== undefined, {
+    message: "Send enabled, facecam or both.",
+  })
 
 const columns = {
   createdAt: channel.createdAt,
   enabled: channel.enabled,
+  facecam: channel.facecam,
   id: channel.id,
   name: channel.name,
   platform: channel.platform,
@@ -51,6 +61,7 @@ const columns = {
 type ChannelRow = {
   createdAt: Date
   enabled: boolean
+  facecam: FacecamBox | null
   id: string
   name: string
   platform: (typeof CLIP_PLATFORMS)[number]
@@ -188,7 +199,7 @@ const { data, error } = await unwrap(
     describeRoute({
       tags: ["Channels"],
       description:
-        "Pause or resume a streamer. A paused channel keeps its clips and is not recorded",
+        "Pause or resume a streamer (a paused channel keeps its clips and is not recorded), and set or clear (null) where their camera sits for the facecam stack",
       ...({
         "x-codeSamples": [
           {
@@ -211,9 +222,10 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", updateSchema, invalid),
     async (c) => {
+      const { enabled, facecam } = c.req.valid("json")
       const [updated] = await db
         .update(channel)
-        .set({ enabled: c.req.valid("json").enabled })
+        .set({ enabled, facecam })
         .where(and(eq(channel.id, c.req.param("id")), eq(channel.userId, c.get("user").id)))
         .returning(columns)
       if (!updated) throw new ApiError(404, "NOT_FOUND", "Not found")

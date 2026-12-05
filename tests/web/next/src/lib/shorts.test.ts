@@ -4,6 +4,8 @@ import {
   boxBetween,
   deleteShortsWarning,
   draftProblem,
+  facecamFor,
+  facecamNote,
   isFacecamBox,
   moveEntry,
   placeLines,
@@ -212,5 +214,40 @@ describe("placeLines", () => {
 
   test("drops lines for places that are gone", () => {
     expect(placeLines(["one", "two", "three"], [1])).toEqual(["one"])
+  })
+})
+
+describe("facecamFor", () => {
+  const saved = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+  const box = { height: 0.2, width: 0.2, x: 0.05, y: 0.05 }
+
+  test("starts from the box saved for the streamer", () => {
+    expect(facecamFor("clip-1", null, saved)).toBe(saved)
+    expect(facecamFor("clip-1", null, null)).toBeNull()
+  })
+
+  test("uses a box drawn on this clip, and drops one drawn on another", () => {
+    expect(facecamFor("clip-1", { box, clipId: "clip-1" }, saved)).toBe(box)
+    expect(facecamFor("clip-2", { box, clipId: "clip-1" }, saved)).toBe(saved)
+  })
+})
+
+describe("facecamNote", () => {
+  const base = { drawn: false, saved: false, streamer: "xqc", tracked: true }
+
+  test("says a drawn box is saved for a tracked streamer", () => {
+    expect(facecamNote({ ...base, drawn: true })).toBe(
+      "Saved for xqc when you render, so their next facecam Short starts here.",
+    )
+    expect(facecamNote({ ...base, saved: true })).toBe(
+      "Saved for xqc from an earlier Short. Draw over it to change it.",
+    )
+    expect(facecamNote(base)).toBeNull()
+  })
+
+  test("says a box for a streamer who is not tracked is used once", () => {
+    expect(facecamNote({ ...base, drawn: true, tracked: false })).toBe(
+      "xqc is not one of your streamers, so this box is used for this Short only.",
+    )
   })
 })

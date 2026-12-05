@@ -57,6 +57,13 @@
       "when": 1796410919416,
       "tag": "0007_instagram",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796453755875,
+      "tag": "0008_channel_facecam",
+      "breakpoints": true
     }
   ]
 }
