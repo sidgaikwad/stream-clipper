@@ -1,5 +1,5 @@
 export const SHORT_EDITS = ["captions", "cuts", "voiceover"] as const
-export const SHORT_TEMPLATES = ["float", "full", "split", "top"] as const
+export const SHORT_TEMPLATES = ["float", "full", "split", "story", "top"] as const
 export const SHORT_STATUSES = ["canceled", "done", "failed", "queued", "running"] as const
 
 export type ShortEdit = (typeof SHORT_EDITS)[number]
@@ -90,6 +90,7 @@ export const editNames = (edits: { captions?: boolean; cuts?: boolean; voiceover
   SHORT_EDITS.filter((name) => Boolean(edits[name]))
 
 export const MAX_ENTRIES = 10
+export const MAX_STORY_PARTS = 4
 
 const isCountdown = (template: ShortTemplate) => template === "float" || template === "top"
 
@@ -99,7 +100,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   if (isCountdown(request.template)) {
     if (count < 2) return "A countdown needs at least 2 clips."
     if (count > MAX_ENTRIES) return `A countdown takes at most ${MAX_ENTRIES} clips.`
-    if (request.edits?.cuts) return "Fast cuts work on one-clip templates."
+    if (request.edits?.cuts) return "Fast cuts do not work on a countdown."
+  } else if (request.template === "story") {
+    if (count < 2 || count > MAX_STORY_PARTS) return `A story takes 2 to ${MAX_STORY_PARTS} clips.`
   } else if (count !== 1) {
     return "This template takes exactly 1 clip."
   }
