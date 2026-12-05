@@ -120,6 +120,22 @@ describe("thumbnailContext", () => {
   test("is empty without notes or a title", () => {
     expect(thumbnailContext("", null)).toBe("")
   })
+
+  test("gives a viral clip's breakdown to write the words from, leaving out blank parts", () => {
+    const context = thumbnailContext("Not wrong", null, {
+      hook: 'Opens mid-argument: "I am not wrong about this."',
+      payoff: "The replay proves her right and chat explodes.",
+      whyItWorked: " ",
+    })
+    expect(context).toContain(
+      "This clip went viral. Its breakdown, to write each pick's text from:",
+    )
+    expect(context).toContain(
+      'What hooks viewers: Opens mid-argument: "I am not wrong about this."',
+    )
+    expect(context).toContain("The payoff: The replay proves her right and chat explodes.")
+    expect(context).not.toContain("Why it worked")
+  })
 })
 
 describe("thumbnailPrompt and thumbnailSchema", () => {

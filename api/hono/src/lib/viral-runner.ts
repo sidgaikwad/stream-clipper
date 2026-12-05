@@ -30,6 +30,7 @@ import {
   viralClipKey,
   viralClipValues,
   viralFolderOf,
+  viralFolderOfClip,
   viralStorySchema,
   type StoryAnswer,
   type ViralFetch,
@@ -211,6 +212,16 @@ export const addViralClip = async (userId: string, id: string): Promise<AddedVir
     .where(and(eq(clip.userId, userId), eq(clip.fileKey, fileKey)))
     .limit(1)
   return existing ? { clipId: existing.id, created: false } : "gone"
+}
+
+// The breakdown of the viral clip a copy in the clips was made from, read fresh so one written after the copy counts. Null for any other clip, or once the viral clip is gone or has none.
+export const viralStoryOfClip = async (fileKey: string) => {
+  const folder = viralFolderOfClip(fileKey)
+  if (!folder) return null
+  const meta = (await Bun.file(join(viralDir(), folder, "viral.json"))
+    .json()
+    .catch(() => null)) as ViralMeta | null
+  return meta?.story ?? null
 }
 
 export const deleteViral = async (userId: string, id: string) => {

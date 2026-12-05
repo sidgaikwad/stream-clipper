@@ -56,6 +56,14 @@ export const viralClipKey = (folder: string) => {
   return `viral-${platform}-${channel}/${id}/clip.mp4`
 }
 
+const CLIP_KEY = /^viral-(kick|twitch|youtube)-([\w@.-]+)\/([\w@.-]+)\/clip\.mp4$/
+
+// The viral folder a copy in the clips was made from, read back from its key, or null for any other clip.
+export const viralFolderOfClip = (fileKey: string) => {
+  const match = CLIP_KEY.exec(fileKey)
+  return match ? viralFolderOf(viralId(`${match[1]}/${match[2]}/${match[3]}`)) : null
+}
+
 // The clip row over a viral clip's copy. It has no spike, so its views stand in, and no wall-clock moment, so the edit planner never pairs it with a live clip; the platform's title names it and its link goes back to the original.
 export const viralClipValues = ({
   channelId,
