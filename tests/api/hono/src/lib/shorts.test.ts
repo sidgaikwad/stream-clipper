@@ -134,6 +134,12 @@ describe("shortProblem with edits", () => {
     expect(
       shortProblem({ edits: coldOpen, entries: entries(2), template: "top", title: "Top 2" }, []),
     ).toBe("The cold open works on one-clip templates.")
+    expect(
+      shortProblem({ edits: coldOpen, entries: entries(2), template: "story", title: "Two" }, []),
+    ).toBe("The cold open works on one-clip templates.")
+    expect(shortProblem({ edits: coldOpen, entries: entries(2), template: "versus" }, [])).toBe(
+      "The cold open works on one-clip templates.",
+    )
   })
 })
 
