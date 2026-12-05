@@ -84,6 +84,27 @@ describe("finishHookText", () => {
     expect(finishHookText({ text: "Nobody saw this coming" })).toBe("Nobody saw this coming")
   })
 
+  test("takes the first option that fits when Claude lists several anyway", () => {
+    const text =
+      'Hook options for "Chat loses it" Short:\n\n1. HE ACTUALLY HIT IT\n2. ONE IN A MILLION SHOT\n\nEach teases the moment.'
+    expect(finishHookText({ text })).toBe("HE ACTUALLY HIT IT")
+  })
+
+  test("skips a label or an explanation that is not a hook", () => {
+    const text =
+      "Here is the hook for this Short featuring the streamer:\nWait he made that\nIt works because it teases the shot."
+    expect(finishHookText({ text })).toBe("Wait he made that")
+    expect(finishHookText({ text: "Option one is good\nBut so is this very long line here" })).toBe(
+      "Option one is good",
+    )
+  })
+
+  test("cuts a single answer that runs a little long", () => {
+    expect(finishHookText({ text: "He actually hit the impossible shot live" })).toBe(
+      "He actually hit the impossible shot",
+    )
+  })
+
   test("refuses one too short to hook anyone", () => {
     expect(finishHookText({ text: "Wow!" })).toBe("")
     expect(finishHookText({ text: "😱 🔥" })).toBe("")

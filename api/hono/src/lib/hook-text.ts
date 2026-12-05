@@ -64,19 +64,25 @@ export const hookTextPrompt = (
       clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
       clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
     ]),
+    "",
+    `Answer with one hook in text: ${MIN_HOOK_WORDS} to ${MAX_HOOK_WORDS} words on one line, and nothing else. No options, no list, no label, no explanation.`,
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
     .join("\n")
 
-// Hook text as it is drawn: one line of plain words, no emojis, hashtags, links, quotes or bracketed notes, cut to the word limit at a word.
-export const hookWords = (text: string) => {
-  const words = text
+// The plain words of a line of hook text: no emojis, hashtags, links, quotes or bracketed notes.
+const plainWords = (text: string) =>
+  text
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ")
     .replace(/https?:\/\/\S+|#\S+|@/g, " ")
     .replace(/[^\p{L}\p{N}\s.,!?'’-]/gu, " ")
     .split(/\s+/)
     .map((word) => word.replace(/^['’]+|['’]+$/g, ""))
     .filter((word) => /[\p{L}\p{N}]/u.test(word))
+
+// Hook text as it is drawn: one line of plain words, cut to the word limit at a word.
+export const hookWords = (text: string) => {
+  const words = plainWords(text)
   const kept = words.slice(0, MAX_HOOK_WORDS).join(" ")
   return (words.length > MAX_HOOK_WORDS ? kept.replace(/[,.\s-]+$/, "") : kept).slice(
     0,
@@ -84,10 +90,23 @@ export const hookWords = (text: string) => {
   )
 }
 
-// Claude's answer as drawn, or nothing when it is too short to work as a hook.
+const LIST_MARK = /^\s*(\d+[.)]|[-*•])\s+/
+
+// Claude's answer as drawn, or nothing when it does not work as a hook. An answer that lists options or explains itself anyway gives its first line that fits the word limits on its own.
 export const finishHookText = (answer: { text: string }) => {
-  const text = hookWords(answer.text)
-  return text.split(" ").filter(Boolean).length >= MIN_HOOK_WORDS ? text : ""
+  const lines = answer.text.split(/\n+/).filter((line) => line.trim())
+  if (lines.length === 1) {
+    const text = hookWords(lines[0]!)
+    return plainWords(text).length >= MIN_HOOK_WORDS ? text : ""
+  }
+  const listed = lines.filter((line) => LIST_MARK.test(line))
+  const fits = (listed.length ? listed : lines)
+    .map((line) => line.replace(LIST_MARK, ""))
+    .find((line) => {
+      const count = plainWords(line).length
+      return count >= MIN_HOOK_WORDS && count <= MAX_HOOK_WORDS
+    })
+  return fits ? hookWords(fits) : ""
 }
 
 const SINGLE: ((name: string) => string)[] = [

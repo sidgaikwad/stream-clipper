@@ -29,6 +29,7 @@ export const writeHookText = async (
     const answer = await askClaude<{ text: string }>(
       hookTextPrompt(title, template, clips, examples),
       hookTextSchema,
+      { thinking: false },
     )
     const text = finishHookText(answer)
     if (!text) throw new Error("Claude answered with too few words")
