@@ -337,6 +337,7 @@ function Editor({ start }: { start: Start }) {
   const [background, setBackground] = React.useState("")
   const [facecam, setFacecam] = React.useState<FacecamBox | null>(null)
   const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
+  const [coldOpen, setColdOpen] = React.useState(false)
   const [captions, setCaptions] = React.useState(draft ? draft.captions : false)
   const [voiceover, setVoiceover] = React.useState(draft ? draft.voiceover : false)
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
@@ -404,6 +405,7 @@ function Editor({ start }: { start: Start }) {
             })),
             edits: {
               captions,
+              coldOpen: coldOpen && !ordered,
               cuts: cuts && format.cuts,
               voiceover: voiceover
                 ? { intro: intro.trim(), outro: outro.trim(), voice }
@@ -684,6 +686,22 @@ function Editor({ start }: { start: Start }) {
               checked={cuts && format.cuts}
               disabled={!format.cuts}
               onCheckedChange={setCuts}
+            />
+          </Field>
+          <Field orientation="horizontal" data-disabled={ordered}>
+            <FieldContent>
+              <FieldLabel htmlFor="edit-cold-open">Cold open</FieldLabel>
+              <FieldDescription>
+                {ordered
+                  ? "Works on one-clip templates."
+                  : "Opens on the moment itself, rewinds, then plays the build-up, so the first two seconds already show why to stay."}
+              </FieldDescription>
+            </FieldContent>
+            <Switch
+              id="edit-cold-open"
+              checked={coldOpen && !ordered}
+              disabled={ordered}
+              onCheckedChange={setColdOpen}
             />
           </Field>
           <Field orientation="horizontal">

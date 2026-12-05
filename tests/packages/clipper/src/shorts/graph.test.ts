@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  coldOpenArgs,
   concatList,
   coverArgs,
   editArgs,
@@ -263,5 +264,50 @@ describe("finishArgs", () => {
     })
     expect(graphOf(args)).toBe("[0:v][1:v]overlay=0:640:eof_action=pass[v]")
     expect(args.join(" ")).toContain("-map 0:a -c:a copy")
+  })
+})
+
+describe("coldOpenArgs", () => {
+  const args = coldOpenArgs({
+    clip: "edited.mp4",
+    output: "opened.mp4",
+    plan: {
+      flashMs: 250,
+      rewind: { every: 11, lengthMs: 600, soundMs: 1_500 },
+      teaser: { endMs: 6_500, startMs: 4_700 },
+    },
+  })
+  const graph = graphOf(args)
+
+  test("reads the clip once per part: the teaser, the stretch to rewind, and the whole", () => {
+    expect(args.slice(0, 12)).toEqual([
+      "-ss",
+      "4.70",
+      "-t",
+      "1.80",
+      "-i",
+      "edited.mp4",
+      "-t",
+      "6.50",
+      "-i",
+      "edited.mp4",
+      "-i",
+      "edited.mp4",
+    ])
+  })
+
+  test("plays sampled frames backwards over the sound before them, reversed and sped up", () => {
+    expect(graph).toContain("select='not(mod(n\\,11))',reverse")
+    expect(graph).toContain("atrim=start=5.00")
+    expect(graph).toContain("areverse,asetrate=120000,aresample=48000")
+    expect(graph).toContain("atrim=duration=0.600[rewindA]")
+  })
+
+  test("brings the build-up in from a white flash and joins the three parts in order", () => {
+    expect(graph).toContain("fade=t=in:st=0:d=0.25:color=white")
+    expect(graph).toContain(
+      "[teaser][teaserA][rewind][rewindA][body][bodyA]concat=n=3:v=1:a=1[v][a]",
+    )
+    expect(args.at(-1)).toBe("opened.mp4")
   })
 })

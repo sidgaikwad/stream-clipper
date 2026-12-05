@@ -12,9 +12,11 @@ import {
   transcribe,
   type Word,
 } from "@/shorts/captions"
+import { planColdOpen } from "@/shorts/cold-open"
 import { findPeak, planCuts, planPart, spikeOffset } from "@/shorts/cuts"
 import { defaultFollowOptions, findFaces, followFace } from "@/shorts/faces"
 import {
+  coldOpenArgs,
   concatArgs,
   concatList,
   coverArgs,
@@ -51,6 +53,8 @@ import { speak, type VoiceId } from "@/shorts/voice"
 export type Edits = {
   // Captions burned in word by word, of whatever is heard in the finished Short.
   captions?: boolean
+  // The moment played first, then a quick rewind and the build-up from the start. Single-clip templates only.
+  coldOpen?: boolean
   // The clip cut down to its moment, its dead air dropped and its peak punched in on. Not on a countdown or a versus; a story keeps each part's stretch and cuts the dead air out of it.
   cuts?: boolean
   // Where the voice and caption models are kept; they are downloaded there the first time.
@@ -262,7 +266,7 @@ const entryWindow = async (file: string, seconds: number, startMs?: number) => {
   }
 }
 
-// The clip cut down to its moment when the edits ask for it; otherwise the clip as it is.
+// The clip as a single-clip template plays it: cut down to its moment and opened on it when the edits ask for each; otherwise the clip as it is.
 const editedClip = async (
   clip: string,
   edits: Edits | undefined,
@@ -272,13 +276,26 @@ const editedClip = async (
   // False keeps every cut at the whole frame, for a template that cuts a fixed box out of it.
   zoom = true,
 ) => {
-  if (!edits?.cuts) return clip
-  log?.("Cutting the clip")
-  const plan = await planClip(clip)
-  const cuts = zoom ? plan.cuts : plan.cuts.map((cut) => ({ ...cut, zoom: 1 }))
-  const output = join(work, "edited.mp4")
-  await ffmpeg(editArgs({ clip, cuts, output, ...(await probeSize(clip)) }), signal)
-  return output
+  if (!edits?.cuts && !edits?.coldOpen) return clip
+  let source = clip
+  let peakMs: number
+  if (edits.cuts) {
+    log?.("Cutting the clip")
+    const plan = await planClip(clip)
+    const cuts = zoom ? plan.cuts : plan.cuts.map((cut) => ({ ...cut, zoom: 1 }))
+    source = join(work, "edited.mp4")
+    const size = await probeSize(clip)
+    await ffmpeg(editArgs({ clip, cuts, output: source, ...size }), signal)
+    peakMs = plan.peakMs
+  } else {
+    peakMs = (await findMoment(clip)).peakMs
+  }
+  const plan = edits.coldOpen ? planColdOpen(await probeDurationMs(source), peakMs) : null
+  if (!plan) return source
+  log?.("Opening on the moment")
+  const opened = join(work, "opened.mp4")
+  await ffmpeg(coldOpenArgs({ clip: source, output: opened, plan }), signal)
+  return opened
 }
 
 const needsFinish = (edits?: Edits) =>

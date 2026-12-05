@@ -34,7 +34,7 @@ export const queueHypedShort = async (
   const job: ShortJob = {
     clipIds: [owner.clipId],
     createdAt: now,
-    edits: ["captions", "cuts", "voiceover"],
+    edits: ["captions", "coldOpen", "cuts", "voiceover"],
     entryCount: 1,
     error: null,
     finishedAt: null,
@@ -50,6 +50,7 @@ export const queueHypedShort = async (
   enqueueShort(job, {
     edits: {
       captions: true,
+      coldOpen: true,
       cuts: true,
       voiceover: {
         lines: () => writeVoiceover(owner.userId, [owner.clipId], title, "full"),

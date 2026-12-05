@@ -23,6 +23,7 @@ export type ShortPlan = {
   background?: string
   edits?: {
     captions: boolean
+    coldOpen: boolean
     cuts: boolean
     // The lines are fetched when the render starts, since writing them can take Claude a while.
     voiceover: { lines: () => Promise<{ intro: string; outro: string }>; voice: VoiceId } | null
@@ -120,7 +121,7 @@ const finish = (job: ShortJob, status: "canceled" | "done" | "failed", error: st
 // The edits for the engine, with the voiceover's lines written now if they were left to be.
 const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | undefined> => {
   if (!plan.edits) return undefined
-  const { captions, cuts, voiceover } = plan.edits
+  const { captions, coldOpen, cuts, voiceover } = plan.edits
   let lines = null
   if (voiceover) {
     job.progress = "Writing the voiceover"
@@ -128,6 +129,7 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
   }
   return {
     captions,
+    coldOpen,
     cuts,
     modelsDir: modelsDir(),
     voiceover:
