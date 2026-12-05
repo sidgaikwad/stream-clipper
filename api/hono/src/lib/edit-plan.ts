@@ -80,7 +80,7 @@ export type PlanClip = {
   chat: string[]
   durationMs: number
   id: string
-  // Seconds into the clip where the moment is, from the spike that cut it.
+  // Seconds into the clip where chat took off, or where the spike that cut it opened when the burst cannot be found.
   momentSeconds: number | null
   platform: "kick" | "twitch" | "youtube"
   reviewReason: string | null
@@ -108,7 +108,7 @@ export type SuggestionClip = {
   platform: PlanClip["platform"]
   reviewScore: number | null
   reviewTitle: string | null
-  // Where this clip's part starts, in whole seconds into the clip; null starts it 2 seconds before its moment, found when it renders.
+  // Where this clip's part starts, in whole seconds into the clip. A plan leaves it null: each part starts a few seconds before its moment, found when it renders from its chat and loudness, which a guess from the words alone did worse than. Picked by hand in the editor.
   startSeconds: number | null
 }
 
@@ -139,7 +139,7 @@ export type EditPlan = {
 }
 
 type AnswerSuggestion = {
-  clips: { clip: string; startSeconds: number }[]
+  clips: { clip: string }[]
   hook: string
   kind: string
   reason: string
@@ -178,8 +178,8 @@ export const planSchema = (templates: readonly ShortTemplate[]) => ({
           clips: {
             items: {
               additionalProperties: false,
-              properties: { clip: { type: "string" }, startSeconds: { type: "number" } },
-              required: ["clip", "startSeconds"],
+              properties: { clip: { type: "string" } },
+              required: ["clip"],
               type: "object",
             },
             type: "array",
@@ -297,7 +297,7 @@ export const planPrompt = (
     "When none of them fits the shape well, use the closest and say in templateNote what template would suit better; otherwise templateNote is an empty string.",
     "",
     "For each Short give:",
-    "- clips: the clips in the order the template takes them, each by its name (c1, c2...) with startSeconds, where its part should start: about 2 seconds before what happens, judged by the transcript and the moment, or -1 to start 2 seconds before the moment chat went off. A countdown part plays about 8 seconds.",
+    "- clips: the clips in the order the template takes them, each by its name (c1, c2...). Each part is cut around its moment on its own, from when chat went off and how loud it got, so pick clips by what happens in them. A countdown part plays about 8 seconds.",
     `- title: under 70 characters, punchy and specific, the streamer's name in it when it fits.`,
     `- hook: the text on screen over the first 2 seconds, at most ${MAX_HOOK_WORDS} words, that makes someone stay.`,
     `- voiceoverIntro and voiceoverOutro: what an AI voice reads over the start and the end, at most ${MAX_LINE_WORDS} words each, casual spoken English; voiceoverOutro may be empty.`,
@@ -337,20 +337,14 @@ const fitText = (text: unknown, max: number) => {
 const fitWords = (text: unknown, words: number, max: number) =>
   fitText(oneLine(text).split(" ").slice(0, words).join(" "), max).replace(/[,;:\s-]+$/, "")
 
-// Whole seconds, inside the clip, with a few left to play.
-export const fitStart = (seconds: number, durationMs: number) => {
-  const last = Math.max(0, Math.floor(durationMs / 1000) - 3)
-  return Number.isFinite(seconds) ? Math.min(Math.max(0, Math.round(seconds)), last) : 0
-}
-
-const asSuggestionClip = (clip: PlanClip, startSeconds: number | null): SuggestionClip => ({
+const asSuggestionClip = (clip: PlanClip): SuggestionClip => ({
   channelName: clip.channelName,
   clipId: clip.id,
   durationMs: clip.durationMs,
   platform: clip.platform,
   reviewScore: clip.reviewScore,
   reviewTitle: clip.reviewTitle,
-  startSeconds: startSeconds === null ? null : fitStart(startSeconds, clip.durationMs),
+  startSeconds: null,
 })
 
 // The template a suggestion can render with: one clip goes on a one-clip template, several on a story when they tell one or a countdown otherwise, and split needs background footage. Clips past the template's limit are dropped after.
@@ -403,11 +397,7 @@ export const finishPlan = (
     for (const [index, item] of (Array.isArray(raw.clips) ? raw.clips : []).entries()) {
       const clip = byAlias.get(String(item?.clip ?? "").trim())
       if (!clip || picked.some((entry) => entry.clip.clipId === clip.id)) continue
-      const start = Number(item.startSeconds)
-      picked.push({
-        clip: asSuggestionClip(clip, Number.isFinite(start) && start >= 0 ? start : null),
-        place: say(places[index]),
-      })
+      picked.push({ clip: asSuggestionClip(clip), place: say(places[index]) })
     }
     if (!picked.length) continue
     if (kind === "story") inOrder(picked, clips)
@@ -510,7 +500,7 @@ export const basicPlan = (
     seen.add(keyOf(full))
     suggestions.push(full)
   }
-  const entries = (group: PlanClip[]) => group.map((clip) => asSuggestionClip(clip, null))
+  const entries = (group: PlanClip[]) => group.map((clip) => asSuggestionClip(clip))
   const placeLines = (group: PlanClip[]) =>
     group.map((clip, index) => speakable(`Number ${index + 1}, ${streamerName(clip.channelName)}.`))
 

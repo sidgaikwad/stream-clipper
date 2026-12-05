@@ -79,13 +79,13 @@ export const watch = (options: WatchOptions) => {
 
   const onMessage = (message: ChatMessage) => {
     chat.push(message)
-    chatDetector.add(message.at)
+    chatDetector.add(message.at, message.text)
   }
   const stopChat = useAudio
     ? () => {}
     : source.platform === "youtube"
       ? connectYoutubeChat(url, join(root, ".chat"), onMessage)
-      : connectTwitchChat(source.channel, onMessage)
+      : connectTwitchChat(source.channel, onMessage, (at) => chatDetector.raid(at))
 
   const makeClip = async (spike: Spike) => {
     const from = spike.at - preRollMs

@@ -30,12 +30,30 @@ const isWord = (value: unknown): value is Word => {
   )
 }
 
-// The words of a saved transcript, or null for a file that is not one, so a broken file is made again rather than trusted.
+// Whisper, given game sound or music with no one talking, can write one sentence over and over. Runs of this many words are compared, and a transcript of at least LOOP_MIN_WORDS words whose runs are mostly repeats is that loop, not speech.
+const LOOP_RUN = 4
+const LOOP_MIN_WORDS = 16
+const LOOP_REPEAT_SHARE = 0.5
+
+export const isLooped = (words: Pick<Word, "text">[]) => {
+  const tokens = words
+    .map((word) => word.text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""))
+    .filter(Boolean)
+  if (tokens.length < LOOP_MIN_WORDS) return false
+  const runs = tokens.length - LOOP_RUN + 1
+  const distinct = new Set(
+    Array.from({ length: runs }, (_, index) => tokens.slice(index, index + LOOP_RUN).join(" ")),
+  )
+  return 1 - distinct.size / runs > LOOP_REPEAT_SHARE
+}
+
+// The words of a saved transcript, or null for a file that is not one, so a broken file is made again rather than trusted. A loop Whisper wrote over sound with no speech reads as no words.
 export const restoredTranscript = (value: unknown): Word[] | null => {
   if (typeof value !== "object" || value === null) return null
   const words = (value as Partial<SavedTranscript>).words
   if (!Array.isArray(words)) return null
-  return words.filter(isWord).map(({ endMs, startMs, text }) => ({ endMs, startMs, text }))
+  const kept = words.filter(isWord).map(({ endMs, startMs, text }) => ({ endMs, startMs, text }))
+  return isLooped(kept) ? [] : kept
 }
 
 // A tool missing from this machine or the model failing to download, as opposed to one clip Whisper could not read: no other clip would do better, so the queue pauses instead of failing each one.

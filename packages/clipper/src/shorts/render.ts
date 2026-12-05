@@ -16,11 +16,11 @@ import { coldOpenLengthMs, planColdOpen } from "@/shorts/cold-open"
 import {
   cutsLength,
   findPeak,
+  momentAnchor,
   planCuts,
   planCutsToLength,
   planLength,
   planPart,
-  spikeOffset,
 } from "@/shorts/cuts"
 import { defaultFollowOptions, findFaces, followFace } from "@/shorts/faces"
 import {
@@ -243,12 +243,10 @@ const withWork = async <T>(output: string, run: (work: string) => Promise<T>) =>
   }
 }
 
-// The clipper saves 30 seconds before a spike, which is where a clip without its notes is taken to peak.
-const DEFAULT_SPIKE_MS = 30_000
 // Loudness is read in half seconds to find gaps worth cutting.
 const GAP_WINDOW_MS = 500
 
-// A clip's moment, found from the spike in the notes saved beside it and the clip's loudness.
+// A clip's moment: the loudest second around when chat took off, read from the notes saved beside it and the clip's loudness.
 export const findMoment = async (clip: string) => {
   const durationMs = await probeDurationMs(clip)
   const loudness = await measureLoudness(clip, 0, GAP_WINDOW_MS)
@@ -256,8 +254,8 @@ export const findMoment = async (clip: string) => {
   const meta = (await notes.exists())
     ? ((await notes.json().catch(() => null)) as ClipMeta | null)
     : null
-  const spikeMs = meta?.spike ? spikeOffset(meta) : Math.min(DEFAULT_SPIKE_MS, durationMs / 2)
-  return { durationMs, loudness, peakMs: findPeak(loudness, spikeMs, durationMs) }
+  const { anchorMs, search } = momentAnchor(meta, durationMs)
+  return { durationMs, loudness, peakMs: findPeak(loudness, anchorMs, durationMs, search) }
 }
 
 // The edit of a clip, cut around its moment.
@@ -266,8 +264,8 @@ export const planClip = async (clip: string) => {
   return planCuts(durationMs, loudness, peakMs)
 }
 
-// A countdown place opens this long before its moment, so the moment lands in its first seconds and the reaction fills the rest.
-export const ENTRY_LEAD_MS = 2_000
+// A countdown place opens this long before its moment: enough of the play leading up to it to follow, a clutch or a setup line, with the moment and the reaction filling the rest.
+export const ENTRY_LEAD_MS = 4_000
 
 // Where a countdown place starts in its clip when none was picked: a moment before the peak, moved earlier when the clip ends too soon to fill the place.
 export const entryStartMs = (peakMs: number, lengthMs: number, durationMs: number) =>

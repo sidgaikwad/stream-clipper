@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  isLooped,
   isMachineProblem,
   keysToQueue,
   restoredTranscript,
@@ -84,5 +85,32 @@ describe("keysToQueue", () => {
     expect(
       keysToQueue(["a", "b", "c", "d"], { failed: new Set(["c"]), queued: ["a"], running: "b" }),
     ).toEqual(["d"])
+  })
+})
+
+describe("isLooped", () => {
+  const words = (text: string) =>
+    text
+      .split(" ")
+      .map((word, index) => ({ endMs: index * 300 + 250, startMs: index * 300, text: ` ${word}` }))
+
+  test("knows the one sentence Whisper writes over and over on game sound", () => {
+    const loop = Array.from(
+      { length: 8 },
+      () => "I thought this game was pretty open for the other one.",
+    ).join(" ")
+    expect(isLooped(words(loop))).toBe(true)
+    expect(restoredTranscript({ words: words(loop) })).toEqual([])
+  })
+
+  test("keeps real speech, repeated exclamations and all", () => {
+    const speech =
+      "They're smoking for a hit? Oh, I suck. Thirty seconds left. Oh, she has all of them. Oh, I'm getting ready. Oh, my God. The tracking was crazy. Oh, my God. Oh, my God. Oh, thank you. She can jump like that. Oh, no. Oh, no. Oh, no."
+    expect(isLooped(words(speech))).toBe(false)
+    expect(restoredTranscript({ words: words(speech) })).toHaveLength(speech.split(" ").length)
+  })
+
+  test("leaves a short line alone however it repeats", () => {
+    expect(isLooped(words("no no no no no no no no"))).toBe(false)
   })
 })
