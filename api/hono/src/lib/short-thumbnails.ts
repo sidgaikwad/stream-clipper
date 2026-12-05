@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/error"
 import { whyNoAi } from "@/lib/short-copy"
 import { findShort, loadEngine, saveShort, shortThumbnail } from "@/lib/short-runner"
 import { THUMBNAIL_LAYOUTS, type ShortJob, type ShortThumbnails } from "@/lib/shorts"
-import { viralStoryOfClip } from "@/lib/viral-runner"
+import { viralStoryOfClip } from "@/lib/viral-files"
 
 declare global {
   var thumbnailsMaking: Set<string> | undefined

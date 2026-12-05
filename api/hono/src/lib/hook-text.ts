@@ -1,4 +1,10 @@
-import { streamerName, type CopyClip } from "@/lib/publish-copy"
+import {
+  clipNotes,
+  isNonAnswer,
+  NO_META_RULE,
+  streamerName,
+  type CopyClip,
+} from "@/lib/publish-copy"
 
 // The big text over a Short's first two seconds: short enough to read at a glance before the thumb moves on.
 export const MIN_HOOK_WORDS = 3
@@ -44,7 +50,8 @@ export const hookTextPrompt = (
   [
     "You write the hook text for a YouTube Short made from livestream clips: big words drawn on screen over the first two seconds, before the moment happens.",
     `Write ${MIN_HOOK_WORDS} to ${MAX_HOOK_WORDS} words that make a scroller stop and stay: tease what is coming, raise a question, or promise a reaction, without giving the moment away.`,
-    "Never invent what happened: work only from the notes and the chat below. No emojis, hashtags, quotes or names of the platform. It is read, not spoken, so it can be punchy.",
+    "Never invent what happened: work only from what is given about the clips below. No emojis, hashtags, quotes or names of the platform. It is read, not spoken, so it can be punchy.",
+    NO_META_RULE,
     ...(examples.length
       ? [
           "",
@@ -60,9 +67,7 @@ export const hookTextPrompt = (
     ...clips.flatMap((clip, index) => [
       "",
       `Clip ${index + 1}: ${streamerName(clip.channelName)}.`,
-      clip.reviewTitle ? `Rated title: ${clip.reviewTitle}` : "",
-      clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
-      clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
+      ...clipNotes(clip),
     ]),
     "",
     `Answer with one hook in text: ${MIN_HOOK_WORDS} to ${MAX_HOOK_WORDS} words on one line, and nothing else. No options, no list, no label, no explanation.`,
@@ -92,8 +97,9 @@ export const hookWords = (text: string) => {
 
 const LIST_MARK = /^\s*(\d+[.)]|[-*•])\s+/
 
-// Claude's answer as drawn, or nothing when it does not work as a hook. An answer that lists options or explains itself anyway gives its first line that fits the word limits on its own.
+// Claude's answer as drawn, or nothing when it does not work as a hook: one about the prompt instead of for the viewer, or too short. An answer that lists options or explains itself anyway gives its first line that fits the word limits on its own.
 export const finishHookText = (answer: { text: string }) => {
+  if (isNonAnswer(answer.text)) return ""
   const lines = answer.text.split(/\n+/).filter((line) => line.trim())
   if (lines.length === 1) {
     const text = hookWords(lines[0]!)

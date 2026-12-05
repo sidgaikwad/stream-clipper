@@ -1,12 +1,55 @@
 // The title, description and tags offered when a Short is published: written by Claude when it is signed in, put together from the clips otherwise.
 
+import type { ViralStory } from "@packages/clipper"
+
+// What a breakdown found in a clip added from Viral clips, which has no AI notes or chat of its own.
+export type ClipStory = Pick<ViralStory, "hook" | "payoff" | "setup" | "transcript" | "whyItWorked">
+
 export type CopyClip = {
   channelName: string
   chat: string[]
   platform: "kick" | "twitch" | "youtube"
   reviewReason: string | null
   reviewTitle: string | null
+  story?: ClipStory | null
 }
+
+// Enough of what is said for Claude to hear the clip's voice, without crowding out the rest.
+const MAX_SPOKEN_CHARS = 800
+
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
+
+// What a prompt says about one clip: its title, why it was clipped and its chat, and for a clip added from Viral clips, what its breakdown found. Empty lines are dropped by the prompt.
+export const clipNotes = (clip: CopyClip): string[] => {
+  const { story } = clip
+  return [
+    clip.reviewTitle ? `${story ? "Title" : "Rated title"}: ${clip.reviewTitle}` : "",
+    clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
+    clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
+    ...(story
+      ? [
+          "It went viral. What a breakdown of it found:",
+          story.hook.trim() ? `- What hooks viewers: ${oneLine(story.hook)}` : "",
+          story.setup.trim() ? `- The setup: ${oneLine(story.setup)}` : "",
+          story.payoff.trim() ? `- The payoff: ${oneLine(story.payoff)}` : "",
+          story.whyItWorked.trim() ? `- Why it worked: ${oneLine(story.whyItWorked)}` : "",
+          story.transcript.trim()
+            ? `- What is said: ${oneLine(story.transcript).slice(0, MAX_SPOKEN_CHARS)}`
+            : "",
+        ]
+      : []),
+  ]
+}
+
+// Said in every prompt that writes for viewers: with little to go on, Claude otherwise writes about the prompt instead.
+export const NO_META_RULE =
+  "There is always enough to write from: the streamer's name and the title at least. Never write about missing notes, chat or details."
+
+// An answer about the prompt instead of for the viewer, which Claude gives when it thinks it was told too little ("Unable to complete missing livestream notes", "Waiting for clip details to write voiceover", "I need the livestream notes and").
+const NON_ANSWER =
+  /\b(unable to|cannot (write|complete|determine|tell)|can't (write|complete|determine|tell)|insufficient|not enough (info|information|context|details|notes)|waiting for (the )?(clip|more|details|notes|information|context|input)|(missing|need|needs|provide|share) (the |more |some )?(\w+ )?(notes|details|information|info|context|chat))\b/i
+
+export const isNonAnswer = (text: string) => NON_ANSWER.test(text)
 
 export type PublishCopy = {
   description: string
@@ -147,7 +190,8 @@ export type ClaudeCopy = { description: string; hashtags: string[]; tags: string
 export const copyPrompt = (title: string, template: string, clips: CopyClip[]) =>
   [
     "You write the title, description and tags for a YouTube Short made from livestream clips.",
-    "The goal is reach: a curious scroller should stop, and search should find it. Never invent what happened: work only from the clips, their notes and their chat below.",
+    "The goal is reach: a curious scroller should stop, and search should find it. Never invent what happened: work only from what is given about the clips below.",
+    NO_META_RULE,
     `Title: under 70 characters, punchy, specific to what happens, the main streamer's name in it when it fits, no clickbait lies, no angle brackets, and end it with " #shorts".`,
     "Description: two or three short lines in plain English that hook and say what happens. Do not add links or credits; they are added after you.",
     "Hashtags: 3 to 5 without the # sign, the most searched first (streamer names, the game or topic, a broad one).",
@@ -157,9 +201,7 @@ export const copyPrompt = (title: string, template: string, clips: CopyClip[]) =
     ...clips.flatMap((clip, index) => [
       "",
       `Clip ${index + 1}: ${streamerName(clip.channelName)} on ${PLATFORM_NAMES[clip.platform]}.`,
-      clip.reviewTitle ? `Rated title: ${clip.reviewTitle}` : "",
-      clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
-      clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
+      ...clipNotes(clip),
     ]),
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")

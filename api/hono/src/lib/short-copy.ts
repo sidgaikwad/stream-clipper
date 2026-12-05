@@ -8,6 +8,7 @@ import { and, eq, inArray } from "drizzle-orm"
 import { clipPath } from "@/lib/clips"
 import { chatSample, type CopyClip } from "@/lib/publish-copy"
 import type { ShortTemplate } from "@/lib/shorts"
+import { viralStoryOfClip } from "@/lib/viral-files"
 import { errorSummary } from "@/lib/vods"
 import {
   basicVoiceover,
@@ -19,7 +20,7 @@ import {
   type VoiceoverLines,
 } from "@/lib/voiceover"
 
-// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video. A clip removed since is left out.
+// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video, or for a clip added from Viral clips, which has neither, its breakdown. A clip removed since is left out.
 export const copyClips = async (userId: string, clipIds: string[]): Promise<CopyClip[]> => {
   if (!clipIds.length) return []
   const rows = await db
@@ -30,6 +31,7 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
       platform: clip.platform,
       reviewReason: clip.reviewReason,
       reviewTitle: clip.reviewTitle,
+      signal: clip.signal,
     })
     .from(clip)
     .where(and(eq(clip.userId, userId), inArray(clip.id, clipIds)))
@@ -51,6 +53,7 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
       platform: row.platform,
       reviewReason: row.reviewReason,
       reviewTitle: row.reviewTitle,
+      story: row.signal === "viral" ? await viralStoryOfClip(row.fileKey) : null,
     })
   }
   return clips

@@ -1,4 +1,10 @@
-import { streamerName, type CopyClip } from "@/lib/publish-copy"
+import {
+  clipNotes,
+  isNonAnswer,
+  NO_META_RULE,
+  streamerName,
+  type CopyClip,
+} from "@/lib/publish-copy"
 import { isCountdown, type ShortTemplate } from "@/lib/shorts"
 
 // The lines an AI voice reads over a Short: a hook over the start, on a countdown or a story a line as each clip starts, on a versus a line for each side, and a line to close on after the moment.
@@ -82,15 +88,14 @@ export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: C
         ]
       : []),
     "outro: a short reaction read over the last seconds, after the moment, or an empty string if the clip says it all.",
-    "Never invent what happened: work only from the notes and the chat below. No emojis, hashtags, quotes or stage directions, and nothing a voice cannot read aloud.",
+    "Never invent what happened: work only from what is given about the clips below. No emojis, hashtags, quotes or stage directions, and nothing a voice cannot read aloud.",
+    NO_META_RULE,
     "",
     `The Short is a "${template}" titled "${title.trim() ? title.trim() : "untitled"}" with ${clips.length} ${clips.length === 1 ? "clip" : "clips"}${countdown ? ", first place first" : story ? ", in the order they play" : versus ? ", the top first" : ""}:`,
     ...clips.flatMap((clip, index) => [
       "",
       `${countdown ? `#${index + 1}` : versus ? (index === 0 ? "Top" : "Bottom") : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
-      clip.reviewTitle ? `Rated title: ${clip.reviewTitle}` : "",
-      clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
-      clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
+      ...clipNotes(clip),
     ]),
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
@@ -116,17 +121,20 @@ export const speakable = (text: string) => readable(text, MAX_LINE_WORDS)
 // A place's line a voice can read, held to the shorter place limit.
 export const speakablePlace = (text: string) => readable(text, MAX_PLACE_WORDS)
 
-// Claude's answer made readable, each clip's line found by its number in `numbers`; a clip it left out or left empty gets its plain line from `basicPlaces`, so every voiced clip has one.
+// A line Claude wrote about the prompt instead of for the viewer is no line at all.
+const usable = (line: string) => (isNonAnswer(line) ? "" : line)
+
+// Claude's answer made readable, each clip's line found by its number in `numbers`; a clip it left out or left empty gets its plain line from `basicPlaces`, so every voiced clip has one. A line about missing notes or details is dropped.
 export const finishVoiceover = (
   answer: VoiceoverAnswer,
   basicPlaces: string[],
   numbers: number[],
 ): VoiceoverLines => ({
-  intro: speakable(answer.intro),
-  outro: speakable(answer.outro),
+  intro: speakable(usable(answer.intro)),
+  outro: speakable(usable(answer.outro)),
   places: numbers.map((number, index) => {
     const written = answer.places?.find((entry) => entry.place === number)?.line ?? ""
-    return speakablePlace(written) || (basicPlaces[index] ?? "")
+    return speakablePlace(usable(written)) || (basicPlaces[index] ?? "")
   }),
 })
 

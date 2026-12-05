@@ -32,7 +32,7 @@ export const writeHookText = async (
       { thinking: false },
     )
     const text = finishHookText(answer)
-    if (!text) throw new Error("Claude answered with too few words")
+    if (!text) throw new Error("Claude gave no hook that works")
     return { reason: null, source: "ai", text }
   } catch (error) {
     return {

@@ -44,6 +44,31 @@ describe("hookExamples", () => {
 })
 
 describe("hookTextPrompt", () => {
+  test("gives a viral copy's breakdown in place of the notes and chat it lacks", () => {
+    const prompt = hookTextPrompt(
+      "",
+      "full",
+      [
+        clip({
+          chat: [],
+          reviewReason: null,
+          reviewTitle: "Gets A Job at KFC!",
+          story: {
+            hook: "First time making fried chicken, let's go!",
+            payoff: "He reveals the finished chicken.",
+            setup: "He fumbles a KFC order.",
+            transcript: "",
+            whyItWorked: "Confidence meets chaos.",
+          },
+        }),
+      ],
+      [],
+    )
+    expect(prompt).toContain("Title: Gets A Job at KFC!")
+    expect(prompt).toContain("- The setup: He fumbles a KFC order.")
+    expect(prompt).toContain("Never write about missing notes, chat or details.")
+  })
+
   test("asks for a few words from the clips' notes and chat", () => {
     const prompt = hookTextPrompt("He did not see that", "full", [clip()], [])
     expect(prompt).toContain("3 to 6 words")
@@ -80,6 +105,10 @@ describe("hookWords", () => {
 })
 
 describe("finishHookText", () => {
+  test("drops an answer about missing notes, so the plain hook is used instead", () => {
+    expect(finishHookText({ text: "Unable to complete missing livestream notes" })).toBe("")
+  })
+
   test("keeps an answer of a few words", () => {
     expect(finishHookText({ text: "Nobody saw this coming" })).toBe("Nobody saw this coming")
   })
