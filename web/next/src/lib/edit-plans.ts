@@ -64,6 +64,8 @@ export type ShortDraft = {
   hook: string
   intro: string
   outro: string
+  // A line per clip, in the clips' order, read as each starts.
+  places: string[]
   template: ShortTemplateId
   title: string
   voiceover: boolean
@@ -89,8 +91,13 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
     hook: suggestion.hook,
     intro: suggestion.voiceover.intro,
     outro: suggestion.voiceover.outro,
+    places: suggestion.voiceover.places,
     template,
     title: suggestion.title,
-    voiceover: Boolean(suggestion.voiceover.intro || suggestion.voiceover.outro),
+    voiceover: Boolean(
+      suggestion.voiceover.intro ||
+      suggestion.voiceover.outro ||
+      suggestion.voiceover.places.some(Boolean),
+    ),
   }
 }

@@ -140,6 +140,15 @@ describe("draftFrom", () => {
     expect(draftFrom(suggestion()).hook).toBe("He had one HP")
   })
 
+  test("carries a countdown's line per clip into the editor, in the clips' order", () => {
+    const places = ["And number one, pixelpete.", "Number two, novaqueen."]
+    const draft = draftFrom(
+      suggestion({ template: "float", voiceover: { intro: "", outro: "", places } }),
+    )
+    expect(draft.places).toEqual(places)
+    expect(draft.voiceover).toBe(true)
+  })
+
   test("captions always, fast cuts wherever the template takes them", () => {
     expect(draftFrom(suggestion())).toMatchObject({ captions: true, cuts: true })
     expect(draftFrom(suggestion({ template: "float" }))).toMatchObject({

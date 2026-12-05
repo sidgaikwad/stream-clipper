@@ -58,11 +58,13 @@ import {
   DEFAULT_VOICE,
   draftProblem,
   moveEntry,
+  placeLines,
   SHORT_TEMPLATES,
   suggestedTitle,
   templateOf,
   VOICE_OPTIONS,
   type FacecamBox,
+  voicedPlaces,
   type ShortTemplateId,
   type VoiceId,
 } from "@/lib/shorts"
@@ -273,7 +275,7 @@ function EntryRow({
 // Where the editor starts: blank, filled in from a suggestion, or blank because the suggestion asked for is gone.
 type Start = { draft: ShortDraft; suggestion: EditSuggestion } | { missing: true } | null
 
-// What a suggestion opened in the editor says that the editor has no field for yet: the hook on screen, the thumbnail text and a voice line per clip.
+// What a suggestion opened in the editor says that the editor has no field for yet: the hook on screen, the thumbnail text and, outside a countdown, a voice line per clip.
 function SuggestionNote({ start }: { start: Start }) {
   if (!start) return null
   if ("missing" in start) {
@@ -288,7 +290,9 @@ function SuggestionNote({ start }: { start: Start }) {
     )
   }
   const { suggestion } = start
-  const places = suggestion.voiceover.places.filter(Boolean)
+  // A countdown's lines fill the editor's own fields; other templates do not read a line per clip yet.
+  const countdown = templateOf(suggestion.template as ShortTemplateId).countdown
+  const places = countdown ? [] : suggestion.voiceover.places.filter(Boolean)
   return (
     <Alert className="mb-8">
       <AlertTitle>Filled in from a suggestion</AlertTitle>
@@ -345,6 +349,8 @@ function Editor({ start }: { start: Start }) {
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
   const [intro, setIntro] = React.useState(draft ? draft.intro : "")
   const [outro, setOutro] = React.useState(draft ? draft.outro : "")
+  // A line for each place of a countdown, first place first; kept by place, so reordering the clips keeps "number two" on second place.
+  const [places, setPlaces] = React.useState<string[]>(draft ? draft.places : [])
   const [writtenBy, setWrittenBy] = React.useState<string | null>(
     draft?.voiceover ? "From the suggestion. Edit it as you like." : null,
   )
@@ -381,6 +387,7 @@ function Editor({ start }: { start: Start }) {
     { background, entryCount: used.length, facecam: facecam !== null, template, title },
     footage,
   )
+  const voiced = voicedPlaces(template, used.length)
 
   // Until the title is typed by hand it follows the template and the number of clips.
   const follow = (nextTemplate: ShortTemplateId, count: number) => {
@@ -411,7 +418,12 @@ function Editor({ start }: { start: Start }) {
               cuts: cuts && format.cuts,
               hookText: hook ? { text: hookText.trim() } : undefined,
               voiceover: voiceover
-                ? { intro: intro.trim(), outro: outro.trim(), voice }
+                ? {
+                    intro: intro.trim(),
+                    outro: outro.trim(),
+                    places: placeLines(places, voiced),
+                    voice,
+                  }
                 : undefined,
             },
             secondsPerEntry: seconds,
@@ -465,6 +477,7 @@ function Editor({ start }: { start: Start }) {
     onSuccess: (written) => {
       setIntro(written.intro)
       setOutro(written.outro)
+      setPlaces(written.places)
       setWrittenBy(
         written.source === "ai"
           ? "Written by Claude from the clips and their chat. Edit it as you like."
@@ -781,8 +794,9 @@ function Editor({ start }: { start: Start }) {
             <FieldContent>
               <FieldLabel htmlFor="edit-voiceover">AI voiceover</FieldLabel>
               <FieldDescription>
-                A voice reads a hook over the start and a line to close on, with the clip&apos;s own
-                sound turned down under it. Kokoro speaks it on this machine.
+                A voice reads a hook over the start, a line as each place of a countdown starts, and
+                a line to close on, with the clip&apos;s own sound turned down under it. Kokoro
+                speaks it on this machine.
               </FieldDescription>
             </FieldContent>
             <Switch id="edit-voiceover" checked={voiceover} onCheckedChange={setVoiceover} />
@@ -804,7 +818,9 @@ function Editor({ start }: { start: Start }) {
                 </NativeSelect>
               </Field>
               <Field>
-                <FieldLabel htmlFor="voiceover-intro">Opening line</FieldLabel>
+                <FieldLabel htmlFor="voiceover-intro">
+                  {voiced.length ? `Opening line, over #${used.length}` : "Opening line"}
+                </FieldLabel>
                 <Input
                   id="voiceover-intro"
                   maxLength={160}
@@ -813,6 +829,28 @@ function Editor({ start }: { start: Start }) {
                   onChange={(event) => setIntro(event.target.value)}
                 />
               </Field>
+              {voiced.toReversed().map((place) => (
+                <Field key={place}>
+                  <FieldLabel htmlFor={`voiceover-place-${place}`}>
+                    Line as #{place} starts
+                  </FieldLabel>
+                  <Input
+                    id={`voiceover-place-${place}`}
+                    maxLength={128}
+                    placeholder={
+                      place === 1
+                        ? "And number one, chat broke."
+                        : `Number ${place}, this one gets worse.`
+                    }
+                    value={places[place - 1] ?? ""}
+                    onChange={(event) => {
+                      const next = [...places]
+                      next[place - 1] = event.target.value
+                      setPlaces(Array.from(next, (line) => line ?? ""))
+                    }}
+                  />
+                </Field>
+              ))}
               <Field>
                 <FieldLabel htmlFor="voiceover-outro">Closing line (optional)</FieldLabel>
                 <Input
@@ -825,7 +863,9 @@ function Editor({ start }: { start: Start }) {
                 <FieldDescription>
                   {writtenBy
                     ? writtenBy
-                    : "Keep each line to about 10 words. Leave both empty and they are written when the Short renders."}
+                    : voiced.length
+                      ? "Keep each line to about 10 words, 8 for a place. Leave them all empty and they are written when the Short renders."
+                      : "Keep each line to about 10 words. Leave both empty and they are written when the Short renders."}
                 </FieldDescription>
               </Field>
               <div>
