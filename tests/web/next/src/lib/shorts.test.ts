@@ -7,7 +7,9 @@ import {
   facecamFor,
   facecamNote,
   isFacecamBox,
+  linesByClip,
   moveEntry,
+  openingLabel,
   placeLines,
   SHORT_TEMPLATES,
   shortOrders,
@@ -16,6 +18,7 @@ import {
   thumbnailLine,
   thumbnailUrl,
   toShortOrder,
+  voiceFields,
   voicedPlaces,
 } from "../../../../../web/next/src/lib/shorts"
 
@@ -197,9 +200,39 @@ describe("voicedPlaces", () => {
     expect(voicedPlaces("top", 2)).toEqual([1])
   })
 
-  test("voices nothing on a one-clip template or a countdown still short of clips", () => {
+  test("voices every part of a story but the first, which plays first", () => {
+    expect(voicedPlaces("story", 3)).toEqual([2, 3])
+  })
+
+  test("voices nothing on a one-clip template, a versus or a list still short of clips", () => {
     expect(voicedPlaces("full", 1)).toEqual([])
     expect(voicedPlaces("float", 1)).toEqual([])
+    expect(voicedPlaces("story", 1)).toEqual([])
+    expect(voicedPlaces("versus", 2)).toEqual([])
+  })
+})
+
+describe("voiceFields", () => {
+  test("lists a countdown's lines in the order heard, up to first place", () => {
+    expect(voiceFields("float", 3).map((field) => [field.number, field.label])).toEqual([
+      [2, "Line as #2 starts"],
+      [1, "Line as #1 starts"],
+    ])
+  })
+
+  test("lists a story's lines from its second part on", () => {
+    expect(voiceFields("story", 3).map((field) => [field.number, field.label])).toEqual([
+      [2, "Line as clip 2 starts"],
+      [3, "Line as clip 3 starts"],
+    ])
+  })
+})
+
+describe("openingLabel", () => {
+  test("names the clip the opening line is read over", () => {
+    expect(openingLabel("float", 3)).toBe("Opening line, over #3")
+    expect(openingLabel("story", 3)).toBe("Opening line, over clip 1")
+    expect(openingLabel("full", 1)).toBe("Opening line")
   })
 })
 
@@ -249,5 +282,21 @@ describe("facecamNote", () => {
     expect(facecamNote({ ...base, drawn: true, tracked: false })).toBe(
       "xqc is not one of your streamers, so this box is used for this Short only.",
     )
+  })
+})
+
+describe("linesByClip", () => {
+  test("puts a story's lines back from its second clip on", () => {
+    expect(linesByClip(["Then it gets worse.", "And then it fell apart."], [2, 3])).toEqual([
+      "",
+      "Then it gets worse.",
+      "And then it fell apart.",
+    ])
+  })
+
+  test("keeps a countdown's lines where they are, and sends them back unchanged", () => {
+    const lines = ["And number one.", "Number two."]
+    expect(linesByClip(lines, [1, 2])).toEqual(lines)
+    expect(placeLines(linesByClip(["b", "c"], [2, 3]), [2, 3])).toEqual(["b", "c"])
   })
 })
