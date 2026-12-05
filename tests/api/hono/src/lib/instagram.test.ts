@@ -4,8 +4,10 @@ import {
   authorizeUrl,
   captionProblem,
   containerStatus,
+  coverLink,
   createReelContainer,
   exchangeCode,
+  isPublicUrl,
   linkedAccounts,
   meta,
   publishContainer,
@@ -144,6 +146,21 @@ describe("posting a Reel", () => {
     expect(sent.get("caption")).toBe("Swarmed #reels")
   })
 
+  test("sends no cover link unless one is given", async () => {
+    const calls = fakeMeta(json({ id: "c1" }), json({ id: "c2" }))
+    await createReelContainer({ accessToken: "t", caption: "", igUserId: "ig1" })
+    expect(new URLSearchParams(calls[0]!.body).has("cover_url")).toBe(false)
+    await createReelContainer({
+      accessToken: "t",
+      caption: "",
+      coverUrl: "https://clips.example.com/api/instagram/cover/abc",
+      igUserId: "ig1",
+    })
+    const sent = new URLSearchParams(calls[1]!.body)
+    expect(sent.get("cover_url")).toBe("https://clips.example.com/api/instagram/cover/abc")
+    expect(sent.get("upload_type")).toBe("resumable")
+  })
+
   test("builds the upload address itself when Meta leaves it out", async () => {
     fakeMeta(json({ id: "c2" }))
     const container = await createReelContainer({ accessToken: "t", caption: "", igUserId: "ig1" })
@@ -188,5 +205,33 @@ describe("posting a Reel", () => {
     )
     expect(calls[1]!.url.pathname).toBe("/v27.0/ig1/media_publish")
     expect(new URLSearchParams(calls[1]!.body).get("creation_id")).toBe("c1")
+  })
+})
+
+describe("cover links", () => {
+  test("are offered only from an https address Instagram can reach", () => {
+    expect(isPublicUrl("https://clips.example.com")).toBe(true)
+    expect(isPublicUrl("https://203.0.113.7:8443")).toBe(true)
+    for (const local of [
+      "http://clips.example.com",
+      "https://localhost:4310",
+      "https://api.stream-clipper.localhost",
+      "https://studio.local",
+      "https://127.0.0.1",
+      "https://10.0.0.4",
+      "https://172.20.1.1",
+      "https://192.168.1.20",
+      "https://[::1]:4310",
+      "not a url",
+    ]) {
+      expect(isPublicUrl(local)).toBe(false)
+    }
+  })
+
+  test("point at the cover route under the API, or nowhere for a local server", () => {
+    expect(coverLink("https://clips.example.com/", "tok")).toBe(
+      "https://clips.example.com/api/instagram/cover/tok",
+    )
+    expect(coverLink("http://localhost:4310", "tok")).toBeNull()
   })
 })

@@ -5,7 +5,13 @@ import {
   exchangeCode,
   google,
   myChannel,
+  processingOf,
   refreshAccess,
+  restoredThumbnail,
+  sendThumbnailWhenProcessed,
+  setThumbnail,
+  thumbnailError,
+  thumbnailTiming,
   uploadTextProblem,
   uploadVideo,
   videoUrl,
@@ -181,5 +187,133 @@ describe("uploadVideo", () => {
       }),
     ).rejects.toThrow("Starting the upload failed (403): The request cannot be completed")
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe("thumbnails", () => {
+  const video = (processingStatus?: string, uploadStatus?: string) =>
+    json({
+      items: [
+        {
+          ...(processingStatus ? { processingDetails: { processingStatus } } : {}),
+          ...(uploadStatus ? { status: { uploadStatus } } : {}),
+        },
+      ],
+    })
+
+  test("reads how far YouTube has got from processing details, or else the upload status", async () => {
+    const calls = fakeGoogle(
+      video("processing", "uploaded"),
+      video("succeeded"),
+      video(undefined, "processed"),
+      video("terminated"),
+      video(undefined, "rejected"),
+    )
+    const check = () => processingOf({ accessToken: "at", videoId: "vid1" })
+    expect(await check()).toBe("processing")
+    expect(await check()).toBe("succeeded")
+    expect(await check()).toBe("succeeded")
+    expect(await check()).toBe("failed")
+    expect(await check()).toBe("failed")
+    const url = new URL(calls[0]!.url)
+    expect(url.searchParams.get("id")).toBe("vid1")
+    expect(url.searchParams.get("part")).toBe("processingDetails,status")
+    expect(calls[0]!.headers.get("authorization")).toBe("Bearer at")
+  })
+
+  test("sends the image itself to thumbnails.set", async () => {
+    const calls = fakeGoogle(json({ items: [] }))
+    await setThumbnail({
+      accessToken: "at",
+      image: new Blob([new Uint8Array(2048)], { type: "image/jpeg" }),
+      videoId: "vid1",
+    })
+    const url = new URL(calls[0]!.url)
+    expect(url.origin + url.pathname).toBe(
+      "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+    )
+    expect(url.searchParams.get("videoId")).toBe("vid1")
+    expect(url.searchParams.get("uploadType")).toBe("media")
+    expect(calls[0]).toMatchObject({ body: "<blob 2048>", method: "POST" })
+    expect(calls[0]!.headers.get("content-type")).toBe("image/jpeg")
+  })
+
+  describe("sendThumbnailWhenProcessed", () => {
+    const timing = { ...thumbnailTiming }
+    afterEach(() => Object.assign(thumbnailTiming, timing))
+    const image = new Blob([new Uint8Array(10)], { type: "image/jpeg" })
+
+    test("waits for YouTube to process the video, then sets the thumbnail", async () => {
+      Object.assign(thumbnailTiming, { maxWaitMs: 1_000, pollMs: 1 })
+      const calls = fakeGoogle(
+        video("processing"),
+        video("processing"),
+        video("succeeded"),
+        json({}),
+      )
+      expect(await sendThumbnailWhenProcessed({ accessToken: "at", image, videoId: "v" })).toEqual({
+        error: null,
+        status: "set",
+      })
+      expect(calls).toHaveLength(4)
+      expect(calls[3]!.url).toContain("/thumbnails/set")
+    })
+
+    test("sends it anyway once the wait runs out", async () => {
+      Object.assign(thumbnailTiming, { maxWaitMs: 0, pollMs: 1 })
+      const calls = fakeGoogle(video("processing"), json({}))
+      expect(
+        (await sendThumbnailWhenProcessed({ accessToken: "at", image, videoId: "v" })).status,
+      ).toBe("set")
+      expect(calls[1]!.url).toContain("/thumbnails/set")
+    })
+
+    test("gives up on a video YouTube could not process", async () => {
+      const calls = fakeGoogle(video("failed"))
+      expect(await sendThumbnailWhenProcessed({ accessToken: "at", image, videoId: "v" })).toEqual({
+        error: "YouTube could not process the video.",
+        status: "failed",
+      })
+      expect(calls).toHaveLength(1)
+    })
+
+    test("says what a channel needs when YouTube refuses the thumbnail", async () => {
+      fakeGoogle(
+        video("succeeded"),
+        json(
+          {
+            error: {
+              message:
+                "The authenticated user doesnt have permissions to upload and set custom video thumbnails.",
+            },
+          },
+          403,
+        ),
+      )
+      const result = await sendThumbnailWhenProcessed({ accessToken: "at", image, videoId: "v" })
+      expect(result.status).toBe("failed")
+      expect(result.error).toBe(
+        "YouTube refused it: custom thumbnails need a verified channel (youtube.com/verify), and Shorts thumbnails are not open to every channel yet.",
+      )
+    })
+  })
+
+  test("words other failures plainly", () => {
+    expect(thumbnailError(new Error("Setting the thumbnail failed (400): Invalid image."))).toBe(
+      "Setting the thumbnail failed (400): Invalid image.",
+    )
+  })
+
+  test("reads a thumbnail left waiting by a stopped server as failed, and none for an older record", () => {
+    expect(restoredThumbnail({ error: null, status: "set" })).toEqual({
+      error: null,
+      status: "set",
+    })
+    expect(restoredThumbnail({ status: "waiting" })).toEqual({
+      error: "The server stopped before YouTube finished with the video.",
+      status: "failed",
+    })
+    expect(restoredThumbnail(undefined)).toBeNull()
+    expect(restoredThumbnail({ status: "glitter" })).toBeNull()
   })
 })

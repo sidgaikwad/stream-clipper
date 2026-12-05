@@ -1,3 +1,4 @@
+import type { ColdOpenPlan } from "@/shorts/cold-open"
 import type { Cut } from "@/shorts/cuts"
 import {
   CLIP_HEIGHT,
@@ -371,6 +372,57 @@ export const editArgs = ({ clip, cuts, height, output, width }: EditOptions) => 
     clip,
     "-filter_complex",
     parts.join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "16",
+    "-pix_fmt",
+    "yuv420p",
+    ...AUDIO_ENCODE,
+    output,
+  ]
+}
+
+export type ColdOpenArgs = {
+  clip: string
+  output: string
+  plan: ColdOpenPlan
+}
+
+// The clip with its cold open in front: the teaser, the rewind (sampled frames played backwards, washed out and grainy, over the sound before it reversed and sped up), then the whole clip coming in from a white flash. Each part reads the clip on its own, so no part waits in memory for another. Kept near lossless, since a template encodes it again.
+export const coldOpenArgs = ({ clip, output, plan }: ColdOpenArgs) => {
+  const { flashMs, rewind, teaser } = plan
+  const teaserLength = (teaser.endMs - teaser.startMs) / 1000
+  const speed = rewind.soundMs / rewind.lengthMs
+  return [
+    "-ss",
+    seconds(teaser.startMs),
+    "-t",
+    seconds(teaser.endMs - teaser.startMs),
+    "-i",
+    clip,
+    "-t",
+    seconds(teaser.endMs),
+    "-i",
+    clip,
+    "-i",
+    clip,
+    "-filter_complex",
+    [
+      `[0:v]fps=${SHORT_FPS},setpts=PTS-STARTPTS,setsar=1[teaser]`,
+      `[0:a]aresample=48000,asetpts=PTS-STARTPTS,afade=t=out:st=${Math.max(0, teaserLength - CUT_FADE).toFixed(3)}:d=${CUT_FADE}[teaserA]`,
+      `[1:v]fps=${SHORT_FPS},select='not(mod(n\\,${rewind.every}))',reverse,setpts=N/(${SHORT_FPS}*TB),eq=saturation=0.4,noise=alls=24:allf=t,setsar=1[rewind]`,
+      `[1:a]aresample=48000,atrim=start=${seconds(teaser.endMs - rewind.soundMs)},asetpts=PTS-STARTPTS,areverse,asetrate=${Math.round(48_000 * speed)},aresample=48000,volume=0.7,apad,atrim=duration=${(rewind.lengthMs / 1000).toFixed(3)}[rewindA]`,
+      `[2:v]fps=${SHORT_FPS},setpts=PTS-STARTPTS,fade=t=in:st=0:d=${(flashMs / 1000).toFixed(2)}:color=white,setsar=1[body]`,
+      "[2:a]aresample=48000,asetpts=PTS-STARTPTS[bodyA]",
+      "[teaser][teaserA][rewind][rewindA][body][bodyA]concat=n=3:v=1:a=1[v][a]",
+    ].join(";"),
     "-map",
     "[v]",
     "-map",

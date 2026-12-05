@@ -122,6 +122,25 @@ describe("shortProblem with edits", () => {
       shortProblem({ edits: cuts, entries: entries(3), template: "float", title: "Top 3" }, []),
     ).toBe("Fast cuts do not work on a countdown.")
   })
+
+  test("keeps the cold open to the one-clip templates", () => {
+    const coldOpen = { coldOpen: true }
+    expect(
+      shortProblem({ edits: coldOpen, entries: entries(1), template: "split" }, ["game.mp4"]),
+    ).toBe("Pick the background footage for the bottom half.")
+    expect(
+      shortProblem({ edits: coldOpen, entries: entries(1), template: "full", title: "Rant" }, []),
+    ).toBeNull()
+    expect(
+      shortProblem({ edits: coldOpen, entries: entries(2), template: "top", title: "Top 2" }, []),
+    ).toBe("The cold open works on one-clip templates.")
+    expect(
+      shortProblem({ edits: coldOpen, entries: entries(2), template: "story", title: "Two" }, []),
+    ).toBe("The cold open works on one-clip templates.")
+    expect(shortProblem({ edits: coldOpen, entries: entries(2), template: "versus" }, [])).toBe(
+      "The cold open works on one-clip templates.",
+    )
+  })
 })
 
 describe("editNames", () => {
@@ -130,6 +149,7 @@ describe("editNames", () => {
       "captions",
       "voiceover",
     ])
+    expect(editNames({ coldOpen: true, cuts: true })).toEqual(["coldOpen", "cuts"])
     expect(editNames({})).toEqual([])
   })
 })

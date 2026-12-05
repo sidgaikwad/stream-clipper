@@ -1,3 +1,5 @@
+import { errorSummary } from "@/lib/vods"
+
 // The Google endpoints, the scopes and the pure shapes of a YouTube upload. Everything that talks to Google goes through `google` below, so a test can swap the fetch.
 
 export const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -5,8 +7,10 @@ export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 export const GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 export const YOUTUBE_CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 export const YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+export const YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+export const YOUTUBE_THUMBNAIL_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 
-// Upload a video, and read which channel the account picked. Nothing that can delete or edit existing videos.
+// Upload a video and set its thumbnail, and read which channel the account picked and how far an upload has got. Nothing that can delete or edit existing videos.
 export const YOUTUBE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/youtube.upload",
@@ -208,4 +212,116 @@ export const uploadVideo = async (input: {
   if (!video.id) throw new Error("YouTube accepted the file but returned no video id.")
   const privacy = YOUTUBE_PRIVACY.find((value) => value === video.status?.privacyStatus)
   return { privacy: privacy ?? input.privacy, videoId: video.id }
+}
+
+export type Processing = "failed" | "processing" | "succeeded"
+
+// How far YouTube has got with an uploaded video, from its processing details or, when those are missing, its upload status.
+export const processingOf = async (input: {
+  accessToken: string
+  signal?: AbortSignal
+  videoId: string
+}): Promise<Processing> => {
+  const url = new URL(YOUTUBE_VIDEOS_URL)
+  url.searchParams.set("id", input.videoId)
+  url.searchParams.set("part", "processingDetails,status")
+  const response = await google.fetch(url, {
+    headers: { authorization: `Bearer ${input.accessToken}` },
+    signal: input.signal,
+  })
+  if (!response.ok) throw await googleError(response, "Checking the upload")
+  const body = (await response.json()) as {
+    items?: {
+      processingDetails?: { processingStatus?: string }
+      status?: { uploadStatus?: string }
+    }[]
+  }
+  const video = body.items?.[0]
+  if (!video) throw new Error("YouTube no longer has the video.")
+  const processing = video.processingDetails?.processingStatus
+  const upload = video.status?.uploadStatus
+  if (processing === "succeeded" || upload === "processed") return "succeeded"
+  if (
+    processing === "failed" ||
+    processing === "terminated" ||
+    upload === "deleted" ||
+    upload === "failed" ||
+    upload === "rejected"
+  ) {
+    return "failed"
+  }
+  return "processing"
+}
+
+// A video's custom thumbnail, sent as the image itself. YouTube center-crops a Short's to 9:16, and takes one only from a channel allowed custom thumbnails.
+export const setThumbnail = async (input: {
+  accessToken: string
+  image: Blob
+  signal?: AbortSignal
+  videoId: string
+}) => {
+  const url = new URL(YOUTUBE_THUMBNAIL_URL)
+  url.searchParams.set("uploadType", "media")
+  url.searchParams.set("videoId", input.videoId)
+  const response = await google.fetch(url, {
+    body: input.image,
+    headers: { authorization: `Bearer ${input.accessToken}`, "content-type": "image/jpeg" },
+    method: "POST",
+    signal: input.signal,
+  })
+  if (!response.ok) throw await googleError(response, "Setting the thumbnail")
+}
+
+export const THUMBNAIL_STATUSES = ["failed", "set", "waiting"] as const
+
+// What became of the Short's chosen thumbnail on an upload, and why YouTube did not take it when it did not.
+export type UploadThumbnail = {
+  error: string | null
+  status: (typeof THUMBNAIL_STATUSES)[number]
+}
+
+// A thumbnail still waiting when the server stopped was never sent, since the wait lives in memory.
+export const restoredThumbnail = (value: unknown): UploadThumbnail | null => {
+  if (typeof value !== "object" || value === null) return null
+  const record = value as Record<string, unknown>
+  const status = THUMBNAIL_STATUSES.find((entry) => entry === record.status)
+  if (!status) return null
+  if (status === "waiting") {
+    return { error: "The server stopped before YouTube finished with the video.", status: "failed" }
+  }
+  return { error: typeof record.error === "string" ? record.error : null, status }
+}
+
+// What to say when YouTube refuses a thumbnail: a 403 is almost always a channel not allowed custom thumbnails.
+export const thumbnailError = (error: unknown) => {
+  const summary = errorSummary(error)
+  return /\(403\)/.test(summary)
+    ? "YouTube refused it: custom thumbnails need a verified channel (youtube.com/verify), and Shorts thumbnails are not open to every channel yet."
+    : summary
+}
+
+// How long to wait for YouTube to process a video before sending its thumbnail anyway, and how often to look. A test shortens them.
+export const thumbnailTiming = { maxWaitMs: 20 * 60_000, pollMs: 15_000 }
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Sends a thumbnail once YouTube has processed the video, since one sent sooner may not stick to a Short; past the wait it is sent anyway. Answers how it went rather than throwing.
+export const sendThumbnailWhenProcessed = async (input: {
+  accessToken: string
+  image: Blob
+  videoId: string
+}): Promise<UploadThumbnail> => {
+  try {
+    const deadline = Date.now() + thumbnailTiming.maxWaitMs
+    let processing = await processingOf(input)
+    while (processing === "processing" && Date.now() < deadline) {
+      await pause(thumbnailTiming.pollMs)
+      processing = await processingOf(input)
+    }
+    if (processing === "failed") throw new Error("YouTube could not process the video.")
+    await setThumbnail(input)
+    return { error: null, status: "set" }
+  } catch (error) {
+    return { error: thumbnailError(error), status: "failed" }
+  }
 }
