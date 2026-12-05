@@ -63,14 +63,14 @@ export type Edits = {
   hookText?: string
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
-  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown or a story a line as each clip starts, and, optionally, a line to close on.
+  // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown or a story a line as each clip starts, on a versus a line for each side, and, optionally, a line to close on.
   voiceover?: Voiceover
 }
 
 export type Voiceover = {
   intro: string
   outro?: string
-  // Countdowns and stories only: a line read as each clip starts, in the order the clips are given, leaving out the clip played first, which opens on the intro: a countdown's last place, a story's first part.
+  // Countdowns, stories and versus only, in the order the clips are given. On a countdown or a story a line read as each clip starts, leaving out the clip played first, which opens on the intro: a countdown's last place, a story's first part. On a versus the top side's then the bottom side's, read one after the other once the reactions have landed.
   places?: string[]
   voice?: VoiceId
 }
@@ -394,10 +394,10 @@ const captionTrack = async (words: Word[], durationMs: number, work: string) => 
   return list
 }
 
-// A clip's part of a rendered countdown or story and the line read as it starts.
-type PlacePart = {
+// A clip's part of a rendered countdown, story or versus and the line read in it.
+export type PlacePart = {
   endMs: number
-  // How the log names the part: "#2" for a countdown place, "part 2" for a story.
+  // How the log names the part: "#2" for a countdown place, "part 2" for a story, "the top" for a versus side.
   label: string
   startMs: number
   text: string
@@ -576,6 +576,17 @@ export const renderTop = ({
       })
     }
     return output
+  })
+
+// A versus side's line waits until both moments have landed and the reactions have had a couple of seconds.
+export const VERSUS_LINES_FROM_MS = ENTRY_LEAD_MS + 2_500
+
+// Where a versus reads each side's line: the top's then the bottom's, each allowed from once the reactions have landed to the end, so the second waits for the first and either is left out if it would run past the end.
+export const versusLines = (places: string[], durationMs: number): PlacePart[] =>
+  places.slice(0, 2).flatMap((place, index) => {
+    const text = place.trim()
+    const label = index === 0 ? "the top" : "the bottom"
+    return text ? [{ endMs: durationMs, label, startMs: VERSUS_LINES_FROM_MS, text }] : []
   })
 
 // A story: each part rendered full screen as its own segment, with the bars lit up to it, then joined with hard cuts in the order given.
@@ -794,10 +805,11 @@ export const renderVersus = ({
     const overlay = join(work, "overlay.png")
     const names: [string, string] = [sides[0].label, sides[1].label]
     await rasterize(versusOverlay({ font: await loadFont(), names, title }), overlay)
+    const durationMs = Math.min(top!.durationMs, bottom!.durationMs)
     await ffmpeg(
       versusArgs({
         bottom: { clip: sides[1].file, startMs: bottom!.startMs },
-        durationMs: Math.min(top!.durationMs, bottom!.durationMs),
+        durationMs,
         output: rendered,
         overlay,
         top: { clip: sides[0].file, startMs: top!.startMs },
@@ -812,6 +824,7 @@ export const renderVersus = ({
         input: rendered,
         log,
         output,
+        parts: versusLines(edits.voiceover?.places ?? [], durationMs),
         signal,
         work,
       })

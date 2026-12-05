@@ -87,7 +87,8 @@ Edits (each is off unless given):
                         locally through uv); the clip's own sound ducks under it
   --place <text>        top, float and story: a line read as a clip starts, given once per clip in
                         the order the clips are given, for every clip but the one played first
-                        (a countdown's last place, a story's first part), which opens on --voiceover
+                        (a countdown's last place, a story's first part), which opens on --voiceover;
+                        versus: the top side's line, then the bottom's, read once the reactions land
   --outro <text>        a line read at the end, after the moment
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
   --hook <text>         big text over the first two seconds, a few words that make a scroller stay
