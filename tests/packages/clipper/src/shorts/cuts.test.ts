@@ -36,14 +36,22 @@ describe("planCuts", () => {
     expect(plan.peakMs).toBe(defaultCutOptions.leadMs)
   })
 
+  test("opens a few seconds before the peak and ends on the reaction", () => {
+    const plan = planCuts(55_000, levels(flat(55, -20)), 28_000)
+    expect(defaultCutOptions.leadMs).toBeLessThanOrEqual(5_000)
+    expect(total(plan.cuts)).toBeLessThanOrEqual(15_000)
+    expect(total(plan.cuts)).toBeGreaterThan(defaultCutOptions.minTotalMs)
+  })
+
   test("cuts out a long quiet stretch, keeping a pad of sound either side", () => {
-    const loudness = levels([...flat(20, -20), ...flat(6, -48), ...flat(29, -20)])
-    const plan = planCuts(55_000, loudness, 30_000)
+    const loudness = levels([...flat(29, -20), ...flat(4, -48), ...flat(22, -20)])
+    const plan = planCuts(55_000, loudness, 25_000)
     const { padMs } = defaultCutOptions
-    expect(plan.cuts.some((cut) => cut.startMs < 25_000 && cut.endMs > 21_000)).toBe(false)
-    expect(plan.cuts.some((cut) => cut.endMs === 20_000 + padMs)).toBe(true)
-    expect(plan.cuts.some((cut) => cut.startMs === 26_000 - padMs)).toBe(true)
-    expect(plan.peakMs).toBe(30_000 - 18_000 - (6_000 - 2 * padMs))
+    expect(plan.cuts.some((cut) => cut.startMs < 32_000 && cut.endMs > 30_000)).toBe(false)
+    expect(plan.cuts.some((cut) => cut.endMs === 29_000 + padMs)).toBe(true)
+    expect(plan.cuts.some((cut) => cut.startMs === 33_000 - padMs)).toBe(true)
+    expect(plan.peakMs).toBe(defaultCutOptions.leadMs)
+    expect(total(plan.cuts)).toBe(15_000 - (4_000 - 2 * padMs))
   })
 
   test("leaves short pauses alone", () => {
@@ -82,9 +90,15 @@ describe("planCuts", () => {
   })
 
   test("drops a fragment of sound stranded between two cuts", () => {
-    const loudness = levels([...flat(16, -48), ...flat(1, -20), ...flat(8, -48), ...flat(30, -20)])
-    const plan = planCuts(55_000, loudness, 28_000)
-    expect(plan.cuts.some((cut) => cut.startMs < 17_500 && cut.endMs > 16_000)).toBe(false)
+    const loudness = levels([
+      ...flat(31, -20),
+      ...flat(2, -48),
+      ...flat(1, -20),
+      ...flat(2, -48),
+      ...flat(19, -20),
+    ])
+    const plan = planCuts(55_000, loudness, 25_000)
+    expect(plan.cuts.some((cut) => cut.startMs < 33_500 && cut.endMs > 33_000)).toBe(false)
   })
 
   test("plays the window whole when cutting would leave too little", () => {

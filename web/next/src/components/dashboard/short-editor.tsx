@@ -61,12 +61,9 @@ type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clip
 type Entry = {
   clip: Clip
   label: string
-  // Seconds into the clip where its part of a countdown starts.
-  start: number
+  // Seconds into the clip where its part of a countdown starts; null starts it just before the clip's moment, found when it renders.
+  start: number | null
 }
-
-// The clipper keeps 30 seconds before a spike, so the moment itself sits a little before that.
-const DEFAULT_START = 22
 
 const clipVideo = (id: string) => `${config.api.url}/api/v1/clips/${id}/video`
 
@@ -155,7 +152,7 @@ function EntryRow({
                 id={`start-${entry.clip.id}`}
                 readOnly
                 className="cursor-default"
-                value={formatDuration(entry.start * 1000)}
+                value={entry.start === null ? "Auto" : formatDuration(entry.start * 1000)}
               />
             </Field>
             <Button
@@ -168,6 +165,11 @@ function EntryRow({
             >
               Start here
             </Button>
+            {entry.start !== null && (
+              <Button variant="ghost" onClick={() => onChange({ ...entry, start: null })}>
+                Auto
+              </Button>
+            )}
           </div>
         )}
       </ItemContent>
@@ -252,10 +254,7 @@ export function ShortEditor() {
   }
 
   const add = (clip: Clip) => {
-    const next = [
-      ...entries,
-      { clip, label: clip.channelName.replace(/^@/, ""), start: DEFAULT_START },
-    ]
+    const next = [...entries, { clip, label: clip.channelName.replace(/^@/, ""), start: null }]
     setEntries(next)
     follow(template, next.length)
   }
@@ -269,7 +268,7 @@ export function ShortEditor() {
             entries: used.map((entry) => ({
               clipId: entry.clip.id,
               label: entry.label.trim() ? entry.label.trim() : undefined,
-              startSeconds: countdown ? entry.start : undefined,
+              startSeconds: countdown && entry.start !== null ? entry.start : undefined,
             })),
             edits: {
               captions,
@@ -359,6 +358,12 @@ export function ShortEditor() {
         <h2 id="clips-heading" className="mb-3 font-medium">
           2. {countdown ? "Add clips, best first" : "Add the clip"}
         </h2>
+        {countdown && used.length > 0 && (
+          <p className="text-muted-foreground mb-3 text-sm">
+            Each clip starts 2 seconds before its moment. Scrub one and press Start here to pick
+            your own.
+          </p>
+        )}
         {used.length > 0 && (
           <ItemGroup className="mb-3 gap-2">
             {used.map((entry, index) => (
