@@ -32,12 +32,24 @@ export const buildPrompt = (channel: string, from: number, messages: ChatMessage
       .map((m) => `[${Math.round((m.at - from) / 1000)}s] ${m.user}: ${m.text}`),
   ].join("\n")
 
-// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login. thinking: false answers in seconds where haiku would otherwise think for minutes on a long prompt.
+export type ClaudeOptions = {
+  // Where the CLI runs. With tools, the only folder it reads: it asks before reading anywhere else, and with nobody to answer, the read is refused.
+  cwd?: string
+  // Stops the CLI, for a call that has run too long or is no longer wanted.
+  signal?: AbortSignal
+  // false answers in seconds where haiku would otherwise think for minutes on a long prompt.
+  thinking?: boolean
+  // The CLI's own tools it may use, none by default; ["Read"] lets it look at images in `cwd`.
+  tools?: string[]
+}
+
+// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login.
 export const askClaude = async <T>(
   prompt: string,
   jsonSchema: object,
-  { thinking = true }: { thinking?: boolean } = {},
+  { cwd = tmpdir(), signal, thinking = true, tools = [] }: ClaudeOptions = {},
 ): Promise<T> => {
+  signal?.throwIfAborted()
   const claude = Bun.spawn(
     [
       "claude",
@@ -47,7 +59,7 @@ export const askClaude = async <T>(
       "--output-format",
       "json",
       "--tools",
-      "",
+      tools.join(","),
       "--no-session-persistence",
       "--setting-sources",
       "",
@@ -56,15 +68,19 @@ export const askClaude = async <T>(
       JSON.stringify(jsonSchema),
     ],
     {
-      cwd: tmpdir(),
+      cwd,
       env: thinking ? process.env : { ...process.env, MAX_THINKING_TOKENS: "0" },
       stderr: "pipe",
       stdin: new Blob([prompt]),
       stdout: "pipe",
     },
   )
+  const kill = () => claude.kill()
+  signal?.addEventListener("abort", kill, { once: true })
   const output = await new Response(claude.stdout).text()
   await claude.exited
+  signal?.removeEventListener("abort", kill)
+  if (signal?.aborted) throw new Error("claude: stopped before it answered")
   const result = JSON.parse(output)
   if (result.is_error) throw new Error(`claude: ${result.result}`)
   return (result.structured_output ?? JSON.parse(result.result)) as T
