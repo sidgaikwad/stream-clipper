@@ -550,13 +550,13 @@ export const renderTop = ({
       const line = edits?.voiceover?.places?.[current]?.trim()
       if (line && current < entries.length - 1) {
         parts.push({
-          endMs: playedMs + durationMs,
+          endMs: playedMs + window.durationMs,
           place: current + 1,
           startMs: playedMs,
           text: line,
         })
       }
-      playedMs += durationMs
+      playedMs += window.durationMs
     }
     const list = join(work, "segments.txt")
     await Bun.write(list, concatList(segments))
