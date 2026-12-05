@@ -11,6 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
 import type { InferResponseType } from "hono/client"
+import Link from "next/link"
 import * as React from "react"
 
 import { FacecamPicker } from "@/components/dashboard/facecam-picker"
@@ -18,6 +19,7 @@ import { InstagramAccounts } from "@/components/dashboard/instagram-post"
 import { SHORTS_KEY, ShortList } from "@/components/dashboard/short-list"
 import { YoutubeChannels } from "@/components/dashboard/youtube-upload"
 import { PageHeader } from "@/components/shell/page-header"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -45,6 +47,13 @@ import { apiClient, unwrap } from "@/lib/api/client"
 import { clipTitle, formatDuration, PLATFORM_LABELS } from "@/lib/clips"
 import { config } from "@/lib/config"
 import {
+  draftFrom,
+  PLAN_KEY,
+  type DraftClip,
+  type EditSuggestion,
+  type ShortDraft,
+} from "@/lib/edit-plans"
+import {
   DEFAULT_VOICE,
   draftProblem,
   moveEntry,
@@ -60,7 +69,7 @@ import { relativeTime } from "@/lib/time"
 
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
 type Entry = {
-  clip: Clip
+  clip: DraftClip
   label: string
   // Seconds into the clip where its part of a countdown or story starts; null starts it just before the clip's moment, found when it renders.
   start: number | null
@@ -227,23 +236,81 @@ function EntryRow({
   )
 }
 
-// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back.
-export function ShortEditor() {
+// Where the editor starts: blank, filled in from a suggestion, or blank because the suggestion asked for is gone.
+type Start = { draft: ShortDraft; suggestion: EditSuggestion } | { missing: true } | null
+
+// What a suggestion opened in the editor says that the editor has no field for yet: the hook on screen, the thumbnail text and a voice line per clip.
+function SuggestionNote({ start }: { start: Start }) {
+  if (!start) return null
+  if ("missing" in start) {
+    return (
+      <Alert className="mb-8">
+        <AlertTitle>That suggestion is gone</AlertTitle>
+        <AlertDescription>
+          A newer plan replaced it, or one of its clips was deleted. Pick another on{" "}
+          <Link href="/dashboard/suggestions">Suggestions</Link>.
+        </AlertDescription>
+      </Alert>
+    )
+  }
+  const { suggestion } = start
+  const places = suggestion.voiceover.places.filter(Boolean)
+  return (
+    <Alert className="mb-8">
+      <AlertTitle>Filled in from a suggestion</AlertTitle>
+      <AlertDescription>
+        <p>{suggestion.reason}</p>
+        {suggestion.hook && <p>Hook on screen: {suggestion.hook}</p>}
+        {suggestion.thumbnailText && <p>Thumbnail text: {suggestion.thumbnailText}</p>}
+        {places.length > 0 && <p>Voice per clip: {places.join(" / ")}</p>}
+        {suggestion.templateNote && <p>{suggestion.templateNote}</p>}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+// The Shorts editor: pick a template, put clips into it, set the text and where each clip starts, render, and get the finished vertical video back. With a suggestion id it starts filled in from that suggestion of the last edit plan.
+export function ShortEditor({ suggestionId }: { suggestionId?: string }) {
+  const plan = useQuery({
+    enabled: Boolean(suggestionId),
+    queryFn: async () => {
+      const { data, error } = await unwrap(apiClient.v1.plans.$get())
+      if (error) throw new Error(error.message)
+      return data.plan
+    },
+    queryKey: PLAN_KEY,
+  })
+  if (suggestionId && plan.isPending) return <Spinner />
+  const suggestion = suggestionId
+    ? plan.data?.suggestions.find((item) => item.id === suggestionId)
+    : undefined
+  const start: Start = !suggestionId
+    ? null
+    : suggestion
+      ? { draft: draftFrom(suggestion), suggestion }
+      : { missing: true }
+  return <Editor key={suggestionId ?? "blank"} start={start} />
+}
+
+function Editor({ start }: { start: Start }) {
+  const draft = start && "draft" in start ? start.draft : null
   const queryClient = useQueryClient()
-  const [template, setTemplate] = React.useState<ShortTemplateId>("float")
-  const [entries, setEntries] = React.useState<Entry[]>([])
-  const [title, setTitle] = React.useState(suggestedTitle("float", 0))
-  const [titleEdited, setTitleEdited] = React.useState(false)
+  const [template, setTemplate] = React.useState<ShortTemplateId>(draft ? draft.template : "float")
+  const [entries, setEntries] = React.useState<Entry[]>(draft ? draft.entries : [])
+  const [title, setTitle] = React.useState(draft ? draft.title : suggestedTitle("float", 0))
+  const [titleEdited, setTitleEdited] = React.useState(Boolean(draft))
   const [seconds, setSeconds] = React.useState(8)
   const [background, setBackground] = React.useState("")
   const [facecam, setFacecam] = React.useState<FacecamBox | null>(null)
-  const [cuts, setCuts] = React.useState(false)
-  const [captions, setCaptions] = React.useState(false)
-  const [voiceover, setVoiceover] = React.useState(false)
+  const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
+  const [captions, setCaptions] = React.useState(draft ? draft.captions : false)
+  const [voiceover, setVoiceover] = React.useState(draft ? draft.voiceover : false)
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
-  const [intro, setIntro] = React.useState("")
-  const [outro, setOutro] = React.useState("")
-  const [writtenBy, setWrittenBy] = React.useState<string | null>(null)
+  const [intro, setIntro] = React.useState(draft ? draft.intro : "")
+  const [outro, setOutro] = React.useState(draft ? draft.outro : "")
+  const [writtenBy, setWrittenBy] = React.useState<string | null>(
+    draft?.voiceover ? "From the suggestion. Edit it as you like." : null,
+  )
   const { countdown, maxClips } = templateOf(template)
   // A countdown or a story: several clips, each with its own start, in an order that matters.
   const ordered = maxClips > 1
@@ -355,6 +422,7 @@ export function ShortEditor() {
         title="Shorts"
         description="Turn your clips into a vertical video from a template, ready for Shorts, TikTok or Reels."
       />
+      <SuggestionNote start={start} />
       <section aria-labelledby="template-heading" className="mb-8">
         <h2 id="template-heading" className="mb-3 font-medium">
           1. Pick a template
