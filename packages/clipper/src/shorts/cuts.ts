@@ -67,25 +67,29 @@ const FALLBACK_BEFORE_MS = 2_000
 const stepOf = (samples: LoudnessSample[]) =>
   samples.length > 1 ? samples[1]!.at - samples[0]!.at : 1_000
 
+// The start of the loudest second among the samples; null when none stands out from the rest.
+const loudestSecond = (samples: LoudnessSample[], step: number) => {
+  if (samples.length < 2) return null
+  const span = Math.max(1, Math.round(1_000 / step))
+  let best = { at: 0, db: -Infinity }
+  for (let index = 0; index + span <= samples.length; index += 1) {
+    const second = samples.slice(index, index + span)
+    const db = second.reduce((sum, sample) => sum + sample.db, 0) / second.length
+    if (db > best.db) best = { at: second[0]!.at, db }
+  }
+  return best.db - median(samples.map((sample) => sample.db)) < FLAT_DB ? null : best.at
+}
+
 // Where the moment most likely is, in ms from the start of the clip: the loudest second near where chat took off.
 export const findPeak = (loudness: LoudnessSample[], spikeMs: number, durationMs: number) => {
   const fallback = Math.min(Math.max(0, spikeMs - FALLBACK_BEFORE_MS), durationMs)
   const near = loudness.filter(
     (sample) => sample.at >= spikeMs - SEARCH_BEFORE_MS && sample.at <= spikeMs + SEARCH_AFTER_MS,
   )
-  if (near.length < 2) return fallback
-  const step = stepOf(loudness)
-  const span = Math.max(1, Math.round(1_000 / step))
-  let best = { at: fallback, db: -Infinity }
-  for (let index = 0; index + span <= near.length; index += 1) {
-    const second = near.slice(index, index + span)
-    const db = second.reduce((sum, sample) => sum + sample.db, 0) / second.length
-    if (db > best.db) best = { at: second[0]!.at, db }
-  }
-  return best.db - median(near.map((sample) => sample.db)) < FLAT_DB ? fallback : best.at
+  return loudestSecond(near, stepOf(loudness)) ?? fallback
 }
 
-type Span = { endMs: number; startMs: number }
+export type Span = { endMs: number; startMs: number }
 
 const subtract = (spans: Span[], cut: Span) =>
   spans.flatMap((span) => {
@@ -174,6 +178,33 @@ export const planCuts = (
     wide = !wide
   }
   return { cuts, peakMs: editedPeak }
+}
+
+// The edit of one part of a story: the dead air cut out of the stretch it plays and the framing changing as it goes, around its loudest second. Only the payoff punches in, so the punch lands once, on the moment the story builds to.
+export const planPart = (
+  durationMs: number,
+  loudness: LoudnessSample[],
+  window: Span,
+  punch: boolean,
+  options: CutOptions = defaultCutOptions,
+): CutPlan => {
+  const step = stepOf(loudness)
+  const inside = loudness.filter(
+    (sample) => sample.at >= window.startMs && sample.at + step <= window.endMs,
+  )
+  const loudest = loudestSecond(inside, step)
+  // With nothing standing out there is no moment to keep whole, and the edit turns on the middle.
+  const peakMs = loudest ?? Math.round((window.startMs + window.endMs) / 2)
+  return planCuts(durationMs, loudness, peakMs, {
+    ...options,
+    leadMs: peakMs - window.startMs,
+    // A part is only seconds long, so it is cut as long as half of it is left.
+    minTotalMs: Math.min(options.minTotalMs, (window.endMs - window.startMs) / 2),
+    protectAfterMs: loudest === null ? 0 : options.protectAfterMs,
+    protectBeforeMs: loudest === null ? 0 : options.protectBeforeMs,
+    punchMs: punch && loudest !== null ? options.punchMs : 0,
+    tailMs: window.endMs - peakMs,
+  })
 }
 
 // A take longer than `maxMs` broken into equal parts, so the framing can change during it.

@@ -6,6 +6,7 @@ import {
   floatingOverlay,
   fullOverlay,
   splitOverlay,
+  storyOverlay,
   topOverlay,
 } from "../../../../../packages/clipper/src/shorts/layout"
 import { loadFont } from "../../../../../packages/clipper/src/shorts/text"
@@ -37,6 +38,20 @@ describe("floatingOverlay", () => {
     expect(count(svg, /<rect /g)).toBe(0)
     expect(count(svg, /<g fill="#ffd60a"/g)).toBe(1)
     expect(count(svg, /<g fill="#fff"/g)).toBeGreaterThanOrEqual(6)
+  })
+})
+
+describe("storyOverlay", () => {
+  test("draws a bar for each part, lit up to the one playing, and no list", () => {
+    const svg = storyOverlay({ current: 1, font, parts: 3, title: "Wait for it" })
+    expect(count(svg, /<rect /g)).toBe(3)
+    expect(count(svg, /<rect [^>]*fill="#ffd60a"/g)).toBe(2)
+    expect(count(svg, /<rect [^>]*fill="#fff"/g)).toBe(1)
+  })
+
+  test("lights every bar on the payoff", () => {
+    const svg = storyOverlay({ current: 3, font, parts: 4, title: "Wait for it" })
+    expect(count(svg, /<rect [^>]*fill="#ffd60a"/g)).toBe(4)
   })
 })
 

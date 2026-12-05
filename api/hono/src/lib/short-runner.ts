@@ -127,9 +127,9 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
   }
 }
 
-// The engine's steps as the job shows them; a countdown names its places.
+// The engine's steps as the job shows them; a countdown names its places and a story its parts.
 const progressOf = (job: ShortJob) => (message: string) => {
-  job.progress = message.startsWith("place ") ? `Rendering ${message.split(":")[0]}` : message
+  job.progress = /^(part|place) /.test(message) ? `Rendering ${message.split(":")[0]}` : message
 }
 
 const run = async (job: ShortJob, plan: ShortPlan) => {
@@ -164,6 +164,16 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         output,
         signal: abort.signal,
         title: job.title ? job.title : undefined,
+      })
+    } else if (job.template === "story") {
+      await engine.renderStory({
+        edits,
+        log,
+        output,
+        parts: plan.entries,
+        secondsPerPart: plan.secondsPerEntry,
+        signal: abort.signal,
+        title: job.title,
       })
     } else {
       await engine.renderTop({

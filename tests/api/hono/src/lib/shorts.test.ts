@@ -36,6 +36,7 @@ describe("shortProblem", () => {
     expect(shortProblem({ entries: entries(6), template: "top", title: "Top 6" }, [])).toBeNull()
     expect(shortProblem({ entries: entries(2), template: "float", title: "Top 2" }, [])).toBeNull()
     expect(shortProblem({ entries: entries(1), template: "full", title: "Rant" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(3), template: "story", title: "Wait" }, [])).toBeNull()
     expect(
       shortProblem({ background: "game.mp4", entries: entries(1), template: "split" }, [
         "game.mp4",
@@ -53,6 +54,11 @@ describe("shortProblem", () => {
     expect(shortProblem({ entries: entries(2), template: "full", title: "Rant" }, [])).toBe(
       "This template takes exactly 1 clip.",
     )
+    for (const count of [1, 5]) {
+      expect(shortProblem({ entries: entries(count), template: "story", title: "Wait" }, [])).toBe(
+        "A story takes 2 to 4 clips.",
+      )
+    }
   })
 
   test("refuses a repeated clip, a missing title and background footage it cannot find", () => {
@@ -75,14 +81,17 @@ describe("shortProblem", () => {
 })
 
 describe("shortProblem with edits", () => {
-  test("keeps fast cuts to the one-clip templates", () => {
+  test("keeps fast cuts off a countdown", () => {
     const cuts = { cuts: true }
     expect(
       shortProblem({ edits: cuts, entries: entries(1), template: "full", title: "Rant" }, []),
     ).toBeNull()
     expect(
+      shortProblem({ edits: cuts, entries: entries(3), template: "story", title: "Wait" }, []),
+    ).toBeNull()
+    expect(
       shortProblem({ edits: cuts, entries: entries(3), template: "float", title: "Top 3" }, []),
-    ).toBe("Fast cuts work on one-clip templates.")
+    ).toBe("Fast cuts do not work on a countdown.")
   })
 })
 

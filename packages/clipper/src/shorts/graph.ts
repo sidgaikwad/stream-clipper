@@ -133,7 +133,7 @@ export const splitArgs = ({ background, clip, durationMs, output, overlay }: Spl
   ]
 }
 
-// Joins segments that were all encoded by framedArgs, so they can be copied without encoding again.
+// Joins segments that were all encoded the same way, by framedArgs or coverArgs, so they can be copied without encoding again.
 export const concatArgs = (list: string, output: string) => [
   "-f",
   "concat",
