@@ -12,6 +12,7 @@ import {
   nextShort,
   restoredShort,
   savedShort,
+  type FacecamBox,
   type ShortJob,
 } from "@/lib/shorts"
 import { onShutdown } from "@/lib/shutdown"
@@ -26,6 +27,7 @@ export type ShortPlan = {
     voiceover: { lines: () => Promise<{ intro: string; outro: string }>; voice: VoiceId } | null
   }
   entries: { file: string; label: string; startMs?: number }[]
+  facecam?: FacecamBox
   secondsPerEntry: number
   subtitle?: string
 }
@@ -143,7 +145,19 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
     const engine = await loadEngine()
     const edits = await engineEdits(job, plan)
     const log = progressOf(job)
-    if (job.template === "full") {
+    if (job.template === "facecam") {
+      if (!plan.facecam) throw new Error("no facecam box to cut the camera from")
+      job.progress = "Rendering"
+      await engine.renderFacecam({
+        clip: first.file,
+        edits,
+        facecam: plan.facecam,
+        log,
+        output,
+        signal: abort.signal,
+        title: job.title ? job.title : undefined,
+      })
+    } else if (job.template === "full") {
       job.progress = "Rendering"
       await engine.renderFull({
         clip: first.file,
