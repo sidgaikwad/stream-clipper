@@ -32,6 +32,10 @@ export type ColdOpenPlan = {
   teaser: { endMs: number; startMs: number }
 }
 
+// How much a cold open puts in front of the clip: the teaser, then the rewind.
+export const coldOpenLengthMs = (plan: ColdOpenPlan) =>
+  plan.teaser.endMs - plan.teaser.startMs + plan.rewind.lengthMs
+
 // The cold open of a clip whose moment is at `peakMs`: the peak first, a quick rewind, then the clip from the start. Null when the moment is too close to the start to tease.
 export const planColdOpen = (
   durationMs: number,

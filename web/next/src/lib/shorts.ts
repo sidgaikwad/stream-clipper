@@ -41,6 +41,9 @@ export const MIN_HOOK_WORDS = 3
 // A voiceover line the API writes: about three seconds of speech.
 export const MAX_LINE_WORDS = 10
 export const MAX_STORY = 4
+// How long a one-clip Short may be asked to run, as the API takes it.
+export const MIN_LENGTH_SECONDS = 5
+export const MAX_LENGTH_SECONDS = 180
 
 const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
 
@@ -206,6 +209,8 @@ export type ShortDraft = {
   entryCount: number
   // Whether the streamer's camera has been marked, for the facecam template.
   facecam: boolean
+  // A one-clip Short's length in seconds as typed; null leaves it to the clip.
+  lengthSeconds?: number | null
   template: ShortTemplateId
   title: string
 }
@@ -225,6 +230,12 @@ export function draftProblem(draft: ShortDraft, backgrounds: string[]): string |
     return exact ? `Add ${template.minClips} clips.` : `Add at least ${template.minClips} clips.`
   }
   if (draft.entryCount > template.maxClips) return clipLimit(template)
+  const length = draft.lengthSeconds
+  if (template.maxClips === 1 && length !== null && length !== undefined) {
+    if (!Number.isInteger(length) || length < MIN_LENGTH_SECONDS || length > MAX_LENGTH_SECONDS) {
+      return `Make it ${MIN_LENGTH_SECONDS} to ${MAX_LENGTH_SECONDS} seconds long, or leave the length empty.`
+    }
+  }
   if (template.titled && !draft.title.trim()) return "Give the Short a title."
   if (draft.template === "facecam" && !draft.facecam) return "Mark where the streamer's camera is."
   if (draft.template === "split") {
@@ -386,4 +397,32 @@ export function thumbnailLine(thumbnails: {
     : "No thumbnail: YouTube and Instagram pick a frame."
   if (thumbnails.source === "ai") return `${chosen} Claude picked the frames and wrote the words.`
   return `${chosen} Picked by loudness${thumbnails.reason ? `: ${thumbnails.reason}` : "."}`
+}
+
+// What the length field of a one-clip Short says under it: what plays when it is left empty, or how the length typed is met.
+export function lengthNote({
+  clipMs,
+  coldOpen,
+  cuts,
+  seconds,
+}: {
+  clipMs: number | null
+  coldOpen: boolean
+  cuts: boolean
+  seconds: number | null
+}): string {
+  const clipSeconds = clipMs === null ? null : Math.round(clipMs / 1000)
+  const runs = clipSeconds === null ? "" : ` This clip runs ${clipSeconds} seconds.`
+  if (seconds === null) {
+    return cuts
+      ? `Empty keeps about 15 seconds around the moment.${runs}`
+      : `Empty plays the whole clip.${runs}`
+  }
+  if (clipSeconds !== null && seconds >= clipSeconds) {
+    return `This clip runs only ${clipSeconds} seconds, so the Short plays all of it${cuts ? " less its dead air" : ""}.`
+  }
+  const how = cuts
+    ? "Fast cuts keep more of the clip around the moment until the cut version runs this long."
+    : "Plays this long from around the moment: a third before it, the rest after."
+  return coldOpen ? `${how} The cold open counts toward it.` : how
 }

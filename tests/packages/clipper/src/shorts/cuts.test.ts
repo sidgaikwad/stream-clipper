@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  cutsLength,
   defaultCutOptions,
   findPeak,
   planCuts,
+  planCutsToLength,
+  planLength,
   planPart,
+  spanAround,
   spikeOffset,
+  trimCuts,
 } from "../../../../../packages/clipper/src/shorts/cuts"
 
 // Half-second loudness samples from a list of levels, one per half second.
@@ -156,5 +161,81 @@ describe("planPart", () => {
 describe("spikeOffset", () => {
   test("is the spike's time from the start of the clip", () => {
     expect(spikeOffset({ from: 1_000_000, spike: { at: 1_030_000 } })).toBe(30_000)
+  })
+})
+
+describe("spanAround", () => {
+  test("keeps a third before the peak and the rest after", () => {
+    expect(spanAround(60_000, 30_000, 30_000)).toEqual({ endMs: 50_000, startMs: 20_000 })
+  })
+
+  test("slides along when the clip starts or ends too soon", () => {
+    expect(spanAround(60_000, 3_000, 30_000)).toEqual({ endMs: 30_000, startMs: 0 })
+    expect(spanAround(60_000, 58_000, 30_000)).toEqual({ endMs: 60_000, startMs: 30_000 })
+  })
+
+  test("is the whole clip when the clip is no longer than asked", () => {
+    expect(spanAround(17_000, 8_000, 30_000)).toEqual({ endMs: 17_000, startMs: 0 })
+  })
+})
+
+describe("trimCuts", () => {
+  const cuts = [
+    { endMs: 4_000, startMs: 0, zoom: 1 },
+    { endMs: 10_000, startMs: 6_000, zoom: 1.12 },
+    { endMs: 20_000, startMs: 12_000, zoom: 1 },
+  ]
+
+  test("ends the cut the length runs out in and drops the rest", () => {
+    const trimmed = trimCuts(cuts, 6_000)
+    expect(trimmed).toEqual([cuts[0]!, { endMs: 8_000, startMs: 6_000, zoom: 1.12 }])
+    expect(cutsLength(trimmed)).toBe(6_000)
+  })
+
+  test("leaves cuts that already fit alone", () => {
+    expect(trimCuts(cuts, 60_000)).toEqual(cuts)
+  })
+
+  test("drops a scrap too short to be a shot", () => {
+    expect(trimCuts(cuts, 8_050)).toEqual(cuts.slice(0, 2))
+  })
+})
+
+describe("planCutsToLength", () => {
+  test("widens the stretch until the cut version runs as long as asked", () => {
+    const loudness = levels(flat(60, -20))
+    const plan = planCutsToLength(60_000, loudness, 25_000, 35_000)
+    expect(cutsLength(plan.cuts)).toBe(35_000)
+    expect(cutsLength(planCuts(60_000, loudness, 25_000).cuts)).toBe(15_000)
+  })
+
+  test("keeps more of the clip to make up for the dead air it cuts", () => {
+    const loudness = levels([...flat(30, -20), ...flat(4, -48), ...flat(26, -20)])
+    const plan = planCutsToLength(60_000, loudness, 20_000, 35_000)
+    expect(cutsLength(plan.cuts)).toBe(35_000)
+    expect(plan.cuts.at(-1)!.endMs - plan.cuts[0]!.startMs).toBeGreaterThan(35_000)
+    expect(plan.cuts.some((cut) => cut.startMs < 32_000 && cut.endMs > 31_000)).toBe(false)
+  })
+
+  test("keeps the peak and the punch in on it", () => {
+    const plan = planCutsToLength(60_000, levels(flat(60, -20)), 25_000, 30_000)
+    const punch = plan.cuts.find((cut) => cut.zoom === defaultCutOptions.punchZoom)!
+    expect(punch.startMs).toBeLessThanOrEqual(25_000)
+    expect(plan.peakMs).toBeLessThan(30_000)
+  })
+
+  test("cuts the whole clip when it is too short to run that long", () => {
+    const plan = planCutsToLength(17_000, levels(flat(17, -20)), 8_000, 30_000)
+    expect(plan.cuts[0]!.startMs).toBe(0)
+    expect(plan.cuts.at(-1)!.endMs).toBe(17_000)
+  })
+})
+
+describe("planLength", () => {
+  test("plays one take of the whole frame around the peak", () => {
+    expect(planLength(60_000, 30_000, 30_000)).toEqual({
+      cuts: [{ endMs: 50_000, startMs: 20_000, zoom: 1 }],
+      peakMs: 10_000,
+    })
   })
 })

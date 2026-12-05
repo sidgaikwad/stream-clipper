@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  coldOpenLengthMs,
   defaultColdOpenOptions,
   planColdOpen,
 } from "../../../../../packages/clipper/src/shorts/cold-open"
@@ -44,5 +45,12 @@ describe("planColdOpen", () => {
     const plan = planColdOpen(15_000, 600, options)!
     expect(plan.teaser.endMs).toBe(900)
     expect(plan.rewind.soundMs).toBe(900)
+  })
+})
+
+describe("coldOpenLengthMs", () => {
+  test("is the teaser and the rewind put in front of the clip", () => {
+    const plan = planColdOpen(15_000, 5_000)!
+    expect(coldOpenLengthMs(plan)).toBe(defaultColdOpenOptions.teaserMs + plan.rewind.lengthMs)
   })
 })

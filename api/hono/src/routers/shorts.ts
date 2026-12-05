@@ -45,6 +45,8 @@ import {
   editNames,
   filterShorts,
   MAX_ENTRIES,
+  MAX_LENGTH_SECONDS,
+  MIN_LENGTH_SECONDS,
   SHORT_EDITS,
   SHORT_SORTS,
   SHORT_STATUSES,
@@ -166,6 +168,8 @@ const createSchema = z.object({
     .max(MAX_ENTRIES),
   // facecam only: where the streamer's camera is. Left out, the box saved for the clip's streamer is used; sent, it is saved for them.
   facecam: facecamSchema.optional(),
+  // One-clip templates only: how long the Short runs, cold open included. Left out, the whole clip plays, or about 15 seconds of it with fast cuts.
+  lengthSeconds: z.number().int().min(MIN_LENGTH_SECONDS).max(MAX_LENGTH_SECONDS).optional(),
   secondsPerEntry: z.number().int().min(3).max(20).default(8),
   subtitle: z.string().trim().max(40).optional(),
   template: z.enum(SHORT_TEMPLATES),
@@ -368,7 +372,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip, unless one was saved for that streamer (a box sent is saved for them). secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's or a story's voiceover also takes places, a line read as each clip starts, in the order the clips are given, for every clip but the one played first (a countdown's last place, a story's first part), and a versus's takes the top side's line then the bottom's, read once the reactions have landed. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip, unless one was saved for that streamer (a box sent is saved for them). lengthSeconds sets how long a one-clip Short runs, cold open included, cut from around its moment (with fast cuts, the stretch kept widens until the cut version runs that long); left out, the whole clip plays, or about 15 seconds of it with fast cuts, and a clip shorter than asked plays whole. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's or a story's voiceover also takes places, a line read as each clip starts, in the order the clips are given, for every clip but the one played first (a countdown's last place, a story's first part), and a versus's takes the top side's line then the bottom's, read once the reactions have landed. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -511,6 +515,7 @@ const { data, error } = await unwrap(
         },
         entries,
         facecam,
+        lengthMs: request.lengthSeconds === undefined ? undefined : request.lengthSeconds * 1000,
         secondsPerEntry: request.secondsPerEntry,
         subtitle: request.subtitle ? request.subtitle : entries[0]?.label,
       })

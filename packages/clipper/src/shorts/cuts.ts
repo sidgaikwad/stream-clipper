@@ -63,6 +63,8 @@ const SEARCH_AFTER_MS = 4_000
 // A loudest second this close to the typical level is no peak, and the moment is taken to be just before chat took off.
 const FLAT_DB = 3
 const FALLBACK_BEFORE_MS = 2_000
+// A take shorter than this is a flicker, not a shot.
+const MIN_TAKE_MS = 100
 
 const stepOf = (samples: LoudnessSample[]) =>
   samples.length > 1 ? samples[1]!.at - samples[0]!.at : 1_000
@@ -125,7 +127,9 @@ const quietGaps = (loudness: LoudnessSample[], window: Span, options: CutOptions
     .map((gap) => ({ endMs: gap.endMs - options.padMs, startMs: gap.startMs + options.padMs }))
 }
 
-const length = (spans: Span[]) => spans.reduce((sum, span) => sum + span.endMs - span.startMs, 0)
+// How long spans run in all, played back to back.
+export const cutsLength = (spans: Span[]) =>
+  spans.reduce((sum, span) => sum + span.endMs - span.startMs, 0)
 
 // The edit of one clip: the stretch around its peak with the dead air cut out, the framing changing on every cut and every few seconds, and a punch in on the peak.
 export const planCuts = (
@@ -147,7 +151,7 @@ export const planCuts = (
     for (const piece of subtract([gap], protect)) pieces = subtract(pieces, piece)
   }
   pieces = pieces.filter((piece) => piece.endMs - piece.startMs >= options.minPieceMs)
-  if (length(pieces) < options.minTotalMs) pieces = [window]
+  if (cutsLength(pieces) < options.minTotalMs) pieces = [window]
 
   let editedPeak = 0
   let elapsed = 0
@@ -169,7 +173,7 @@ export const planCuts = (
   }
   let wide = true
   const cuts: Cut[] = []
-  for (const take of takes.filter((part) => part.endMs - part.startMs >= 100)) {
+  for (const take of takes.filter((part) => part.endMs - part.startMs >= MIN_TAKE_MS)) {
     if (take.punch) {
       cuts.push({ endMs: take.endMs, startMs: take.startMs, zoom: options.punchZoom })
       continue
@@ -205,6 +209,68 @@ export const planPart = (
     punchMs: punch && loudest !== null ? options.punchMs : 0,
     tailMs: window.endMs - peakMs,
   })
+}
+
+// The stretch of a clip `lengthMs` long around its peak: a third of it before the peak and the rest after, moved along when the clip ends too soon on either side. The whole clip when it is no longer than that.
+export const spanAround = (durationMs: number, peakMs: number, lengthMs: number): Span => {
+  if (lengthMs >= durationMs) return { endMs: durationMs, startMs: 0 }
+  const startMs = Math.round(Math.min(Math.max(0, peakMs - lengthMs / 3), durationMs - lengthMs))
+  return { endMs: startMs + lengthMs, startMs }
+}
+
+// Cuts held to `lengthMs` in all: the one it runs out in ends there and the ones after it are dropped, along with a last scrap too short to be a shot.
+export const trimCuts = (cuts: Cut[], lengthMs: number): Cut[] => {
+  const kept: Cut[] = []
+  let left = lengthMs
+  for (const cut of cuts) {
+    const endMs = Math.min(cut.endMs, cut.startMs + left)
+    if (endMs - cut.startMs < MIN_TAKE_MS) break
+    kept.push({ ...cut, endMs })
+    left -= endMs - cut.startMs
+  }
+  return kept
+}
+
+// How close the widening gets to the shortest stretch that fills the length asked for.
+const WIDEN_STEP_MS = 250
+
+// The edit of a clip run to `lengthMs`: the stretch around its peak is widened, a third before it and the rest after, until what is left once its dead air is cut out runs that long, then held to it. Shorter only when the whole clip is.
+export const planCutsToLength = (
+  durationMs: number,
+  loudness: LoudnessSample[],
+  peakMs: number,
+  lengthMs: number,
+  options: CutOptions = defaultCutOptions,
+): CutPlan => {
+  const planOver = (spanMs: number) => {
+    const span = spanAround(durationMs, peakMs, spanMs)
+    return planCuts(durationMs, loudness, peakMs, {
+      ...options,
+      leadMs: peakMs - span.startMs,
+      tailMs: span.endMs - peakMs,
+    })
+  }
+  let best = planOver(durationMs)
+  if (cutsLength(best.cuts) <= lengthMs) return best
+  let low = Math.min(lengthMs, durationMs)
+  let high = durationMs
+  while (high - low > WIDEN_STEP_MS) {
+    const middle = Math.round((low + high) / 2)
+    const plan = planOver(middle)
+    if (cutsLength(plan.cuts) >= lengthMs) {
+      best = plan
+      high = middle
+    } else {
+      low = middle
+    }
+  }
+  return { cuts: trimCuts(best.cuts, lengthMs), peakMs: best.peakMs }
+}
+
+// The clip without fast cuts, held to `lengthMs` around its peak: one take of the whole frame.
+export const planLength = (durationMs: number, peakMs: number, lengthMs: number): CutPlan => {
+  const span = spanAround(durationMs, peakMs, lengthMs)
+  return { cuts: [{ ...span, zoom: 1 }], peakMs: Math.max(0, peakMs - span.startMs) }
 }
 
 // A take longer than `maxMs` broken into equal parts, so the framing can change during it.

@@ -211,6 +211,17 @@ describe("shortProblem with edits", () => {
       "The cold open works on one-clip templates.",
     )
   })
+
+  test("keeps a length to the one-clip templates", () => {
+    const one = { entries: entries(1), lengthSeconds: 35, template: "full" as const, title: "Rant" }
+    expect(shortProblem(one, [])).toBeNull()
+    expect(shortProblem({ ...one, template: "smart" }, [])).toBeNull()
+    const refused =
+      "A length works on one-clip templates. A countdown, story or versus takes seconds per clip."
+    expect(shortProblem({ ...one, entries: entries(2), template: "top" }, [])).toBe(refused)
+    expect(shortProblem({ ...one, entries: entries(2), template: "story" }, [])).toBe(refused)
+    expect(shortProblem({ ...one, entries: entries(2), template: "versus" }, [])).toBe(refused)
+  })
 })
 
 describe("editNames", () => {
