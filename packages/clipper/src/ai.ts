@@ -32,8 +32,12 @@ export const buildPrompt = (channel: string, from: number, messages: ChatMessage
       .map((m) => `[${Math.round((m.at - from) / 1000)}s] ${m.user}: ${m.text}`),
   ].join("\n")
 
-// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login.
-export const askClaude = async <T>(prompt: string, jsonSchema: object): Promise<T> => {
+// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login. thinking: false answers in seconds where haiku would otherwise think for minutes on a long prompt.
+export const askClaude = async <T>(
+  prompt: string,
+  jsonSchema: object,
+  { thinking = true }: { thinking?: boolean } = {},
+): Promise<T> => {
   const claude = Bun.spawn(
     [
       "claude",
@@ -51,7 +55,13 @@ export const askClaude = async <T>(prompt: string, jsonSchema: object): Promise<
       "--json-schema",
       JSON.stringify(jsonSchema),
     ],
-    { cwd: tmpdir(), stderr: "pipe", stdin: new Blob([prompt]), stdout: "pipe" },
+    {
+      cwd: tmpdir(),
+      env: thinking ? process.env : { ...process.env, MAX_THINKING_TOKENS: "0" },
+      stderr: "pipe",
+      stdin: new Blob([prompt]),
+      stdout: "pipe",
+    },
   )
   const output = await new Response(claude.stdout).text()
   await claude.exited
