@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/common/confirm-dialog"
 import { PostButton, ShortPosts, useInstagramPosts } from "@/components/dashboard/instagram-post"
 import { SearchInput } from "@/components/dashboard/search-input"
 import { loadAllPages, SelectionBar, useSelection } from "@/components/dashboard/selection"
+import { ShortThumbnails } from "@/components/dashboard/short-thumbnails"
 import {
   ShortUploads,
   UploadButton,
@@ -78,6 +79,7 @@ function ShortRow({
   short: Short
   uploads: Upload[]
 }) {
+  const queryClient = useQueryClient()
   const template = templateOf(short.template)
   return (
     <Item variant="outline" className="items-start">
@@ -115,6 +117,13 @@ function ShortRow({
         </ItemDescription>
         <ShortUploads uploads={uploads} />
         <ShortPosts posts={posts} />
+        {short.status === "done" && (
+          <ShortThumbnails
+            onChange={() => queryClient.invalidateQueries({ queryKey: SHORTS_KEY })}
+            shortId={short.id}
+            thumbnails={short.thumbnails}
+          />
+        )}
       </ItemContent>
       <ItemActions>
         {short.status === "done" && (

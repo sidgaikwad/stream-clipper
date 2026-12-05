@@ -259,3 +259,20 @@ export function deleteShortsWarning(count: number): string {
     ? "Its video is deleted, and a render still running is canceled. A post already on YouTube or Instagram stays up."
     : "Their videos are deleted, and any render still running is canceled. Posts already on YouTube or Instagram stay up."
 }
+
+// One of a Short's thumbnails, asked for with the time the set was made, so a cached copy of an older set is never shown.
+export const thumbnailUrl = (apiUrl: string, shortId: string, number: number, madeAt: string) =>
+  `${apiUrl}/api/v1/shorts/${shortId}/thumbnails/${number}?v=${encodeURIComponent(madeAt)}`
+
+// What the thumbnail picker says under the pictures: which one goes up, and why Claude did not pick them when it did not.
+export function thumbnailLine(thumbnails: {
+  chosen: number | null
+  reason: string | null
+  source: "ai" | "basic"
+}): string {
+  const chosen = thumbnails.chosen
+    ? `Thumbnail ${thumbnails.chosen} goes up with the Short.`
+    : "No thumbnail: YouTube and Instagram pick a frame."
+  if (thumbnails.source === "ai") return `${chosen} Claude picked the frames and wrote the words.`
+  return `${chosen} Picked by loudness${thumbnails.reason ? `: ${thumbnails.reason}` : "."}`
+}

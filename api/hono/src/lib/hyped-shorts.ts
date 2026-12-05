@@ -43,6 +43,7 @@ export const queueHypedShort = async (
     progress: null,
     status: "queued",
     template: "full",
+    thumbnails: null,
     title,
     userId: owner.userId,
   }
