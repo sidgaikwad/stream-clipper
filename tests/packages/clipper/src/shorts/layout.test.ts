@@ -172,7 +172,7 @@ describe("hookOverlay", () => {
   })
 
   test("sits clear of each template's captions", () => {
-    for (const layout of ["float", "full", "split", "story", "top"] as const) {
+    for (const layout of Object.keys(CAPTION_TOP) as (keyof typeof CAPTION_TOP)[]) {
       expect(HOOK_TOP[layout] + HOOK_HEIGHT).toBeLessThanOrEqual(CAPTION_TOP[layout])
     }
   })

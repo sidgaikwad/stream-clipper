@@ -635,6 +635,7 @@ export const renderFacecam = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.facecam,
+        hookTop: HOOK_TOP.facecam,
         edits,
         input: rendered,
         log,
@@ -681,6 +682,7 @@ export const renderSmart = ({
     if (edits && rendered !== output) {
       await finish({
         captionTop: CAPTION_TOP.smart,
+        hookTop: HOOK_TOP.smart,
         edits,
         input: rendered,
         log,
