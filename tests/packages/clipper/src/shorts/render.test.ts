@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test"
 
+import { defaultCutOptions, spanAround } from "../../../../../packages/clipper/src/shorts/cuts"
 import {
   ENTRY_LEAD_MS,
   entryStartMs,
+  MIN_PICK_MS,
+  peakIn,
+  pickedSpan,
   VERSUS_LINES_FROM_MS,
   versusLines,
   voiceTimes,
 } from "../../../../../packages/clipper/src/shorts/render"
+import * as editor from "../../../../../web/next/src/lib/short-timing"
 
 describe("voiceTimes", () => {
   test("starts the hook a moment in and ends the closing line a moment before the Short", () => {
@@ -107,5 +112,75 @@ describe("versusLines", () => {
     expect(versusLines(["", "Bottom", "extra"], 12_000).map((part) => part.label)).toEqual([
       "the bottom",
     ])
+  })
+})
+
+describe("pickedSpan", () => {
+  test("keeps a stretch picked by hand as it is when it fits the clip", () => {
+    expect(pickedSpan(55_000, 12_000, 20_500)).toEqual({ endMs: 20_500, startMs: 12_000 })
+  })
+
+  test("holds it inside the clip", () => {
+    expect(pickedSpan(55_000, -2_000, 70_000)).toEqual({ endMs: 55_000, startMs: 0 })
+    expect(pickedSpan(55_000, 60_000, 62_000)).toEqual({ endMs: 55_000, startMs: 54_000 })
+  })
+
+  test("never runs shorter than the least a stretch may", () => {
+    expect(pickedSpan(55_000, 10_000, 10_200)).toEqual({
+      endMs: 10_000 + MIN_PICK_MS,
+      startMs: 10_000,
+    })
+  })
+})
+
+describe("peakIn", () => {
+  const loudness = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((second) => ({
+    at: second * 1000,
+    db: second === 3 ? -10 : second === 8 ? -12 : -30,
+  }))
+
+  test("is the clip's own peak when the stretch holds it", () => {
+    expect(peakIn(loudness, 3_000, { endMs: 6_000, startMs: 2_000 })).toBe(1_000)
+  })
+
+  test("is the stretch's loudest second when the peak is outside it", () => {
+    expect(peakIn(loudness, 3_000, { endMs: 10_000, startMs: 6_000 })).toBe(2_000)
+  })
+
+  test("is the stretch's start when there is nothing to hear in it", () => {
+    expect(peakIn([], 3_000, { endMs: 10_000, startMs: 6_000 })).toBe(0)
+  })
+})
+
+describe("the Shorts editor's copy of the render's timing", () => {
+  test("matches the render's own numbers", () => {
+    expect(editor.ENTRY_LEAD_MS).toBe(ENTRY_LEAD_MS)
+    expect(editor.CUT_LEAD_MS).toBe(defaultCutOptions.leadMs)
+    expect(editor.CUT_TAIL_MS).toBe(defaultCutOptions.tailMs)
+    expect(editor.MIN_PICK_MS).toBe(MIN_PICK_MS)
+  })
+
+  test("shades the stretch the render plays", () => {
+    for (const [peak, duration, seconds] of [
+      [28_000, 55_000, 8],
+      [1_000, 55_000, 8],
+      [53_000, 55_000, 8],
+      [10_000, 6_000, 8],
+    ] as const) {
+      const stretch = editor.autoEntryStretch(peak, duration, seconds)
+      const length = Math.min(seconds * 1000, duration)
+      expect(stretch.startMs).toBe(entryStartMs(peak, duration, length))
+      expect(stretch.endMs - stretch.startMs).toBe(length)
+    }
+    const typed = { cuts: false, durationMs: 55_000, lengthSeconds: 30, peakMs: 30_000 }
+    expect(editor.autoClipStretch(typed)).toEqual(spanAround(55_000, 30_000, 30_000))
+    for (const [start, end] of [
+      [12_000, 20_500],
+      [-2_000, 70_000],
+      [60_000, 62_000],
+      [10_000, 10_200],
+    ] as const) {
+      expect(editor.pickedStretch(55_000, start, end)).toEqual(pickedSpan(55_000, start, end))
+    }
   })
 })

@@ -222,6 +222,27 @@ describe("shortProblem with edits", () => {
     expect(shortProblem({ ...one, entries: entries(2), template: "story" }, [])).toBe(refused)
     expect(shortProblem({ ...one, entries: entries(2), template: "versus" }, [])).toBe(refused)
   })
+
+  test("takes a stretch picked by hand on any template, start first", () => {
+    const picked = (startSeconds?: number, endSeconds?: number) => [
+      { clipId: "clip-0", endSeconds, startSeconds },
+    ]
+    expect(
+      shortProblem({ entries: picked(4, 12.5), template: "full", title: "Rant" }, []),
+    ).toBeNull()
+    expect(
+      shortProblem(
+        { entries: [...picked(4, 12), { clipId: "clip-1" }], template: "top", title: "Top 2" },
+        [],
+      ),
+    ).toBeNull()
+    expect(shortProblem({ entries: picked(undefined, 12), template: "full", title: "R" }, [])).toBe(
+      "A clip's stretch needs a start as well as an end.",
+    )
+    expect(shortProblem({ entries: picked(12, 12.5), template: "full", title: "R" }, [])).toBe(
+      "A clip's stretch has to end at least 1 second after it starts.",
+    )
+  })
 })
 
 describe("editNames", () => {

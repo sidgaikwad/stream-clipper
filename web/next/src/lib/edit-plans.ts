@@ -81,7 +81,8 @@ export type DraftClip = {
 export type ShortDraft = {
   captions: boolean
   cuts: boolean
-  entries: { clip: DraftClip; label: string; start: number | null }[]
+  // Start and end in seconds into the clip; a start with no end plays the template's seconds from it, and neither leaves the stretch to the render.
+  entries: { clip: DraftClip; end: number | null; label: string; start: number | null }[]
   hook: string
   intro: string
   outro: string
@@ -106,6 +107,7 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
         reviewScore: clip.reviewScore,
         reviewTitle: clip.reviewTitle,
       },
+      end: null,
       label: clip.channelName.replace(/^@/, ""),
       start: clip.startSeconds,
     })),
@@ -134,7 +136,7 @@ export function clipDraft(
   return {
     captions,
     cuts: false,
-    entries: [{ clip, label: clip.channelName.replace(/^@/, ""), start: null }],
+    entries: [{ clip, end: null, label: clip.channelName.replace(/^@/, ""), start: null }],
     hook: spokenHook(hook),
     intro,
     outro,

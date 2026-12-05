@@ -26,6 +26,7 @@ const { positionals, values } = parseArgs({
     claude: { type: "boolean" },
     "cold-open": { type: "boolean" },
     cuts: { type: "boolean" },
+    end: { type: "string" },
     facecam: { type: "string" },
     hook: { type: "string" },
     labels: { type: "string" },
@@ -73,7 +74,11 @@ Options:
                         long it runs (default: 12); full, smart, split and facecam: how long the
                         Short runs, cold open included, cut from around the moment (default: the
                         whole clip, or about 15 with --cuts)
-  --start <n>           top, float, story and versus: seconds into each clip to start from (default: 4 before its moment)
+  --start <n>           seconds into each clip to start from (default: a moment before its moment
+                        on a countdown, story or versus, the clip's start on a one-clip template)
+  --end <n>             with --start, seconds into each clip to end at: that exact stretch plays,
+                        whatever --seconds says; on a one-clip template fast cuts and the cold open
+                        work inside it
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
   --facecam <x,y,w,h>   facecam only: where the camera is, as fractions of the frame from its top
@@ -142,6 +147,9 @@ const streamerOf = async (clip: string) => {
   return ((await meta.json()) as ClipMeta).channel.replace(/^@/, "")
 }
 
+// The stretch picked with --start and --end, in ms.
+const startMs = values.start === undefined ? undefined : Number(values.start) * 1000
+const endMs = values.end === undefined ? undefined : Number(values.end) * 1000
 // A one-clip Short's length, from --seconds.
 const lengthMs = values.seconds === undefined ? undefined : Number(values.seconds) * 1000
 const output = resolve(cwd, values.out ?? join("shorts", `${template}-${stamp(Date.now())}.mp4`))
@@ -170,7 +178,8 @@ if (template === "top" || template === "float") {
     clips.map(async (file, index) => ({
       file,
       label: named[index] ? named[index] : await streamerOf(file),
-      startMs: values.start === undefined ? undefined : Number(values.start) * 1000,
+      endMs,
+      startMs,
     })),
   )
   await renderTop({
@@ -190,7 +199,8 @@ if (template === "top" || template === "float") {
     output,
     parts: clips.map((file) => ({
       file,
-      startMs: values.start === undefined ? undefined : Number(values.start) * 1000,
+      endMs,
+      startMs,
     })),
     secondsPerPart: values.seconds === undefined ? undefined : Number(values.seconds),
     title: values.title ?? "Wait for the ending",
@@ -204,9 +214,11 @@ if (template === "top" || template === "float") {
     clip: clips[0]!,
     edits,
     facecam: clampBox({ height: height!, width: width!, x: x!, y: y! }),
+    endMs,
     lengthMs,
     log,
     output,
+    startMs,
     title: values.title,
   })
 } else if (template === "versus") {
@@ -216,7 +228,8 @@ if (template === "top" || template === "float") {
     clips.map(async (file, index) => ({
       file,
       label: named[index] ? named[index] : await streamerOf(file),
-      startMs: values.start === undefined ? undefined : Number(values.start) * 1000,
+      endMs,
+      startMs,
     })),
   )
   await renderVersus({
@@ -231,10 +244,12 @@ if (template === "top" || template === "float") {
   await renderSmart({
     clip: clips[0]!,
     edits,
+    endMs,
     lengthMs,
     log,
     modelsDir: edits.modelsDir!,
     output,
+    startMs,
     title: values.title ?? `${await streamerOf(clips[0]!)} goes off`,
   })
 } else if (template === "full") {
@@ -242,9 +257,11 @@ if (template === "top" || template === "float") {
   await renderFull({
     clip: clips[0]!,
     edits,
+    endMs,
     lengthMs,
     log,
     output,
+    startMs,
     subtitle: values.subtitle ?? streamer,
     title: values.title ?? `${streamer} goes off`,
   })
@@ -254,9 +271,11 @@ if (template === "top" || template === "float") {
     background: resolve(cwd, values.background!),
     clip: clips[0]!,
     edits,
+    endMs,
     lengthMs,
     log,
     output,
+    startMs,
     title: values.title,
   })
 }

@@ -8,12 +8,13 @@ import {
   RiMovie2Line,
   RiSparklingLine,
 } from "@remixicon/react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { cn } from "cn"
 import type { InferResponseType } from "hono/client"
 import Link from "next/link"
 import * as React from "react"
 
+import { ClipTrim } from "@/components/dashboard/clip-trim"
 import { FacecamPicker } from "@/components/dashboard/facecam-picker"
 import { InstagramAccounts } from "@/components/dashboard/instagram-post"
 import { SHORTS_KEY, ShortList } from "@/components/dashboard/short-list"
@@ -56,6 +57,8 @@ import {
   type ShortDraft,
 } from "@/lib/edit-plans"
 import {
+  autoClipStretch,
+  autoEntryStretch,
   clipLimit,
   defaultSeconds,
   DEFAULT_VOICE,
@@ -68,6 +71,7 @@ import {
   MIN_LENGTH_SECONDS,
   moveEntry,
   openingLabel,
+  pickedStretch,
   placeLines,
   SHORT_TEMPLATES,
   suggestedTitle,
@@ -79,6 +83,7 @@ import {
   voiceFields,
   voicedPlaces,
   type ShortTemplateId,
+  type Stretch,
   type VoiceId,
 } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
@@ -86,9 +91,19 @@ import { relativeTime } from "@/lib/time"
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
 type Entry = {
   clip: DraftClip
+  // Seconds into the clip where its stretch ends; null with a start plays the template's seconds from it.
+  end: number | null
   label: string
-  // Seconds into the clip where its part of a countdown or story starts; null starts it just before the clip's moment, found when it renders.
+  // Seconds into the clip where its stretch starts; null leaves the stretch to the render, which finds it from the clip's moment.
   start: number | null
+}
+
+// What a clip's timeline needs from the editor: the stretch the render would pick, and the moment it found.
+type EntryMoment = {
+  auto: Stretch | null
+  durationMs: number
+  finding: boolean
+  peakMs: number | null
 }
 
 const clipVideo = (id: string) => `${config.api.url}/api/v1/clips/${id}/video`
@@ -160,24 +175,29 @@ function EntryRow({
   countdown,
   entry,
   index,
+  moment,
   named,
   onChange,
   onMove,
   onRemove,
   ordered,
+  seconds,
   stacked,
   total,
 }: {
   countdown: boolean
   entry: Entry
   index: number
+  moment: EntryMoment
   onChange: (next: Entry) => void
   onMove: (to: number) => void
   // Its name is drawn on the Short, so it can be changed here.
   named: boolean
   onRemove: () => void
-  // Part of a Short of several clips, which can be moved and started anywhere.
+  // Part of a Short of several clips, which can be moved.
   ordered: boolean
+  // How long a part plays from a start with no end, on a countdown, story or versus.
+  seconds: number
   // One of two clips shown at once, one over the other.
   stacked: boolean
   total: number
@@ -189,18 +209,22 @@ function EntryRow({
         ? "Top"
         : "Bottom"
       : `Part ${index + 1}`
-  const video = React.useRef<HTMLVideoElement>(null)
+  const { durationMs } = moment
+  const picked =
+    entry.start === null
+      ? null
+      : pickedStretch(
+          durationMs,
+          entry.start * 1000,
+          entry.end !== null
+            ? entry.end * 1000
+            : ordered
+              ? entry.start * 1000 + seconds * 1000
+              : durationMs,
+        )
   return (
     <Item variant="outline" className="items-start">
-      <video
-        ref={video}
-        aria-label={clipTitle(entry.clip)}
-        className="bg-muted aspect-video w-44 rounded-md"
-        controls
-        preload="metadata"
-        src={clipVideo(entry.clip.id)}
-      />
-      <ItemContent>
+      <ItemContent className="min-w-0">
         <ItemTitle>
           {ordered && <Badge>{place}</Badge>}
           <span className="line-clamp-1">{clipTitle(entry.clip)}</span>
@@ -208,47 +232,35 @@ function EntryRow({
         <ItemDescription>
           {entry.clip.channelName} · {formatDuration(entry.clip.durationMs)}
         </ItemDescription>
-        {ordered && (
-          <div className="flex flex-wrap items-end gap-2">
-            {named && (
-              <Field className="w-44">
-                <FieldLabel htmlFor={`label-${entry.clip.id}`}>
-                  {countdown ? "Name on the list" : "Name on screen"}
-                </FieldLabel>
-                <Input
-                  id={`label-${entry.clip.id}`}
-                  maxLength={40}
-                  value={entry.label}
-                  onChange={(event) => onChange({ ...entry, label: event.target.value })}
-                />
-              </Field>
-            )}
-            <Field className="w-28">
-              <FieldLabel htmlFor={`start-${entry.clip.id}`}>Starts at</FieldLabel>
-              <Input
-                id={`start-${entry.clip.id}`}
-                readOnly
-                className="cursor-default"
-                value={entry.start === null ? "Auto" : formatDuration(entry.start * 1000)}
-              />
-            </Field>
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (video.current) {
-                  onChange({ ...entry, start: Math.floor(video.current.currentTime) })
-                }
-              }}
-            >
-              Start here
-            </Button>
-            {entry.start !== null && (
-              <Button variant="ghost" onClick={() => onChange({ ...entry, start: null })}>
-                Auto
-              </Button>
-            )}
-          </div>
+        {ordered && named && (
+          <Field className="w-44">
+            <FieldLabel htmlFor={`label-${entry.clip.id}`}>
+              {countdown ? "Name on the list" : "Name on screen"}
+            </FieldLabel>
+            <Input
+              id={`label-${entry.clip.id}`}
+              maxLength={40}
+              value={entry.label}
+              onChange={(event) => onChange({ ...entry, label: event.target.value })}
+            />
+          </Field>
         )}
+        <ClipTrim
+          auto={moment.auto}
+          durationMs={durationMs}
+          finding={moment.finding}
+          label={clipTitle(entry.clip)}
+          peakMs={moment.peakMs}
+          picked={picked}
+          src={clipVideo(entry.clip.id)}
+          onChange={(next) =>
+            onChange({
+              ...entry,
+              end: next ? next.endMs / 1000 : null,
+              start: next ? next.startMs / 1000 : null,
+            })
+          }
+        />
       </ItemContent>
       <ItemActions>
         {ordered && (
@@ -348,8 +360,8 @@ function StartNote({ start }: { start: Start }) {
         <AlertTitle>Added from Viral clips</AlertTitle>
         <AlertDescription>
           <p>
-            It is in your clips now. Make it yours: pick a template, set where it starts, add hook
-            text, captions and a voiceover, then render. The finished Short shows up under Your
+            It is in your clips now. Make it yours: pick a template, pick the stretch it plays, add
+            hook text, captions and a voiceover, then render. The finished Short shows up under Your
             Shorts, ready to download or post.
           </p>
           {parts.length ? (
@@ -540,12 +552,54 @@ function Editor({ start }: { start: Start }) {
         tracked: Boolean(camChannel),
       })
     : null
+  // A one-clip Short whose stretch was picked by hand: the stretch sets its length.
+  const pickedOne = !ordered && used[0] !== undefined && used[0].start !== null
+  const momentOf = useQueries({
+    queries: used.map((entry) => ({
+      queryFn: async () => {
+        const { data, error } = await unwrap(
+          apiClient.v1.clips[":id"].moment.$get({ param: { id: entry.clip.id } }),
+        )
+        if (error) throw new Error(error.message)
+        return data.moment
+      },
+      queryKey: ["clips", entry.clip.id, "moment"],
+      retry: false,
+      staleTime: Infinity,
+    })),
+  })
+  // What each clip's timeline shows before it is touched: the stretch the render would pick on its own.
+  const moments: EntryMoment[] = used.map((entry, index) => {
+    const query = momentOf[index]
+    const found = query?.data
+    if (!found) {
+      return {
+        auto: null,
+        durationMs: entry.clip.durationMs,
+        finding: Boolean(query?.isPending),
+        peakMs: null,
+      }
+    }
+    return {
+      auto: ordered
+        ? autoEntryStretch(found.peakMs, found.durationMs, seconds)
+        : autoClipStretch({
+            cuts: cuts && format.cuts,
+            durationMs: found.durationMs,
+            lengthSeconds: lengthSet,
+            peakMs: found.peakMs,
+          }),
+      durationMs: found.durationMs,
+      finding: false,
+      peakMs: found.peakMs,
+    }
+  })
   const problem = draftProblem(
     {
       background,
       entryCount: used.length,
       facecam: facecam !== null,
-      lengthSeconds: ordered ? null : lengthSet,
+      lengthSeconds: ordered || pickedOne ? null : lengthSet,
       template,
       title,
     },
@@ -559,7 +613,10 @@ function Editor({ start }: { start: Start }) {
   }
 
   const add = (clip: Clip) => {
-    const next = [...entries, { clip, label: clip.channelName.replace(/^@/, ""), start: null }]
+    const next = [
+      ...entries,
+      { clip, end: null, label: clip.channelName.replace(/^@/, ""), start: null },
+    ]
     setEntries(next)
     follow(template, next.length)
   }
@@ -574,7 +631,8 @@ function Editor({ start }: { start: Start }) {
             entries: used.map((entry) => ({
               clipId: entry.clip.id,
               label: entry.label.trim() ? entry.label.trim() : undefined,
-              startSeconds: ordered && entry.start !== null ? entry.start : undefined,
+              endSeconds: entry.start !== null && entry.end !== null ? entry.end : undefined,
+              startSeconds: entry.start !== null ? entry.start : undefined,
             })),
             edits: {
               captions,
@@ -590,7 +648,7 @@ function Editor({ start }: { start: Start }) {
                   }
                 : undefined,
             },
-            lengthSeconds: !ordered && lengthSet !== null ? lengthSet : undefined,
+            lengthSeconds: !ordered && !pickedOne && lengthSet !== null ? lengthSet : undefined,
             secondsPerEntry: seconds,
             template,
             title: title.trim() ? title.trim() : undefined,
@@ -695,10 +753,12 @@ function Editor({ start }: { start: Start }) {
         <h2 id="clips-heading" className="mb-3 font-medium">
           {`2. ${countdown ? "Add clips, best first" : stacked ? "Add the two clips, top first" : ordered ? "Add clips in story order" : "Add the clip"}`}
         </h2>
-        {ordered && used.length > 0 && (
+        {used.length > 0 && (
           <p className="text-muted-foreground mb-3 text-sm">
-            Each clip starts 2 seconds before its moment. Scrub one and press Start here to pick
-            your own.
+            {ordered
+              ? "Each clip plays the shaded stretch of its timeline, found from its moment (the dotted line)."
+              : "The clip plays the shaded stretch of its timeline, found from its moment (the dotted line)."}{" "}
+            Drag the handles to pick your own, and Play selection to watch it.
           </p>
         )}
         {used.length > 0 && (
@@ -709,8 +769,10 @@ function Editor({ start }: { start: Start }) {
                 countdown={countdown}
                 entry={entry}
                 index={index}
+                moment={moments[index]!}
                 named={format.named}
                 ordered={ordered}
+                seconds={seconds}
                 stacked={stacked}
                 total={used.length}
                 onChange={(next) =>
@@ -860,8 +922,9 @@ function Editor({ start }: { start: Start }) {
                 min={MIN_LENGTH_SECONDS}
                 max={MAX_LENGTH_SECONDS}
                 step={1}
+                disabled={pickedOne}
                 placeholder={cuts && format.cuts ? "About 15" : "Whole clip"}
-                value={lengthSet ?? ""}
+                value={pickedOne ? "" : (lengthSet ?? "")}
                 onChange={(event) =>
                   setLength(
                     Number.isNaN(event.target.valueAsNumber) ? null : event.target.valueAsNumber,
@@ -869,12 +932,14 @@ function Editor({ start }: { start: Start }) {
                 }
               />
               <FieldDescription>
-                {lengthNote({
-                  clipMs: used[0] ? used[0].clip.durationMs : null,
-                  coldOpen,
-                  cuts: cuts && format.cuts,
-                  seconds: lengthSet,
-                })}
+                {pickedOne
+                  ? "The stretch you picked on the clip's timeline sets the length. Press Auto there to set it here instead."
+                  : lengthNote({
+                      clipMs: used[0] ? used[0].clip.durationMs : null,
+                      coldOpen,
+                      cuts: cuts && format.cuts,
+                      seconds: lengthSet,
+                    })}
               </FieldDescription>
             </Field>
           )}

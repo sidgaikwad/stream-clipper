@@ -10,6 +10,7 @@ import { z } from "zod"
 
 import { batchInput, batchResponseSchema, refused, uniqueIds, type BatchOutcome } from "@/lib/batch"
 import { deleteClips } from "@/lib/clip-cleanup"
+import { clipMoment } from "@/lib/clip-moment"
 import { clipPath, clipValues, searchWords } from "@/lib/clips"
 import {
   ApiError,
@@ -18,7 +19,7 @@ import {
   validationErrorResponses,
 } from "@/lib/error"
 import { paging, pagingFields } from "@/lib/paging"
-import { shortClips } from "@/lib/short-runner"
+import { shortClips, shortsAvailable } from "@/lib/short-runner"
 import { escapeLike } from "@/lib/sql"
 import { videoResponse, videoResponses } from "@/lib/stream"
 
@@ -43,6 +44,11 @@ const clipSchema = z.object({
     .string()
     .nullable()
     .meta({ format: "date-time", example: "2026-11-03T14:22:05.000Z" }),
+})
+
+const momentSchema = z.object({
+  durationMs: z.number().meta({ example: 55000 }),
+  peakMs: z.number().meta({ example: 28500 }),
 })
 
 const listQuerySchema = z.object({
@@ -334,5 +340,51 @@ const { data, error } = await unwrap(apiClient.v1.clips[":id"].$get({ param: { i
       if (!file || !(await file.exists())) throw new ApiError(404, "NOT_FOUND", "Not found")
 
       return videoResponse(c, file)
+    },
+  )
+  .get(
+    "/:id/moment",
+    describeRoute({
+      tags: ["Clips"],
+      description:
+        "Where one of your clips' moment is, found the way a Short's render finds it: the clip's length and the peak, in ms from its start. The Shorts editor starts each clip's stretch from it. Read once per clip and kept until the file changes",
+      ...({
+        "x-codeSamples": [
+          {
+            lang: "typescript",
+            label: "hono/client",
+            source: `import { apiClient, unwrap } from "@/lib/api/client"
+
+const { data, error } = await unwrap(apiClient.v1.clips[":id"].moment.$get({ param: { id } }))`,
+          },
+        ],
+      } as object),
+      responses: {
+        200: {
+          description: "OK",
+          content: {
+            "application/json": {
+              schema: resolver(z.object({ data: z.object({ moment: momentSchema }) })),
+            },
+          },
+        },
+        ...authErrorResponses,
+        ...notFoundErrorResponses,
+      },
+    }),
+    async (c) => {
+      if (!shortsAvailable()) {
+        throw new ApiError(404, "NOT_FOUND", "This server does not render Shorts.")
+      }
+      const id = c.req.param("id")
+      const [row] = await db
+        .select({ fileKey: clip.fileKey })
+        .from(clip)
+        .where(and(eq(clip.id, id), eq(clip.userId, c.get("user").id)))
+        .limit(1)
+      const path = row ? clipPath(clipsDir(), row.fileKey) : null
+      if (!path || !(await Bun.file(path).exists()))
+        throw new ApiError(404, "NOT_FOUND", "Not found")
+      return c.json({ data: { moment: await clipMoment(id, path) } })
     },
   )
