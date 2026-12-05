@@ -426,3 +426,15 @@ export function lengthNote({
     : "Plays this long from around the moment: a third before it, the rest after."
   return coldOpen ? `${how} The cold open counts toward it.` : how
 }
+
+export {
+  autoClipStretch,
+  autoEntryStretch,
+  clipTime,
+  CUT_LEAD_MS,
+  CUT_TAIL_MS,
+  ENTRY_LEAD_MS,
+  MIN_PICK_MS,
+  pickedStretch,
+  type Stretch,
+} from "@/lib/short-timing"

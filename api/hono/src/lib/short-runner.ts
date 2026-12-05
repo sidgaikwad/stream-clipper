@@ -31,7 +31,7 @@ export type ShortPlan = {
     // The lines are fetched when the render starts, since writing them can take Claude a while.
     voiceover: { lines: () => Promise<VoiceoverLines>; voice: VoiceId } | null
   }
-  entries: { file: string; label: string; startMs?: number }[]
+  entries: { endMs?: number; file: string; label: string; startMs?: number }[]
   facecam?: FacecamBox
   // One-clip templates: how long the Short runs, cold open included.
   lengthMs?: number
@@ -178,10 +178,12 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         clip: first.file,
         edits,
         facecam: plan.facecam,
+        endMs: first.endMs,
         lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,
+        startMs: first.startMs,
         title: job.title ? job.title : undefined,
       })
     } else if (job.template === "versus") {
@@ -201,11 +203,13 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       await engine.renderSmart({
         clip: first.file,
         edits,
+        endMs: first.endMs,
         lengthMs: plan.lengthMs,
         log,
         modelsDir: modelsDir(),
         output,
         signal: abort.signal,
+        startMs: first.startMs,
         title: job.title,
       })
     } else if (job.template === "full") {
@@ -213,10 +217,12 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       await engine.renderFull({
         clip: first.file,
         edits,
+        endMs: first.endMs,
         lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,
+        startMs: first.startMs,
         subtitle: plan.subtitle,
         title: job.title,
       })
@@ -226,10 +232,12 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         background: join(backgroundsDir(), plan.background ?? ""),
         clip: first.file,
         edits,
+        endMs: first.endMs,
         lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,
+        startMs: first.startMs,
         title: job.title ? job.title : undefined,
       })
     } else if (job.template === "story") {

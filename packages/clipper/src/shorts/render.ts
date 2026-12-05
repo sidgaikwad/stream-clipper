@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { measureLoudness } from "@/loudness"
+import { measureLoudness, type LoudnessSample } from "@/loudness"
 import type { ClipMeta } from "@/output"
 import {
   captionStates,
@@ -21,6 +21,7 @@ import {
   planCutsToLength,
   planLength,
   planPart,
+  type Span,
 } from "@/shorts/cuts"
 import { defaultFollowOptions, findFaces, followFace } from "@/shorts/faces"
 import {
@@ -84,6 +85,8 @@ export type Voiceover = {
 }
 
 export type TopEntry = {
+  // Where its part ends; with startMs, that exact stretch plays, whatever the length asked for.
+  endMs?: number
   file: string
   label: string
   // Where in the clip its part starts; left out, it starts a moment before the clip's peak.
@@ -106,11 +109,15 @@ export type TopOptions = {
 export type FullOptions = {
   clip: string
   edits?: Edits
+  // The stretch of the clip picked by hand, from startMs to endMs; with either set, lengthMs is ignored and fast cuts and the cold open work inside it.
+  endMs?: number
   // How long the Short runs, cold open included, cut from around the moment; left out, the whole clip plays, or about 15 seconds of it with fast cuts. Never longer than the clip.
   lengthMs?: number
   log?: (message: string) => void
   output: string
   signal?: AbortSignal
+  // Where the stretch picked by hand starts; the clip's start when only endMs is set.
+  startMs?: number
   subtitle?: string
   title: string
 }
@@ -119,17 +126,23 @@ export type SplitRenderOptions = {
   background: string
   clip: string
   edits?: Edits
+  // The stretch of the clip picked by hand, from startMs to endMs; with either set, lengthMs is ignored and fast cuts and the cold open work inside it.
+  endMs?: number
   // How long the Short runs, cold open included, cut from around the moment; left out, the whole clip plays, or about 15 seconds of it with fast cuts. Never longer than the clip.
   lengthMs?: number
   log?: (message: string) => void
   output: string
   signal?: AbortSignal
+  // Where the stretch picked by hand starts; the clip's start when only endMs is set.
+  startMs?: number
   title?: string
 }
 
 export type FacecamRenderOptions = {
   clip: string
   edits?: Edits
+  // The stretch of the clip picked by hand, from startMs to endMs; with either set, lengthMs is ignored and fast cuts and the cold open work inside it.
+  endMs?: number
   // Where the streamer's camera sits in the clip.
   facecam: FrameBox
   // How long the Short runs, cold open included, cut from around the moment; left out, the whole clip plays, or about 15 seconds of it with fast cuts. Never longer than the clip.
@@ -137,12 +150,16 @@ export type FacecamRenderOptions = {
   log?: (message: string) => void
   output: string
   signal?: AbortSignal
+  // Where the stretch picked by hand starts; the clip's start when only endMs is set.
+  startMs?: number
   title?: string
 }
 
 export type SmartRenderOptions = {
   clip: string
   edits?: Edits
+  // The stretch of the clip picked by hand, from startMs to endMs; with either set, lengthMs is ignored and fast cuts and the cold open work inside it.
+  endMs?: number
   // How long the Short runs, cold open included, cut from around the moment; left out, the whole clip plays, or about 15 seconds of it with fast cuts. Never longer than the clip.
   lengthMs?: number
   log?: (message: string) => void
@@ -150,10 +167,14 @@ export type SmartRenderOptions = {
   modelsDir: string
   output: string
   signal?: AbortSignal
+  // Where the stretch picked by hand starts; the clip's start when only endMs is set.
+  startMs?: number
   title: string
 }
 
 export type VersusSide = {
+  // Where its part ends; with startMs, that exact stretch plays, whatever the length asked for.
+  endMs?: number
   file: string
   // The name drawn against the seam.
   label: string
@@ -173,6 +194,8 @@ export type VersusRenderOptions = {
 }
 
 export type StoryPart = {
+  // Where its part ends; with startMs, that exact stretch plays, whatever the length asked for.
+  endMs?: number
   file: string
   // Where in the clip its part starts; a moment before its peak when not given, like a countdown place.
   startMs?: number
@@ -271,10 +294,39 @@ export const ENTRY_LEAD_MS = 4_000
 export const entryStartMs = (peakMs: number, lengthMs: number, durationMs: number) =>
   Math.max(0, Math.min(peakMs - ENTRY_LEAD_MS, lengthMs - durationMs))
 
-// The stretch of a clip a countdown place or story part plays: that many seconds from the start picked, or from a moment before its peak when none was, moved earlier when the clip ends too soon.
-const entryWindow = async (file: string, seconds: number, startMs?: number) => {
+// A stretch picked by hand runs at least this long.
+export const MIN_PICK_MS = 1_000
+
+// A stretch picked by hand from startMs to endMs, kept inside a clip `lengthMs` long and at least MIN_PICK_MS long where the clip allows.
+export const pickedSpan = (lengthMs: number, startMs: number, endMs: number): Span => {
+  const start = Math.max(0, Math.min(startMs, lengthMs - MIN_PICK_MS))
+  return { endMs: Math.min(lengthMs, Math.max(endMs, start + MIN_PICK_MS)), startMs: start }
+}
+
+// Where the moment falls in a stretch picked by hand, counted from its start: the clip's own peak when the stretch holds it, else the stretch's loudest sample.
+export const peakIn = (loudness: LoudnessSample[], peakMs: number, span: Span) => {
+  if (peakMs >= span.startMs && peakMs < span.endMs) return peakMs - span.startMs
+  let loudest: LoudnessSample | null = null
+  for (const sample of loudness) {
+    if (sample.at < span.startMs || sample.at >= span.endMs) continue
+    if (!loudest || sample.db > loudest.db) loudest = sample
+  }
+  return loudest ? loudest.at - span.startMs : 0
+}
+
+// The stretch of a clip a countdown place, story part or versus side plays: the one picked when both ends were, else that many seconds from the start picked, or from a moment before its peak when none was, moved earlier when the clip ends too soon.
+const entryWindow = async (file: string, seconds: number, startMs?: number, endMs?: number) => {
   const moment = startMs === undefined ? await findMoment(file) : null
   const lengthMs = moment ? moment.durationMs : await probeDurationMs(file)
+  if (startMs !== undefined && endMs !== undefined) {
+    const span = pickedSpan(lengthMs, startMs, endMs)
+    return {
+      durationMs: span.endMs - span.startMs,
+      lengthMs,
+      loudness: undefined,
+      startMs: span.startMs,
+    }
+  }
   const durationMs = Math.min(seconds * 1000, lengthMs)
   return {
     durationMs,
@@ -292,20 +344,46 @@ const MIN_EDIT_MS = 3_000
 type EditStep = {
   clip: string
   edits?: Edits
+  // The end of a stretch picked by hand; with startMs or this set, lengthMs is ignored.
+  endMs?: number
   // How long the Short runs, cold open included; left out, the clip plays whole, or cut down to about 15 seconds with fast cuts.
   lengthMs?: number
   log?: (message: string) => void
   signal?: AbortSignal
+  // The start of a stretch picked by hand.
+  startMs?: number
   work: string
   // False keeps every cut at the whole frame, for a template that cuts a fixed box out of it.
   zoom?: boolean
 }
 
-// The clip as a single-clip template plays it: cut down to its moment, held to the length asked for, and opened on its moment, as the edits ask; otherwise the clip as it is.
-const editedClip = async ({ clip, edits, lengthMs, log, signal, work, zoom = true }: EditStep) => {
-  if (!edits?.cuts && !edits?.coldOpen && !lengthMs) return clip
+// The clip as a single-clip template plays it: the stretch picked by hand, or cut down to its moment and held to the length asked for, then opened on its moment, as the edits ask; otherwise the clip as it is.
+const editedClip = async ({
+  clip,
+  edits,
+  endMs,
+  lengthMs,
+  log,
+  signal,
+  startMs,
+  work,
+  zoom = true,
+}: EditStep) => {
+  const picked = startMs !== undefined || endMs !== undefined
+  if (!edits?.cuts && !edits?.coldOpen && !lengthMs && !picked) return clip
   const moment = await findMoment(clip)
+  const span = picked
+    ? pickedSpan(moment.durationMs, startMs ?? 0, endMs ?? moment.durationMs)
+    : null
+  const whole = span !== null && span.startMs === 0 && span.endMs >= moment.durationMs
   const planFor = (targetMs?: number) => {
+    // A stretch picked by hand plays whole, with fast cuts only dropping its dead air around its own loudest second.
+    if (span) {
+      if (edits?.cuts) return planPart(moment.durationMs, moment.loudness, span, true)
+      return whole
+        ? null
+        : { cuts: [{ ...span, zoom: 1 }], peakMs: peakIn(moment.loudness, moment.peakMs, span) }
+    }
     if (edits?.cuts) {
       return targetMs
         ? planCutsToLength(moment.durationMs, moment.loudness, moment.peakMs, targetMs)
@@ -315,16 +393,16 @@ const editedClip = async ({ clip, edits, lengthMs, log, signal, work, zoom = tru
       ? planLength(moment.durationMs, moment.peakMs, targetMs)
       : null
   }
-  let plan = planFor(lengthMs)
+  let plan = planFor(span ? undefined : lengthMs)
   // The teaser and the rewind play in front of the edit, so the edit makes room for them.
-  if (edits?.coldOpen && lengthMs) {
+  if (edits?.coldOpen && lengthMs && !span) {
     const opening = plan
       ? planColdOpen(cutsLength(plan.cuts), plan.peakMs)
       : planColdOpen(moment.durationMs, moment.peakMs)
     if (opening) plan = planFor(Math.max(MIN_EDIT_MS, lengthMs - coldOpenLengthMs(opening)))
   }
   let source = clip
-  let peakMs = moment.peakMs
+  let peakMs = span ? peakIn(moment.loudness, moment.peakMs, span) : moment.peakMs
   if (plan) {
     log?.(edits?.cuts ? "Cutting the clip" : "Trimming the clip")
     const cuts = zoom ? plan.cuts : plan.cuts.map((cut) => ({ ...cut, zoom: 1 }))
@@ -569,7 +647,7 @@ export const renderTop = ({
       const overlay = join(work, `overlay-${current}.png`)
       const draw = style === "floating" ? floatingOverlay : topOverlay
       await rasterize(draw({ current, font, labels, title }), overlay)
-      const window = await entryWindow(entry.file, secondsPerEntry, entry.startMs)
+      const window = await entryWindow(entry.file, secondsPerEntry, entry.startMs, entry.endMs)
       const segment = join(work, `segment-${current}.mp4`)
       const cut = {
         clip: entry.file,
@@ -645,7 +723,7 @@ export const renderStory = ({
       log?.(`part ${index + 1} of ${parts.length}`)
       const overlay = join(work, `overlay-${index}.png`)
       await rasterize(storyOverlay({ current: index, font, parts: parts.length, title }), overlay)
-      const window = await entryWindow(part.file, secondsPerPart, part.startMs)
+      const window = await entryWindow(part.file, secondsPerPart, part.startMs, part.endMs)
       let cut = { clip: part.file, durationMs: window.durationMs, startMs: window.startMs }
       if (edits?.cuts) {
         const plan = planPart(
@@ -703,15 +781,17 @@ export const renderStory = ({
 export const renderFull = ({
   clip,
   edits,
+  endMs,
   lengthMs,
   log,
   output,
   signal,
+  startMs,
   subtitle,
   title,
 }: FullOptions) =>
   withWork(output, async (work) => {
-    const source = await editedClip({ clip, edits, lengthMs, log, signal, work })
+    const source = await editedClip({ clip, edits, endMs, lengthMs, log, signal, startMs, work })
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Rendering")
     const overlay = join(work, "overlay.png")
@@ -750,14 +830,26 @@ export const renderFacecam = ({
   clip,
   edits,
   facecam,
+  endMs,
   lengthMs,
   log,
   output,
   signal,
+  startMs,
   title,
 }: FacecamRenderOptions) =>
   withWork(output, async (work) => {
-    const source = await editedClip({ clip, edits, lengthMs, log, signal, work, zoom: false })
+    const source = await editedClip({
+      clip,
+      edits,
+      endMs,
+      lengthMs,
+      log,
+      signal,
+      startMs,
+      work,
+      zoom: false,
+    })
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Rendering")
     const overlay = join(work, "overlay.png")
@@ -791,15 +883,27 @@ export const renderFacecam = ({
 export const renderSmart = ({
   clip,
   edits,
+  endMs,
   lengthMs,
   log,
   modelsDir,
   output,
   signal,
+  startMs,
   title,
 }: SmartRenderOptions) =>
   withWork(output, async (work) => {
-    const source = await editedClip({ clip, edits, lengthMs, log, signal, work, zoom: false })
+    const source = await editedClip({
+      clip,
+      edits,
+      endMs,
+      lengthMs,
+      log,
+      signal,
+      startMs,
+      work,
+      zoom: false,
+    })
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Finding the face")
     const { height, width } = await probeSize(source)
@@ -849,7 +953,7 @@ export const renderVersus = ({
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Lining up the moments")
     const [top, bottom] = await Promise.all(
-      sides.map((side) => entryWindow(side.file, secondsLong, side.startMs)),
+      sides.map((side) => entryWindow(side.file, secondsLong, side.startMs, side.endMs)),
     )
     log?.("Rendering")
     const overlay = join(work, "overlay.png")
@@ -886,14 +990,16 @@ export const renderSplit = ({
   background,
   clip,
   edits,
+  endMs,
   lengthMs,
   log,
   output,
   signal,
+  startMs,
   title,
 }: SplitRenderOptions) =>
   withWork(output, async (work) => {
-    const source = await editedClip({ clip, edits, lengthMs, log, signal, work })
+    const source = await editedClip({ clip, edits, endMs, lengthMs, log, signal, startMs, work })
     const rendered = needsFinish(edits) ? join(work, "rendered.mp4") : output
     log?.("Rendering")
     const overlay = join(work, "overlay.png")

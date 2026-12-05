@@ -67,6 +67,8 @@ export type ShortHype = {
 
 export type ShortEntry = {
   clipId: string
+  // With startSeconds, the exact stretch of the clip to play.
+  endSeconds?: number
   label?: string
   startSeconds?: number
 }
@@ -133,6 +135,8 @@ export const editNames = (edits: {
 }) => SHORT_EDITS.filter((name) => Boolean(edits[name]))
 
 export const MAX_ENTRIES = 10
+// The shortest stretch of a clip that can be picked by hand, as the render holds it.
+export const MIN_PICK_SECONDS = 1
 export const MAX_STORY_PARTS = 4
 // How long a one-clip Short may be asked to run, in seconds: long enough for a whole story, short enough for every platform that takes a Short.
 export const MIN_LENGTH_SECONDS = 5
@@ -173,6 +177,13 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   }
   if (!voiced && request.edits?.voiceover?.places?.some((line) => line.trim())) {
     return "A line for each clip works on countdowns, stories and versus."
+  }
+  for (const entry of request.entries) {
+    if (entry.endSeconds === undefined) continue
+    if (entry.startSeconds === undefined) return "A clip's stretch needs a start as well as an end."
+    if (entry.endSeconds - entry.startSeconds < MIN_PICK_SECONDS) {
+      return `A clip's stretch has to end at least ${MIN_PICK_SECONDS} second after it starts.`
+    }
   }
   if (new Set(request.entries.map((entry) => entry.clipId)).size !== count) {
     return "The same clip is in the list twice."
