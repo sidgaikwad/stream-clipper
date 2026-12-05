@@ -294,7 +294,6 @@ function SuggestionNote({ start }: { start: Start }) {
       <AlertTitle>Filled in from a suggestion</AlertTitle>
       <AlertDescription>
         <p>{suggestion.reason}</p>
-        {suggestion.hook && <p>Hook on screen: {suggestion.hook}</p>}
         {suggestion.thumbnailText && <p>Thumbnail text: {suggestion.thumbnailText}</p>}
         {places.length > 0 && <p>Voice per clip: {places.join(" / ")}</p>}
         {suggestion.templateNote && <p>{suggestion.templateNote}</p>}
