@@ -70,7 +70,9 @@ Options:
   --labels <a,b,c>      top and float: the name on each list row, first place first; versus: the
                         name on each side, top first (default: each clip's streamer)
   --seconds <n>         top, float and story: seconds shown per clip (default: 8); versus: how
-                        long it runs (default: 12)
+                        long it runs (default: 12); full, smart, split and facecam: how long the
+                        Short runs, cold open included, cut from around the moment (default: the
+                        whole clip, or about 15 with --cuts)
   --start <n>           top, float, story and versus: seconds into each clip to start from (default: 2 before its moment)
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
@@ -140,6 +142,8 @@ const streamerOf = async (clip: string) => {
   return ((await meta.json()) as ClipMeta).channel.replace(/^@/, "")
 }
 
+// A one-clip Short's length, from --seconds.
+const lengthMs = values.seconds === undefined ? undefined : Number(values.seconds) * 1000
 const output = resolve(cwd, values.out ?? join("shorts", `${template}-${stamp(Date.now())}.mp4`))
 const log = (message: string) => console.log(`[short] ${message}`)
 if (values.voice !== undefined && !isVoice(values.voice)) fail(`no voice called ${values.voice}`)
@@ -200,6 +204,7 @@ if (template === "top" || template === "float") {
     clip: clips[0]!,
     edits,
     facecam: clampBox({ height: height!, width: width!, x: x!, y: y! }),
+    lengthMs,
     log,
     output,
     title: values.title,
@@ -226,6 +231,7 @@ if (template === "top" || template === "float") {
   await renderSmart({
     clip: clips[0]!,
     edits,
+    lengthMs,
     log,
     modelsDir: edits.modelsDir!,
     output,
@@ -236,6 +242,7 @@ if (template === "top" || template === "float") {
   await renderFull({
     clip: clips[0]!,
     edits,
+    lengthMs,
     log,
     output,
     subtitle: values.subtitle ?? streamer,
@@ -247,6 +254,7 @@ if (template === "top" || template === "float") {
     background: resolve(cwd, values.background!),
     clip: clips[0]!,
     edits,
+    lengthMs,
     log,
     output,
     title: values.title,

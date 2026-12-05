@@ -33,6 +33,8 @@ export type ShortPlan = {
   }
   entries: { file: string; label: string; startMs?: number }[]
   facecam?: FacecamBox
+  // One-clip templates: how long the Short runs, cold open included.
+  lengthMs?: number
   secondsPerEntry: number
   subtitle?: string
 }
@@ -176,6 +178,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         clip: first.file,
         edits,
         facecam: plan.facecam,
+        lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,
@@ -198,6 +201,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       await engine.renderSmart({
         clip: first.file,
         edits,
+        lengthMs: plan.lengthMs,
         log,
         modelsDir: modelsDir(),
         output,
@@ -209,6 +213,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       await engine.renderFull({
         clip: first.file,
         edits,
+        lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,
@@ -221,6 +226,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         background: join(backgroundsDir(), plan.background ?? ""),
         clip: first.file,
         edits,
+        lengthMs: plan.lengthMs,
         log,
         output,
         signal: abort.signal,

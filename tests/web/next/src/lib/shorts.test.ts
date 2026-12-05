@@ -8,6 +8,7 @@ import {
   facecamFor,
   facecamNote,
   isFacecamBox,
+  lengthNote,
   linesByClip,
   moveEntry,
   openingLabel,
@@ -88,6 +89,17 @@ describe("draftProblem", () => {
     expect(draftProblem(split, [])).toBe("Put a gameplay video in the backgrounds folder first.")
     expect(draftProblem(split, ["game.mp4"])).toBe("Pick the background footage.")
     expect(draftProblem({ ...split, background: "game.mp4" }, ["game.mp4"])).toBeNull()
+  })
+
+  test("takes a one-clip length of 5 to 180 whole seconds, or none", () => {
+    const full = { ...draft, entryCount: 1, template: "full" as const }
+    const refused = "Make it 5 to 180 seconds long, or leave the length empty."
+    expect(draftProblem({ ...full, lengthSeconds: null }, [])).toBeNull()
+    expect(draftProblem({ ...full, lengthSeconds: 35 }, [])).toBeNull()
+    expect(draftProblem({ ...full, lengthSeconds: 3 }, [])).toBe(refused)
+    expect(draftProblem({ ...full, lengthSeconds: 181 }, [])).toBe(refused)
+    expect(draftProblem({ ...full, lengthSeconds: 30.5 }, [])).toBe(refused)
+    expect(draftProblem({ ...draft, lengthSeconds: 3 }, [])).toBeNull()
   })
 })
 
@@ -319,5 +331,38 @@ describe("versus voiceover fields", () => {
   test("gives a versus the time for both reactions and their lines", () => {
     expect(defaultSeconds("versus")).toBe(12)
     expect(defaultSeconds("float")).toBe(8)
+  })
+})
+
+describe("lengthNote", () => {
+  const note = { clipMs: 52_534, coldOpen: false, cuts: false, seconds: null }
+
+  test("says what plays when no length is typed", () => {
+    expect(lengthNote(note)).toBe("Empty plays the whole clip. This clip runs 53 seconds.")
+    expect(lengthNote({ ...note, cuts: true })).toBe(
+      "Empty keeps about 15 seconds around the moment. This clip runs 53 seconds.",
+    )
+    expect(lengthNote({ ...note, clipMs: null })).toBe("Empty plays the whole clip.")
+  })
+
+  test("says how a length is met, with or without fast cuts", () => {
+    expect(lengthNote({ ...note, seconds: 35 })).toBe(
+      "Plays this long from around the moment: a third before it, the rest after.",
+    )
+    expect(lengthNote({ ...note, cuts: true, seconds: 35 })).toBe(
+      "Fast cuts keep more of the clip around the moment until the cut version runs this long.",
+    )
+    expect(lengthNote({ ...note, coldOpen: true, cuts: true, seconds: 35 })).toBe(
+      "Fast cuts keep more of the clip around the moment until the cut version runs this long. The cold open counts toward it.",
+    )
+  })
+
+  test("says when the clip is too short for the length typed", () => {
+    expect(lengthNote({ ...note, clipMs: 17_000, seconds: 35 })).toBe(
+      "This clip runs only 17 seconds, so the Short plays all of it.",
+    )
+    expect(lengthNote({ ...note, clipMs: 17_000, cuts: true, seconds: 35 })).toBe(
+      "This clip runs only 17 seconds, so the Short plays all of it less its dead air.",
+    )
   })
 })

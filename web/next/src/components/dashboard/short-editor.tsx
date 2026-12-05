@@ -61,8 +61,11 @@ import {
   DEFAULT_VOICE,
   draftProblem,
   linesByClip,
+  lengthNote,
   MAX_HOOK_CHARS,
+  MAX_LENGTH_SECONDS,
   MAX_TITLE,
+  MIN_LENGTH_SECONDS,
   moveEntry,
   openingLabel,
   placeLines,
@@ -457,6 +460,8 @@ function Editor({ start }: { start: Start }) {
   )
   // Null until typed, so it follows the template's own length.
   const [secondsSet, setSeconds] = React.useState<number | null>(null)
+  // A one-clip Short's length; null until typed, which leaves it to the clip and the edits.
+  const [lengthSet, setLength] = React.useState<number | null>(null)
   const [background, setBackground] = React.useState("")
   const [drawn, setDrawn] = React.useState<DrawnBox | null>(null)
   const [cuts, setCuts] = React.useState(draft ? draft.cuts : false)
@@ -536,7 +541,14 @@ function Editor({ start }: { start: Start }) {
       })
     : null
   const problem = draftProblem(
-    { background, entryCount: used.length, facecam: facecam !== null, template, title },
+    {
+      background,
+      entryCount: used.length,
+      facecam: facecam !== null,
+      lengthSeconds: ordered ? null : lengthSet,
+      template,
+      title,
+    },
     footage,
   )
   const voiced = voicedPlaces(template, used.length)
@@ -578,6 +590,7 @@ function Editor({ start }: { start: Start }) {
                   }
                 : undefined,
             },
+            lengthSeconds: !ordered && lengthSet !== null ? lengthSet : undefined,
             secondsPerEntry: seconds,
             template,
             title: title.trim() ? title.trim() : undefined,
@@ -834,6 +847,35 @@ function Editor({ start }: { start: Start }) {
                   )
                 }
               />
+            </Field>
+          )}
+          {!ordered && (
+            <Field>
+              <FieldLabel htmlFor="short-length">Seconds long</FieldLabel>
+              <Input
+                id="short-length"
+                className="sm:w-48"
+                type="number"
+                inputMode="numeric"
+                min={MIN_LENGTH_SECONDS}
+                max={MAX_LENGTH_SECONDS}
+                step={1}
+                placeholder={cuts && format.cuts ? "About 15" : "Whole clip"}
+                value={lengthSet ?? ""}
+                onChange={(event) =>
+                  setLength(
+                    Number.isNaN(event.target.valueAsNumber) ? null : event.target.valueAsNumber,
+                  )
+                }
+              />
+              <FieldDescription>
+                {lengthNote({
+                  clipMs: used[0] ? used[0].clip.durationMs : null,
+                  coldOpen,
+                  cuts: cuts && format.cuts,
+                  seconds: lengthSet,
+                })}
+              </FieldDescription>
             </Field>
           )}
           {template === "split" && (

@@ -76,6 +76,7 @@ export type ShortRequest = {
   edits?: { coldOpen?: boolean; cuts?: boolean; voiceover?: { places?: string[] } }
   entries: ShortEntry[]
   facecam?: FacecamBox
+  lengthSeconds?: number
   template: ShortTemplate
   title?: string
 }
@@ -133,6 +134,9 @@ export const editNames = (edits: {
 
 export const MAX_ENTRIES = 10
 export const MAX_STORY_PARTS = 4
+// How long a one-clip Short may be asked to run, in seconds: long enough for a whole story, short enough for every platform that takes a Short.
+export const MIN_LENGTH_SECONDS = 5
+export const MAX_LENGTH_SECONDS = 180
 
 export const isCountdown = (template: ShortTemplate) => template === "float" || template === "top"
 
@@ -164,6 +168,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
     return "This template takes exactly 1 clip."
   }
   const voiced = isCountdown(request.template) || ["story", "versus"].includes(request.template)
+  if (voiced && request.lengthSeconds !== undefined) {
+    return "A length works on one-clip templates. A countdown, story or versus takes seconds per clip."
+  }
   if (!voiced && request.edits?.voiceover?.places?.some((line) => line.trim())) {
     return "A line for each clip works on countdowns, stories and versus."
   }
