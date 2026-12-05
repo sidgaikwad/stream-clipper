@@ -77,7 +77,7 @@ export type FacecamBox = {
 
 export type ShortRequest = {
   background?: string
-  edits?: { coldOpen?: boolean; cuts?: boolean }
+  edits?: { coldOpen?: boolean; cuts?: boolean; voiceover?: { places?: string[] } }
   entries: ShortEntry[]
   facecam?: FacecamBox
   template: ShortTemplate
@@ -138,7 +138,7 @@ export const editNames = (edits: {
 export const MAX_ENTRIES = 10
 export const MAX_STORY_PARTS = 4
 
-const isCountdown = (template: ShortTemplate) => template === "float" || template === "top"
+export const isCountdown = (template: ShortTemplate) => template === "float" || template === "top"
 
 // What is wrong with a request for the template it names, in words for the person who made it. Null when it can be rendered.
 export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
@@ -148,6 +148,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
     if (count > MAX_ENTRIES) return `A countdown takes at most ${MAX_ENTRIES} clips.`
     if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
     if (request.edits?.cuts) return "Fast cuts do not work on a countdown."
+    if ((request.edits?.voiceover?.places?.length ?? 0) > count - 1) {
+      return "A countdown takes a line for each place but the last, which opens on the hook."
+    }
   } else if (request.template === "versus") {
     if (count !== 2) return "A versus takes exactly 2 clips."
     if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
@@ -157,6 +160,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
     if (request.edits?.coldOpen) return "The cold open works on one-clip templates."
   } else if (count !== 1) {
     return "This template takes exactly 1 clip."
+  }
+  if (!isCountdown(request.template) && request.edits?.voiceover?.places?.some((l) => l.trim())) {
+    return "A line for each place works on countdowns."
   }
   if (new Set(request.entries.map((entry) => entry.clipId)).size !== count) {
     return "The same clip is in the list twice."

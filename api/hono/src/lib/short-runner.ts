@@ -18,6 +18,7 @@ import {
 } from "@/lib/shorts"
 import { onShutdown } from "@/lib/shutdown"
 import { errorSummary } from "@/lib/vods"
+import type { VoiceoverLines } from "@/lib/voiceover"
 
 export type ShortPlan = {
   background?: string
@@ -28,7 +29,7 @@ export type ShortPlan = {
     // Written when the render starts when it was left empty, like the voiceover.
     hookText: { text: () => Promise<string> } | null
     // The lines are fetched when the render starts, since writing them can take Claude a while.
-    voiceover: { lines: () => Promise<{ intro: string; outro: string }>; voice: VoiceId } | null
+    voiceover: { lines: () => Promise<VoiceoverLines>; voice: VoiceId } | null
   }
   entries: { file: string; label: string; startMs?: number }[]
   facecam?: FacecamBox
@@ -141,8 +142,13 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
     hookText: hook ? hook : undefined,
     modelsDir: modelsDir(),
     voiceover:
-      voiceover && lines && (lines.intro || lines.outro)
-        ? { intro: lines.intro, outro: lines.outro, voice: voiceover.voice }
+      voiceover && lines && (lines.intro || lines.outro || lines.places.some(Boolean))
+        ? {
+            intro: lines.intro,
+            outro: lines.outro,
+            places: lines.places,
+            voice: voiceover.voice,
+          }
         : undefined,
   }
 }

@@ -7,12 +7,15 @@ import { and, eq, inArray } from "drizzle-orm"
 
 import { clipPath } from "@/lib/clips"
 import { chatSample, type CopyClip } from "@/lib/publish-copy"
+import type { ShortTemplate } from "@/lib/shorts"
 import { errorSummary } from "@/lib/vods"
 import {
   basicVoiceover,
   finishVoiceover,
+  placeLineCount,
   voiceoverPrompt,
   voiceoverSchema,
+  type VoiceoverAnswer,
   type VoiceoverLines,
 } from "@/lib/voiceover"
 
@@ -70,24 +73,26 @@ export type WrittenVoiceover = VoiceoverLines & {
   source: "ai" | "basic"
 }
 
-// The voiceover for a Short: Claude writes it from the clips when it is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why.
+// The voiceover for a Short, with a line for each place of a countdown: Claude writes it from the clips when it is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why.
 export const writeVoiceover = async (
   userId: string,
   clipIds: string[],
   title: string,
-  template: string,
+  template: ShortTemplate,
 ): Promise<WrittenVoiceover> => {
   const clips = await copyClips(userId, clipIds)
+  const placeCount = placeLineCount(template, clips.length)
+  const basic = basicVoiceover(clips, clipIds.join(","), placeCount)
   try {
-    const answer = await askClaude<VoiceoverLines>(
+    const answer = await askClaude<VoiceoverAnswer>(
       voiceoverPrompt(title, template, clips),
-      voiceoverSchema,
+      voiceoverSchema(placeCount),
       { thinking: false },
     )
-    const lines = finishVoiceover(answer)
+    const lines = finishVoiceover(answer, basic.places)
     if (!lines.intro && !lines.outro) throw new Error("Claude answered with no lines")
     return { ...lines, reason: null, source: "ai" }
   } catch (error) {
-    return { ...basicVoiceover(clips, clipIds.join(",")), reason: whyNoAi(error), source: "basic" }
+    return { ...basic, reason: whyNoAi(error), source: "basic" }
   }
 }

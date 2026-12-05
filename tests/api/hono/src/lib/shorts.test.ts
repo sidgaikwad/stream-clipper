@@ -69,6 +69,39 @@ describe("shortProblem", () => {
     }
   })
 
+  test("takes a voiceover line for each place of a countdown but the last", () => {
+    const voiceover = (places: string[]) => ({ voiceover: { places } })
+    expect(
+      shortProblem(
+        {
+          edits: voiceover(["one", "two"]),
+          entries: entries(3),
+          template: "float",
+          title: "Top 3",
+        },
+        [],
+      ),
+    ).toBeNull()
+    expect(
+      shortProblem(
+        { edits: voiceover(["a", "b", "c"]), entries: entries(3), template: "top", title: "Top 3" },
+        [],
+      ),
+    ).toBe("A countdown takes a line for each place but the last, which opens on the hook.")
+    expect(
+      shortProblem(
+        { edits: voiceover(["one"]), entries: entries(1), template: "full", title: "Rant" },
+        [],
+      ),
+    ).toBe("A line for each place works on countdowns.")
+    expect(
+      shortProblem(
+        { edits: voiceover([]), entries: entries(1), template: "full", title: "Rant" },
+        [],
+      ),
+    ).toBeNull()
+  })
+
   test("refuses a repeated clip, a missing title and background footage it cannot find", () => {
     const twice = [{ clipId: "a" }, { clipId: "a" }]
     expect(shortProblem({ entries: twice, template: "top", title: "Top 2" }, [])).toBe(

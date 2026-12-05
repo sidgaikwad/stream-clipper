@@ -132,11 +132,15 @@ const createSchema = z.object({
       cuts: z.boolean().default(false),
       // Left empty, it is written when the render starts, by Claude when it is signed in.
       hookText: z.object({ text: z.string().trim().max(MAX_HOOK_CHARS).default("") }).optional(),
-      // Lines left empty are written when the render starts, by Claude when it is signed in.
+      // Lines left empty are written when the render starts, by Claude when it is signed in. A countdown takes a line for each place but the last, first place first.
       voiceover: z
         .object({
           intro: lineSchema,
           outro: lineSchema,
+          places: z
+            .array(lineSchema)
+            .max(MAX_ENTRIES - 1)
+            .default([]),
           voice: z.enum(VOICE_IDS).default(DEFAULT_VOICE),
         })
         .optional(),
@@ -240,6 +244,9 @@ const voiceoverRequestSchema = z.object({
 const voiceoverSchema = z.object({
   intro: z.string().meta({ example: "Nobody in xqc's chat saw this coming." }),
   outro: z.string().meta({ example: "Chat is still recovering." }),
+  places: z
+    .array(z.string())
+    .meta({ example: ["And number one, chat broke.", "Number two, he really thought he had it."] }),
   reason: z
     .string()
     .nullable()
@@ -363,7 +370,7 @@ const { data, error } = await unwrap(apiClient.v1.shorts.backgrounds.$get())`,
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty. Renders run one at a time",
+        "Render a Short from a template and your clips. top and float are countdowns of 2 to 10 clips given first place first; story plays 2 to 4 clips back to back in the order given, each filling the frame; versus stacks 2 streamers' clips of the same moment, top first, each started at its startSeconds or 2 seconds before its moment so both land together, for secondsPerEntry seconds; full, smart, split and facecam take one clip, smart following the streamer's face as it crops to fill the frame, split also needs background footage, and facecam needs the facecam box, where the streamer's camera is in the clip. secondsPerEntry and each entry's startSeconds set the stretch a countdown or story plays of each clip. edits turns on fast cuts (not on a countdown or a versus), a cold open (one-clip templates), hook text over the first two seconds (written when the render starts if left empty), word-by-word captions, and an AI voiceover whose lines are written when the render starts if left empty; a countdown's voiceover also takes places, a line read as each place starts, first place first, for every place but the last. Renders run one at a time",
       ...({
         "x-codeSamples": [
           {
@@ -469,7 +476,7 @@ const { data, error } = await unwrap(
           voiceover: voiceover
             ? {
                 lines: async () =>
-                  voiceover.intro || voiceover.outro
+                  voiceover.intro || voiceover.outro || voiceover.places.some(Boolean)
                     ? voiceover
                     : writeVoiceover(userId, clipIds, title, request.template),
                 voice: voiceover.voice,
@@ -534,7 +541,7 @@ const { data, error } = await unwrap(
     describeRoute({
       tags: ["Shorts"],
       description:
-        "Write the voiceover for a Short from its clips: a hook read over the start and a line to close on, each at most 10 words. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why",
+        "Write the voiceover for a Short from its clips: a hook read over the start and a line to close on, each at most 10 words, and for a countdown a line of at most 8 words read as each place starts, first place first, for every place but the last, which opens on the hook. Claude writes them from the clips, their notes and their chat when the Claude CLI is signed in on this machine; otherwise plain lines are built from who is in it, and reason says why",
       ...({
         "x-codeSamples": [
           {
@@ -572,6 +579,7 @@ const { data, error } = await unwrap(
           voiceover: {
             intro: written.intro,
             outro: written.outro,
+            places: written.places,
             reason: written.reason,
             source: written.source,
           },
