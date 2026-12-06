@@ -7,6 +7,7 @@ import { measureLoudness, type LoudnessSample } from "@/loudness"
 import type { ClipMeta } from "@/output"
 import {
   captionStates,
+  devanagariWords,
   groupWords,
   imageList,
   latinWords,
@@ -641,7 +642,11 @@ const finish = async ({
       work,
     })
     const roman = romanizes(captionLanguage, heard.language)
-    const words = roman ? latinWords(await romanizeWords(heard.words, signal)) : heard.words
+    const words = roman
+      ? latinWords(await romanizeWords(heard.words, signal))
+      : captionLanguage === "hi"
+        ? await devanagariWords(heard.words, signal)
+        : heard.words
     // A voice line in Devanagari, a Hindi voiceover under Hinglish captions, is heard and romanized rather than spelled from its text.
     captions = await captionTrack(
       respell(words, roman ? latinWords(spoken) : spoken),

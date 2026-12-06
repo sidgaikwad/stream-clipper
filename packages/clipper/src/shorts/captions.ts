@@ -53,13 +53,27 @@ const romanizeSchema = {
 }
 
 // How many words go to Claude at once: a whole clip's worth came back with a word missing or extra too often to line up.
-const ROMANIZE_BATCH = 40
+const RESPELL_BATCH = 40
 
-const romanizeBatch = async (heard: string[], signal?: AbortSignal) => {
+// The scripts captions can be respelled into: Roman Hinglish, or Devanagari for Hindi, which Whisper often writes in Urdu's Arabic letters.
+const RESPELLINGS = {
+  devanagari: {
+    ask: "Write each of these spoken Hindi words in Devanagari, the way Hindi is written: a speech model wrote them in Urdu script. Leave English words as they are.",
+    done: (text: string) => !/\p{Script=Arabic}/u.test(text),
+    needs: (text: string) => /\p{Script=Arabic}/u.test(text),
+  },
+  latin: {
+    ask: "Spell each of these spoken words in Roman letters, the way Indian viewers type Hinglish in comments: simple, common spellings, no accents.",
+    done: (text: string) => !NOT_LATIN.test(text),
+    needs: (text: string) => NOT_LATIN.test(text),
+  },
+}
+
+const respellBatch = async (heard: string[], ask: string, signal?: AbortSignal) => {
   try {
     const answer = await askClaude<{ words: string[] }>(
       [
-        "Spell each of these spoken words in Roman letters, the way Indian viewers type Hinglish in comments: simple, common spellings, no accents.",
+        ask,
         `Answer with exactly ${heard.length} words in the same order, one for each, and nothing else.`,
         "",
         JSON.stringify(heard),
@@ -73,25 +87,41 @@ const romanizeBatch = async (heard: string[], signal?: AbortSignal) => {
   }
 }
 
-// Words written in another script, spelled in Roman letters the way Indian viewers type Hinglish, one for one, a batch at a time; English and Roman words are left as they are. A batch Claude cannot spell, or whose answer does not line up word for word, keeps its words as heard.
-export const romanizeWords = async (words: Word[], signal?: AbortSignal): Promise<Word[]> => {
-  const indexes = words.flatMap((word, index) => (NOT_LATIN.test(word.text) ? [index] : []))
+// Words in the wrong script for the captions, respelled one for one, a batch at a time; the rest are left as they are. A batch Claude cannot respell, or whose answer does not line up word for word, keeps its words as heard.
+const respellWords = async (
+  words: Word[],
+  into: keyof typeof RESPELLINGS,
+  signal?: AbortSignal,
+): Promise<Word[]> => {
+  const { ask, done, needs } = RESPELLINGS[into]
+  const indexes = words.flatMap((word, index) => (needs(word.text) ? [index] : []))
   if (!indexes.length) return words
   const spelled = words.slice()
-  for (let from = 0; from < indexes.length; from += ROMANIZE_BATCH) {
-    const batch = indexes.slice(from, from + ROMANIZE_BATCH)
-    const answer = await romanizeBatch(
+  for (let from = 0; from < indexes.length; from += RESPELL_BATCH) {
+    const batch = indexes.slice(from, from + RESPELL_BATCH)
+    const answer = await respellBatch(
       batch.map((index) => words[index]!.text),
+      ask,
       signal,
     )
     if (!answer) continue
     for (const [position, index] of batch.entries()) {
       const text = String(answer[position] ?? "").trim()
-      if (text && !NOT_LATIN.test(text)) spelled[index] = { ...words[index]!, text }
+      if (text && done(text)) spelled[index] = { ...words[index]!, text }
     }
   }
   return spelled
 }
+
+// Words in another script spelled in Roman letters, the way Indian viewers type Hinglish.
+export const romanizeWords = (words: Word[], signal?: AbortSignal) =>
+  respellWords(words, "latin", signal)
+
+// Hindi words Whisper wrote in Urdu's Arabic letters, written in Devanagari for Hindi captions; any still in Arabic letters are left out.
+export const devanagariWords = async (words: Word[], signal?: AbortSignal) =>
+  (await respellWords(words, "devanagari", signal)).filter(
+    (word) => !/\p{Script=Arabic}/u.test(word.text),
+  )
 
 // The words a Roman-letter caption can show: one still in another script is left out rather than drawn as boxes.
 export const latinWords = (words: Word[]) => words.filter((word) => !NOT_LATIN.test(word.text))

@@ -1,6 +1,6 @@
 import type { Font } from "fontkit"
 
-import { fitText, textPath, textWidth, wrapText } from "@/shorts/text"
+import { fitText, isRtl, textPath, textWidth, wrapText } from "@/shorts/text"
 
 export const SHORT_WIDTH = 1080
 export const SHORT_HEIGHT = 1920
@@ -413,8 +413,12 @@ export const captionOverlay = ({ active, font, words }: CaptionOverlay) => {
   const scale = Math.min(1, (SHORT_WIDTH - MARGIN * 2) / natural)
   let x = (SHORT_WIDTH - natural * scale) / 2
   const baseline = CAPTION_HEIGHT * 0.62
-  const paths = texts
-    .map((text, index) => {
+  // Words of a caption that reads right to left, Arabic, are placed from the right.
+  const order = texts.map((_, index) => index)
+  if (isRtl(texts.join(" "))) order.reverse()
+  const paths = order
+    .map((index) => {
+      const text = texts[index]!
       const size = sizes[index]! * scale
       const drawn = outlined(
         font,

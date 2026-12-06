@@ -17,8 +17,23 @@ export const LANGUAGE_NAMES: Record<string, string> = {
   tr: "Turkish",
 }
 
-// The ones the Shorts font can draw; text drawn on a Short in any other is written in English until it can.
-export const DRAWN_LANGUAGES = ["de", "en", "es", "fr", "hi-Latn", "id", "it", "pt"] as const
+// The ones the Shorts fonts can draw (text.ts falls back from DM Sans to Noto Sans for Arabic, Cyrillic, Devanagari, Japanese and Korean); text drawn on a Short in any other is written in English.
+export const DRAWN_LANGUAGES = [
+  "ar",
+  "de",
+  "en",
+  "es",
+  "fr",
+  "hi",
+  "hi-Latn",
+  "id",
+  "it",
+  "ja",
+  "ko",
+  "pt",
+  "ru",
+  "tr",
+] as const
 const DRAWN = new Set<string>(DRAWN_LANGUAGES)
 
 // The language for text drawn on a Short or its thumbnail: the one asked for when the font can draw it, otherwise English.

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   captionStates,
+  devanagariWords,
   groupWords,
   imageList,
   latinWords,
@@ -163,5 +164,12 @@ describe("latinWords", () => {
     expect(
       latinWords([word("bhai", 0), word("نے", 300), word("squad", 600)]).map((w) => w.text),
     ).toEqual(["bhai", "squad"])
+  })
+})
+
+describe("devanagariWords", () => {
+  test("leaves Devanagari and English words alone, without asking anyone", async () => {
+    const words = [word("भाई", 0), word("squad", 400)]
+    expect(await devanagariWords(words)).toEqual(words)
   })
 })

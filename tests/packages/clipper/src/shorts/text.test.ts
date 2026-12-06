@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 
 import {
   fitText,
+  isRtl,
   loadFont,
+  runsOf,
   textPath,
   textWidth,
   wrapText,
@@ -51,5 +53,35 @@ describe("wrapText", () => {
     )
     expect(wrapText(font, "short", 84, 960, 2)).toEqual(["short"])
     expect(wrapText(font, "   ", 84, 960, 2)).toEqual([])
+  })
+})
+
+describe("runsOf", () => {
+  const family = (text: string) =>
+    runsOf(font, text).map((run) => `${run.font.familyName.replace(/ Thin$/, "")}:${run.text}`)
+
+  test("draws each script in a font that has it, keeping spaces and marks with their word", () => {
+    expect(family("TOP 6")).toEqual(["DM Sans 9pt:TOP 6"])
+    expect(family("Ты не")).toEqual(["Noto Sans:Ты не"])
+    expect(family("भाई ने")).toEqual(["Noto Sans Devanagari:भाई ने"])
+    expect(family("لن تصدق")).toEqual(["Noto Sans Arabic:لن تصدق"])
+    expect(family("最後に")).toEqual(["Noto Sans JP:最後に"])
+    expect(family("마지막")).toEqual(["Noto Sans KR:마지막"])
+    expect(family("XQC ने")).toEqual(["DM Sans 9pt:XQC ", "Noto Sans Devanagari:ने"])
+  })
+
+  test("every script draws outlines, none of them empty", () => {
+    for (const text of ["ĞÜŞ", "Ты", "भाई", "لن", "最後", "마지막"]) {
+      expect(textPath(font, text, 100, 0, 100).svg.length).toBeGreaterThan(100)
+    }
+  })
+})
+
+describe("isRtl", () => {
+  test("reads text that starts in Arabic as right to left", () => {
+    expect(isRtl("لن تصدق")).toBe(true)
+    expect(isRtl("123 لن")).toBe(true)
+    expect(isRtl("XQC لن")).toBe(false)
+    expect(isRtl("Ты не")).toBe(false)
   })
 })

@@ -123,7 +123,7 @@ describe("planPrompt", () => {
     expect(prompt).toContain("Said: (no transcript)")
   })
 
-  test("marks a clip to write its Short in Hinglish, and leaves English and undrawable ones unmarked", () => {
+  test("marks a clip to write its Short in its language, and leaves English ones unmarked", () => {
     const prompt = planPrompt(
       [
         clip("a", { language: "hi-Latn" }),
@@ -134,10 +134,9 @@ describe("planPrompt", () => {
       ["full"],
     )
     expect(prompt).toContain("Write its Short in: Hinglish")
-    expect(prompt.match(/Write its Short in:/g)).toHaveLength(1)
-    expect(prompt).toContain(
-      "its voice lines too when the voice speaks it (Spanish, French, Hindi, Hinglish, Italian, Portuguese)",
-    )
+    expect(prompt).toContain("Write its Short in: Arabic")
+    expect(prompt.match(/Write its Short in:/g)).toHaveLength(2)
+    expect(prompt).toContain("its voice lines too when the voice speaks it")
   })
 
   test("says why a clip has no chat, and asks for suggestions last so words alone are enough", () => {

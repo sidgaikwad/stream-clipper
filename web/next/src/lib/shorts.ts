@@ -422,14 +422,20 @@ export type VoiceLanguage = NonNullable<NonNullable<Edits["voiceover"]>["languag
 
 // What captions and hook text can be written in from the editor: the languages the Shorts font draws, the same list as DRAWN_LANGUAGES in the clipper.
 export const CAPTION_LANGUAGES: CaptionLanguage[] = [
+  "ar",
   "de",
   "en",
   "es",
   "fr",
+  "hi",
   "hi-Latn",
   "id",
   "it",
+  "ja",
+  "ko",
   "pt",
+  "ru",
+  "tr",
 ]
 
 // What the voice can speak, the same list as VOICE_LANGUAGES in the clipper; Hinglish is read by a Hindi voice.
