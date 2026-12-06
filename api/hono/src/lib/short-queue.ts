@@ -85,7 +85,10 @@ export type ShortRequestBody = z.infer<typeof shortRequestSchema>
 export const queueShort = async (
   userId: string,
   request: ShortRequestBody,
-  { auto, onDone }: { auto?: ShortAuto; onDone?: (job: ShortJob) => Promise<void> } = {},
+  {
+    auto,
+    onDone,
+  }: { auto?: ShortAuto; onDone?: (job: ShortJob, signal: AbortSignal) => Promise<void> } = {},
 ) => {
   if (!shortsAvailable() || !env.CLIPS_DIR) {
     throw new ApiError(404, "NOT_FOUND", "This server does not render Shorts.")

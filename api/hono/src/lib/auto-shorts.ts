@@ -32,12 +32,16 @@ const running = (globalThis.autoShortsRunning ??= new Set<string>())
 
 export type AutoRun = { queued: number; reason: string | null }
 
-// Thumbnails and the copy for posting, made once the video is saved, so the Short is ready to post as it is.
-const readyToPost = async (job: ShortJob) => {
+// Thumbnails and the copy for posting, made once the video is saved while the Short still shows as rendering, so it is listed as done only once it is ready to post. Stops early when it is deleted meanwhile.
+const readyToPost = async (job: ShortJob, signal: AbortSignal) => {
+  job.progress = "Making thumbnails"
   await makeShortThumbnails(job).catch((error) =>
     console.error(`[auto] ${job.id}: no thumbnails: ${errorSummary(error)}`),
   )
+  if (signal.aborted) return
+  job.progress = "Writing the title, description and tags"
   job.copy = await writePublishCopy(job.userId, job)
+  if (signal.aborted) return
   await saveShort(job)
 }
 
