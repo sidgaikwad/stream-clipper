@@ -47,6 +47,7 @@ describe("speakable", () => {
 describe("voicedClips", () => {
   test("voices every place of a countdown but the last, which plays first", () => {
     expect(voicedClips("float", 4)).toEqual([1, 2, 3])
+    expect(voicedClips("ranked", 3)).toEqual([1, 2])
     expect(voicedClips("top", 2)).toEqual([1])
   })
 

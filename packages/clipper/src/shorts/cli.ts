@@ -22,6 +22,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     background: { type: "string" },
+    caption: { multiple: true, type: "string" },
     captions: { type: "boolean" },
     claude: { type: "boolean" },
     "cold-open": { type: "boolean" },
@@ -49,6 +50,8 @@ Templates (every Short is 1080x1920):
   top     a countdown: give the clips first place first, it plays them from last place up to first,
           with the list on the right, under the clip, filling in as it goes
   float   the same countdown with the clip filling the frame and the list floating over it in white
+  ranked  the same countdown on a facecam stack: a panel over a blurred copy of the clip, the
+          streamer's camera cut out on top and their gameplay under it, the list down its left edge
   story   2 to 4 clips from one stream played back to back in the order given, each filling the
           frame, with a title on top: the setup, the build-up, then the payoff
   full    one clip played whole, with a title above it
@@ -68,9 +71,9 @@ Thumbnails: bun run short thumbnail <clip> [--title <text>] [--out <dir>] [--cla
 
 Options:
   --title <text>        the title drawn on the Short (default: built from the clips)
-  --labels <a,b,c>      top and float: the name on each list row, first place first; versus: the
+  --labels <a,b,c>      top, float and ranked: the name on each list row, first place first; versus: the
                         name on each side, top first (default: each clip's streamer)
-  --seconds <n>         top, float and story: seconds shown per clip (default: 8); versus: how
+  --seconds <n>         top, float, ranked and story: seconds shown per clip (default: 8); versus: how
                         long it runs (default: 12); full, smart, split and facecam: how long the
                         Short runs, cold open included, cut from around the moment (default: the
                         whole clip, or about 15 with --cuts)
@@ -81,8 +84,11 @@ Options:
                         work inside it
   --subtitle <text>     full only: a tag under the clip (default: the clip's streamer)
   --background <file>   split only: the footage for the bottom half; it loops and plays silent
-  --facecam <x,y,w,h>   facecam only: where the camera is, as fractions of the frame from its top
-                        left corner (0.72,0.6,0.26,0.36 is a box in the lower right)
+  --facecam <x,y,w,h>   facecam: where the camera is, as fractions of the frame from its top
+                        left corner (0.72,0.6,0.26,0.36 is a box in the lower right); ranked: the
+                        same box for every clip, or left out to fill the panel with each clip
+  --caption <text>      ranked only: a few words drawn where the camera meets the gameplay, given
+                        once per clip in the order the clips are given
   --out <file>          where to save (default: ./shorts/<template>-<time>.mp4)
 
 Edits (each is off unless given):
@@ -92,7 +98,7 @@ Edits (each is off unless given):
   --cold-open           one-clip templates: play the moment first, rewind, then play the build-up
   --voiceover <text>    a hook read over the start of the Short with an AI voice (Kokoro, run
                         locally through uv); the clip's own sound ducks under it
-  --place <text>        top, float and story: a line read as a clip starts, given once per clip in
+  --place <text>        top, float, ranked and story: a line read as a clip starts, given once per clip in
                         the order the clips are given, for every clip but the one played first
                         (a countdown's last place, a story's first part), which opens on --voiceover;
                         versus: the top side's line, then the bottom's, read once the reactions land
@@ -113,9 +119,18 @@ const [template, ...inputs] = positionals
 const clips = inputs.map((input) => resolve(cwd, input))
 if (
   !template ||
-  !["facecam", "float", "full", "smart", "split", "story", "thumbnail", "top", "versus"].includes(
-    template,
-  )
+  ![
+    "facecam",
+    "float",
+    "full",
+    "ranked",
+    "smart",
+    "split",
+    "story",
+    "thumbnail",
+    "top",
+    "versus",
+  ].includes(template)
 ) {
   fail("pick a template")
 }
@@ -172,13 +187,26 @@ const edits: Edits = {
       : undefined,
 }
 
-if (template === "top" || template === "float") {
+// The camera box from --facecam, or undefined when it was left out.
+const facecamBox = () => {
+  if (values.facecam === undefined) return undefined
+  const [x, y, width, height] = values.facecam.split(",").map(Number)
+  if ([x, y, width, height].some((value) => value === undefined || !Number.isFinite(value))) {
+    fail("--facecam takes <x,y,w,h>")
+  }
+  return clampBox({ height: height!, width: width!, x: x!, y: y! })
+}
+
+if (template === "top" || template === "float" || template === "ranked") {
   const named = values.labels ? values.labels.split(",").map((label) => label.trim()) : []
+  const facecam = template === "ranked" ? facecamBox() : undefined
   const entries = await Promise.all(
     clips.map(async (file, index) => ({
+      caption: template === "ranked" ? values.caption?.[index] : undefined,
+      endMs,
+      facecam,
       file,
       label: named[index] ? named[index] : await streamerOf(file),
-      endMs,
       startMs,
     })),
   )
@@ -188,7 +216,7 @@ if (template === "top" || template === "float") {
     log,
     output,
     secondsPerEntry: values.seconds === undefined ? undefined : Number(values.seconds),
-    style: template === "float" ? "floating" : "below",
+    style: template === "float" ? "floating" : template === "ranked" ? "stack" : "below",
     title: values.title ?? `Top ${entries.length} moments`,
   })
 } else if (template === "story") {
@@ -206,14 +234,12 @@ if (template === "top" || template === "float") {
     title: values.title ?? "Wait for the ending",
   })
 } else if (template === "facecam") {
-  const [x, y, width, height] = (values.facecam ?? "").split(",").map(Number)
-  if ([x, y, width, height].some((value) => value === undefined || !Number.isFinite(value))) {
-    fail("facecam needs --facecam <x,y,w,h>")
-  }
+  const facecam = facecamBox()
+  if (!facecam) fail("facecam needs --facecam <x,y,w,h>")
   await renderFacecam({
     clip: clips[0]!,
     edits,
-    facecam: clampBox({ height: height!, width: width!, x: x!, y: y! }),
+    facecam: facecam!,
     endMs,
     lengthMs,
     log,

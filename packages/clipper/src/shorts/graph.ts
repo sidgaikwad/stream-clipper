@@ -4,6 +4,7 @@ import {
   CLIP_HEIGHT,
   FACECAM_HEIGHT,
   type FrameBox,
+  RANKED_PANEL,
   SHORT_FPS,
   SHORT_HEIGHT,
   SHORT_WIDTH,
@@ -29,9 +30,15 @@ const AUDIO_ENCODE = ["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]
 
 const ENCODE = [...VIDEO_ENCODE, ...AUDIO_ENCODE, "-movflags", "+faststart"]
 
+// Scaled up and cropped to fill a box this size.
+const fillBox = (width: number, height: number) =>
+  `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`
+
 // Scaled up and cropped to fill a band the width of the frame and this tall.
-const fillBand = (height: number) =>
-  `scale=${SHORT_WIDTH}:${height}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH}:${height}`
+const fillBand = (height: number) => fillBox(SHORT_WIDTH, height)
+
+// The clip blurred and darkened to fill the frame behind a smaller copy of it. Blurred small and scaled back up, which looks the same and costs a fraction of blurring at full size.
+const BLURRED_FILL = `${fillBox(SHORT_WIDTH / 4, SHORT_HEIGHT / 4)},gblur=sigma=9,scale=${SHORT_WIDTH}:${SHORT_HEIGHT},eq=brightness=-0.14:saturation=0.9`
 
 const fraction = (value: number) => value.toFixed(4)
 
@@ -47,7 +54,7 @@ export type FramedOptions = {
   startMs: number
 }
 
-// The clip fitted into its box (a 16:9 band at full width unless told otherwise) over a blurred, darkened copy of itself that fills the frame, with the overlay image on top. The copy is blurred small and scaled back up, which looks the same and costs a fraction of blurring at full size.
+// The clip fitted into its box (a 16:9 band at full width unless told otherwise) over a blurred, darkened copy of itself that fills the frame, with the overlay image on top.
 export const framedArgs = ({
   clip,
   clipHeight = CLIP_HEIGHT,
@@ -69,7 +76,7 @@ export const framedArgs = ({
   "-filter_complex",
   [
     `[0:v]fps=${SHORT_FPS},split[main][fill]`,
-    `[fill]scale=${SHORT_WIDTH / 4}:${SHORT_HEIGHT / 4}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH / 4}:${SHORT_HEIGHT / 4},gblur=sigma=9,scale=${SHORT_WIDTH}:${SHORT_HEIGHT},eq=brightness=-0.14:saturation=0.9[bg]`,
+    `[fill]${BLURRED_FILL}[bg]`,
     `[main]scale=${clipWidth}:${clipHeight}:force_original_aspect_ratio=decrease,pad=${clipWidth}:${clipHeight}:(ow-iw)/2:(oh-ih)/2:black[fg]`,
     `[bg][fg]overlay=${(SHORT_WIDTH - clipWidth) / 2}:${clipY}[framed]`,
     "[framed][1:v]overlay=0:0[v]",
@@ -162,23 +169,30 @@ export type FacecamOptions = {
   overlay: string
 }
 
-// Where the gameplay band is cut from the clip, scaled to the band's height: the middle, moved aside just enough to leave out a camera sitting to one side, so the camera is not shown twice. A camera over the middle stays in.
-export const gameplayX = (facecam: FrameBox) => {
-  const middle = `(iw-${SHORT_WIDTH})/2`
+// Where the gameplay is cut from the clip, scaled to the height of its box, `width` wide: the middle, moved aside just enough to leave out a camera sitting to one side, so the camera is not shown twice. A camera over the middle stays in.
+export const gameplayX = (facecam: FrameBox, width: number = SHORT_WIDTH) => {
+  const middle = `(iw-${width})/2`
   if (facecam.x >= 0.5) {
-    return `max(0\\,min(${middle}\\,iw*${fraction(facecam.x)}-${SHORT_WIDTH}))`
+    return `max(0\\,min(${middle}\\,iw*${fraction(facecam.x)}-${width}))`
   }
   if (facecam.x + facecam.width <= 0.5) {
-    return `min(iw-${SHORT_WIDTH}\\,max(${middle}\\,iw*${fraction(facecam.x + facecam.width)}))`
+    return `min(iw-${width}\\,max(${middle}\\,iw*${fraction(facecam.x + facecam.width)}))`
   }
   return middle
 }
 
+// The streamer's camera cut out of the clip.
+const camCrop = (facecam: FrameBox) =>
+  `crop=w=iw*${fraction(facecam.width)}:h=ih*${fraction(facecam.height)}:x=iw*${fraction(facecam.x)}:y=ih*${fraction(facecam.y)}`
+
+// The gameplay filling a box this size, cropped clear of the camera.
+const playCrop = (facecam: FrameBox, width: number, height: number) =>
+  `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=w=${width}:h=${height}:x=${gameplayX(facecam, width)}:y=(ih-${height})/2`
+
 // The streamer's camera cut out of the clip and filling the top band, the clip cropped to fill the band under it.
 export const facecamArgs = ({ clip, durationMs, facecam, output, overlay }: FacecamOptions) => {
-  const cam = `crop=w=iw*${fraction(facecam.width)}:h=ih*${fraction(facecam.height)}:x=iw*${fraction(facecam.x)}:y=ih*${fraction(facecam.y)}`
-  const playHeight = SHORT_HEIGHT - FACECAM_HEIGHT
-  const play = `scale=${SHORT_WIDTH}:${playHeight}:force_original_aspect_ratio=increase,crop=w=${SHORT_WIDTH}:h=${playHeight}:x=${gameplayX(facecam)}:y=(ih-${playHeight})/2`
+  const cam = camCrop(facecam)
+  const play = playCrop(facecam, SHORT_WIDTH, SHORT_HEIGHT - FACECAM_HEIGHT)
   return [
     "-i",
     clip,
@@ -191,6 +205,62 @@ export const facecamArgs = ({ clip, durationMs, facecam, output, overlay }: Face
       `[play]${play}[bottom]`,
       "[top][bottom]vstack=inputs=2[stacked]",
       "[stacked][1:v]overlay=0:0[v]",
+    ].join(";"),
+    "-map",
+    "[v]",
+    "-map",
+    "0:a",
+    "-t",
+    seconds(durationMs),
+    ...ENCODE,
+    output,
+  ]
+}
+
+export type RankedOptions = {
+  clip: string
+  durationMs: number
+  // Where the streamer's camera sits in the clip; null fills the panel with the clip.
+  facecam: FrameBox | null
+  output: string
+  overlay: string
+  startMs: number
+}
+
+// A countdown place on a facecam stack: a blurred, darkened copy of the clip fills the frame, and the panel over it holds the streamer's camera cut out on top and the gameplay under it, or the clip filling the whole panel when no camera was marked, with the overlay on top.
+export const rankedArgs = ({
+  clip,
+  durationMs,
+  facecam,
+  output,
+  overlay,
+  startMs,
+}: RankedOptions) => {
+  const { camHeight, playHeight, width, x, y } = RANKED_PANEL
+  const panel = facecam
+    ? [
+        `[main]split[face][play]`,
+        `[face]${camCrop(facecam)},${fillBox(width, camHeight)}[top]`,
+        `[play]${playCrop(facecam, width, playHeight)}[bottom]`,
+        "[top][bottom]vstack=inputs=2[panel]",
+      ]
+    : [`[main]${fillBox(width, camHeight + playHeight)}[panel]`]
+  return [
+    "-ss",
+    seconds(startMs),
+    "-t",
+    seconds(durationMs),
+    "-i",
+    clip,
+    "-i",
+    overlay,
+    "-filter_complex",
+    [
+      `[0:v]fps=${SHORT_FPS},split[main][fill]`,
+      `[fill]${BLURRED_FILL}[bg]`,
+      ...panel,
+      `[bg][panel]overlay=${x}:${y}[framed]`,
+      "[framed][1:v]overlay=0:0[v]",
     ].join(";"),
     "-map",
     "[v]",
@@ -323,7 +393,7 @@ export const versusArgs = ({ bottom, durationMs, output, overlay, top }: VersusO
   ]
 }
 
-// Joins segments that were all encoded the same way, by framedArgs or coverArgs, so they can be copied without encoding again.
+// Joins segments that were all encoded the same way, by framedArgs, coverArgs or rankedArgs, so they can be copied without encoding again.
 export const concatArgs = (list: string, output: string) => [
   "-f",
   "concat",

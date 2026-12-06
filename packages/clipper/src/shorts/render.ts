@@ -34,6 +34,7 @@ import {
   finishArgs,
   framedArgs,
   mixArgs,
+  rankedArgs,
   smartArgs,
   splitArgs,
   versusArgs,
@@ -49,6 +50,7 @@ import {
   fullOverlay,
   HOOK_TOP,
   hookOverlay,
+  rankedOverlay,
   splitOverlay,
   storyOverlay,
   titleOverlay,
@@ -85,8 +87,12 @@ export type Voiceover = {
 }
 
 export type TopEntry = {
+  // The stack only: a few words drawn where the camera meets the gameplay while it plays.
+  caption?: string
   // Where its part ends; with startMs, that exact stretch plays, whatever the length asked for.
   endMs?: number
+  // The stack only: where the streamer's camera sits in the clip; left out, the clip fills the panel.
+  facecam?: FrameBox
   file: string
   label: string
   // Where in the clip its part starts; left out, it starts a moment before the clip's peak.
@@ -101,8 +107,8 @@ export type TopOptions = {
   output: string
   secondsPerEntry?: number
   signal?: AbortSignal
-  // "below" keeps the whole clip and lists the places under it; "floating" fills the frame with the clip and floats the list over it.
-  style?: "below" | "floating"
+  // "below" keeps the whole clip and lists the places under it; "floating" fills the frame with the clip and floats the list over it; "stack" puts each streamer's camera over their gameplay in a panel and floats the list down its left edge.
+  style?: "below" | "floating" | "stack"
   title: string
 }
 
@@ -623,7 +629,7 @@ const finish = async ({
   )
 }
 
-// The countdown: each entry is rendered as its own segment with the list as it stands at that point, then the segments are joined.
+// The countdown: each entry is rendered as its own segment with the list as it stands at that point, then the segments are joined. On the stack each clip is cut out with its own streamer's camera box.
 export const renderTop = ({
   edits,
   entries,
@@ -645,8 +651,9 @@ export const renderTop = ({
       const entry = entries[current]!
       log?.(`place ${current + 1} of ${entries.length}: ${entry.label}`)
       const overlay = join(work, `overlay-${current}.png`)
-      const draw = style === "floating" ? floatingOverlay : topOverlay
-      await rasterize(draw({ current, font, labels, title }), overlay)
+      const draw =
+        style === "floating" ? floatingOverlay : style === "stack" ? rankedOverlay : topOverlay
+      await rasterize(draw({ caption: entry.caption, current, font, labels, title }), overlay)
       const window = await entryWindow(entry.file, secondsPerEntry, entry.startMs, entry.endMs)
       const segment = join(work, `segment-${current}.mp4`)
       const cut = {
@@ -657,7 +664,11 @@ export const renderTop = ({
         startMs: window.startMs,
       }
       await ffmpeg(
-        style === "floating" ? coverArgs(cut) : framedArgs({ ...cut, clipY: TOP_CLIP_Y }),
+        style === "floating"
+          ? coverArgs(cut)
+          : style === "stack"
+            ? rankedArgs({ ...cut, facecam: entry.facecam ? clampBox(entry.facecam) : null })
+            : framedArgs({ ...cut, clipY: TOP_CLIP_Y }),
         signal,
       )
       segments.push(segment)
@@ -676,7 +687,7 @@ export const renderTop = ({
     await Bun.write(list, concatList(segments))
     await ffmpeg(concatArgs(list, rendered), signal)
     if (edits && rendered !== output) {
-      const layout = style === "floating" ? "float" : "top"
+      const layout = style === "floating" ? "float" : style === "stack" ? "ranked" : "top"
       await finish({
         captionTop: CAPTION_TOP[layout],
         edits,

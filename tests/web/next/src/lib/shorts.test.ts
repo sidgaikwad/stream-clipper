@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import {
   boxBetween,
+  cameraNote,
+  cameraStreamers,
   defaultSeconds,
   deleteShortsWarning,
   draftProblem,
@@ -363,6 +365,72 @@ describe("lengthNote", () => {
     )
     expect(lengthNote({ ...note, clipMs: 17_000, cuts: true, seconds: 35 })).toBe(
       "This clip runs only 17 seconds, so the Short plays all of it less its dead air.",
+    )
+  })
+})
+
+describe("the facecam top list", () => {
+  test("is a countdown of 2 to 10 named clips with a title and no fast cuts", () => {
+    expect(templateOf("ranked")).toMatchObject({
+      countdown: true,
+      cuts: false,
+      maxClips: 10,
+      minClips: 2,
+      named: true,
+      titled: true,
+    })
+    expect(draftProblem({ ...draft, template: "ranked" }, [])).toBeNull()
+    expect(suggestedTitle("ranked", 5)).toBe("Top 5 moments this week")
+    expect(voicedPlaces("ranked", 3)).toEqual([1, 2])
+  })
+})
+
+describe("cameraStreamers", () => {
+  const box = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+  const clip = (id: string, channelName: string, platform = "kick") => ({
+    channelName,
+    id,
+    platform,
+  })
+
+  test("lists each streamer once, in the order their first clip is given, with their channel and box", () => {
+    const channels = [{ facecam: box, id: "ch1", name: "xqc", platform: "kick" }]
+    expect(
+      cameraStreamers(
+        [clip("c1", "xqc"), clip("c2", "@speed", "youtube"), clip("c3", "xqc")],
+        channels,
+      ),
+    ).toEqual([
+      { channelId: "ch1", clipId: "c1", facecam: box, name: "xqc" },
+      { channelId: null, clipId: "c2", facecam: null, name: "speed" },
+    ])
+  })
+
+  test("matches a channel by platform as well as handle", () => {
+    const channels = [{ facecam: box, id: "ch1", name: "xqc", platform: "twitch" }]
+    expect(cameraStreamers([clip("c1", "xqc")], channels)[0]!.channelId).toBeNull()
+  })
+})
+
+describe("cameraNote", () => {
+  const box = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+
+  test("says so when every camera is marked", () => {
+    expect(cameraNote([{ channelId: "a", clipId: "c1", facecam: box, name: "xqc" }])).toBe(
+      "Every streamer's camera is marked, so each clip is cut into their camera over their gameplay.",
+    )
+  })
+
+  test("names who still needs a camera marked and who is not tracked", () => {
+    expect(
+      cameraNote([
+        { channelId: "a", clipId: "c1", facecam: null, name: "xqc" },
+        { channelId: "b", clipId: "c2", facecam: null, name: "speed" },
+        { channelId: "c", clipId: "c3", facecam: box, name: "kai" },
+        { channelId: null, clipId: "c4", facecam: null, name: "carryislive" },
+      ]),
+    ).toBe(
+      "No camera marked yet for xqc and speed, so their clips fill the panel. Mark it below and it is saved for them. carryislive is not one of your streamers, so their clips fill the panel.",
     )
   })
 })

@@ -12,6 +12,10 @@ import {
   HOOK_HEIGHT,
   HOOK_TOP,
   hookOverlay,
+  RANKED_PANEL,
+  RANKED_SEAM,
+  rankedOverlay,
+  rankedRows,
   splitOverlay,
   storyOverlay,
   titleOverlay,
@@ -47,6 +51,69 @@ describe("floatingOverlay", () => {
     expect(count(svg, /<rect /g)).toBe(0)
     expect(count(svg, /<g fill="#ffd60a"/g)).toBe(1)
     expect(count(svg, /<g fill="#fff"/g)).toBeGreaterThanOrEqual(6)
+  })
+})
+
+describe("rankedRows", () => {
+  test("puts the first half of the places over the seam and the rest under it, first place on top", () => {
+    const rows = rankedRows(5)
+    expect(rows.filter((y) => y < RANKED_SEAM)).toHaveLength(3)
+    expect(rows.filter((y) => y > RANKED_SEAM)).toHaveLength(2)
+    expect(rows).toEqual(rows.toSorted((a, b) => a - b))
+  })
+
+  test("leaves the seam clear for the caption", () => {
+    for (let count = 2; count <= 10; count += 1) {
+      for (const y of rankedRows(count))
+        expect(Math.abs(y - RANKED_SEAM)).toBeGreaterThanOrEqual(60)
+    }
+  })
+
+  test("draws closer together with more places, staying on the panel", () => {
+    const few = rankedRows(4)
+    const many = rankedRows(10)
+    expect(many[1]! - many[0]!).toBeLessThan(few[1]! - few[0]!)
+    const bottom = RANKED_PANEL.y + RANKED_PANEL.camHeight + RANKED_PANEL.playHeight
+    expect(many[0]!).toBeGreaterThan(RANKED_PANEL.y + 100)
+    expect(many.at(-1)!).toBeLessThan(bottom)
+  })
+})
+
+describe("rankedOverlay", () => {
+  test("floats the list with no boxes behind it, the place being played in the accent color", () => {
+    const svg = rankedOverlay({ current: 2, font, labels, title: "Top 6" })
+    expect(count(svg, /<rect /g)).toBe(0)
+    expect(count(svg, /<g fill="#ffd60a"/g)).toBe(1)
+    expect(count(svg, /<g fill="#fff"/g)).toBe(6)
+  })
+
+  test("draws the caption across the seam in the accent color only when there is one", () => {
+    const plain = rankedOverlay({ caption: " ", current: 2, font, labels, title: "Top 6" })
+    const captioned = rankedOverlay({
+      caption: "Normal day in CS",
+      current: 2,
+      font,
+      labels,
+      title: "Top 6",
+    })
+    expect(count(plain, /<g fill="#ffd60a"/g)).toBe(1)
+    expect(count(captioned, /<g fill="#ffd60a"/g)).toBe(2)
+  })
+
+  test("draws a title's second line in the accent color", () => {
+    const svg = rankedOverlay({
+      current: 5,
+      font,
+      labels,
+      title: "Ranking the best funny moments in CS2",
+    })
+    expect(count(svg, /<g fill="#ffd60a"/g)).toBe(2)
+  })
+
+  test("hides the names of places not reached yet", () => {
+    const early = rankedOverlay({ current: 5, font, labels, title: "Top 6" })
+    const late = rankedOverlay({ current: 0, font, labels, title: "Top 6" })
+    expect(late.length).toBeGreaterThan(early.length)
   })
 })
 
