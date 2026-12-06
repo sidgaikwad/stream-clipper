@@ -1,5 +1,6 @@
 import { join } from "node:path"
 
+import { askClaude } from "@/ai"
 import { ensureModel, MODELS } from "@/shorts/models"
 import { run } from "@/shorts/run"
 
@@ -18,7 +19,65 @@ export type CaptionState = {
 }
 
 type WhisperJson = {
+  result?: { language?: string }
   transcription?: { offsets?: { from?: number; to?: number }; text?: string }[]
+}
+
+// The language Whisper heard, as its two-letter code, or null when it did not say.
+export const parseWhisperLanguage = (json: WhisperJson) => {
+  const language = json.result?.language?.trim().toLowerCase()
+  return language && /^[a-z]{2,3}$/.test(language) ? language : null
+}
+
+// A line of Hinglish for Whisper to follow, so Hindi it hears comes out in Roman letters rather than Devanagari or translated into English.
+export const HINGLISH_PROMPT = "bhai kya scene hai, chalo shuru karte hain, ekdum mast"
+
+// The language Whisper's detection pass names in its log, or null when it names none.
+export const parseDetected = (log: string) =>
+  log.match(/auto-detected language:\s*([a-z]{2,3})\b/)?.[1] ?? null
+
+// What Whisper is told to listen for: the spoken language of a code a Short is written in (Hinglish is spoken Hindi), or auto to find it.
+export const whisperLanguage = (language?: string | null) =>
+  language ? (language.split("-")[0] ?? "auto").toLowerCase() : "auto"
+
+// Whether heard words are written in Roman letters: for a Hinglish Short, and for one with no language set whose speech is Hindi, since Indian viewers read Hinglish.
+export const romanizes = (language: string | null | undefined, heard: string | null) =>
+  language === "hi-Latn" || (!language && heard === "hi")
+
+const NOT_LATIN = /(?=\p{L})\P{Script=Latin}/u
+
+const romanizeSchema = {
+  properties: { words: { items: { type: "string" }, type: "array" } },
+  required: ["words"],
+  type: "object",
+}
+
+// Words written in another script, spelled in Roman letters the way Indian viewers type Hinglish, one for one; English and Roman words are left as they are. Without Claude, or when its answer does not line up word for word, the words are kept as heard.
+export const romanizeWords = async (words: Word[], signal?: AbortSignal): Promise<Word[]> => {
+  const indexes = words.flatMap((word, index) => (NOT_LATIN.test(word.text) ? [index] : []))
+  if (!indexes.length) return words
+  const heard = indexes.map((index) => words[index]!.text)
+  try {
+    const answer = await askClaude<{ words: string[] }>(
+      [
+        "Spell each of these spoken words in Roman letters, the way Indian viewers type Hinglish in comments: simple, common spellings, no accents.",
+        `Answer with exactly ${heard.length} words in the same order, one for each, and nothing else.`,
+        "",
+        JSON.stringify(heard),
+      ].join("\n"),
+      romanizeSchema,
+      { signal, thinking: false },
+    )
+    if (!Array.isArray(answer.words) || answer.words.length !== heard.length) return words
+    const spelled = words.slice()
+    for (const [position, index] of indexes.entries()) {
+      const text = String(answer.words[position] ?? "").trim()
+      if (text && !NOT_LATIN.test(text)) spelled[index] = { ...words[index]!, text }
+    }
+    return spelled
+  } catch {
+    return words
+  }
 }
 
 // Sound effects and music Whisper writes in brackets or between asterisks, and its own markers such as [BLANK_AUDIO], are not speech.
@@ -151,14 +210,26 @@ export const imageList = (frames: { durationMs: number; file: string }[]) => {
 
 export type TranscribeOptions = {
   audio: string
+  // Hindi heard is written in Roman letters, Hinglish, rather than Devanagari.
+  hinglish?: boolean
+  // The spoken language to listen for, as Whisper's code; auto (the default) finds it first.
+  language?: string
   log?: (message: string) => void
   modelsDir: string
   signal?: AbortSignal
   work: string
 }
 
-// The words heard in an audio file, each with when it is said, from Whisper run locally. Whisper wants 16 kHz mono, so the audio is converted first.
-export const transcribe = async ({ audio, log, modelsDir, signal, work }: TranscribeOptions) => {
+// The words heard in an audio file, each with when it is said, and the language Whisper heard them in, from Whisper run locally. Whisper wants 16 kHz mono, so the audio is converted first.
+export const transcribeSpeech = async ({
+  audio,
+  hinglish = false,
+  language = "auto",
+  log,
+  modelsDir,
+  signal,
+  work,
+}: TranscribeOptions) => {
   const model = await ensureModel(modelsDir, MODELS.whisper, log)
   const wav = join(work, "speech.wav")
   await run(
@@ -181,10 +252,45 @@ export const transcribe = async ({ audio, log, modelsDir, signal, work }: Transc
     ],
     { signal },
   )
+  // Found first in a pass of under a second, since Whisper left to find it as it goes tends to write Hindi as English.
+  const spoken =
+    language === "auto"
+      ? (parseDetected(
+          await run(["whisper-cli", "-m", model, "-f", wav, "-l", "auto", "-dl"], {
+            read: "stderr",
+            signal,
+          }),
+        ) ?? "auto")
+      : language
   const base = join(work, "speech")
   await run(
-    ["whisper-cli", "-m", model, "-f", wav, "-ml", "1", "-sow", "-oj", "-of", base, "-np", "-sns"],
+    [
+      "whisper-cli",
+      "-m",
+      model,
+      "-f",
+      wav,
+      "-l",
+      spoken,
+      ...(hinglish && spoken === "hi" ? ["--prompt", HINGLISH_PROMPT] : []),
+      "-ml",
+      "1",
+      "-sow",
+      "-oj",
+      "-of",
+      base,
+      "-np",
+      "-sns",
+    ],
     { signal },
   )
-  return parseWhisper((await Bun.file(`${base}.json`).json()) as WhisperJson)
+  const json = (await Bun.file(`${base}.json`).json()) as WhisperJson
+  return {
+    language: parseWhisperLanguage(json) ?? (spoken === "auto" ? null : spoken),
+    words: parseWhisper(json),
+  }
 }
+
+// The words heard, each with when it is said.
+export const transcribe = async (options: TranscribeOptions) =>
+  (await transcribeSpeech(options)).words

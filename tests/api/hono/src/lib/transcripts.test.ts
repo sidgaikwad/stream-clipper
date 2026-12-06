@@ -4,6 +4,7 @@ import {
   isLooped,
   isMachineProblem,
   keysToQueue,
+  restoredLanguage,
   restoredTranscript,
   savedTranscript,
   TRANSCRIPT_FILE,
@@ -19,12 +20,14 @@ describe("transcriptPath", () => {
 })
 
 describe("savedTranscript", () => {
-  test("keeps only the word fields, with when it was made", () => {
+  test("keeps only the word fields, with the language heard and when it was made", () => {
     const words = [{ endMs: 900, extra: true, startMs: 400, text: "no" }]
-    expect(savedTranscript(words, new Date("2026-12-05T10:00:00.000Z"))).toEqual({
+    expect(savedTranscript(words, "hi", new Date("2026-12-05T10:00:00.000Z"))).toEqual({
       createdAt: "2026-12-05T10:00:00.000Z",
+      language: "hi",
       words: [{ endMs: 900, startMs: 400, text: "no" }],
     })
+    expect(savedTranscript(words).language).toBeNull()
   })
 
   test("round-trips through restoredTranscript", () => {
@@ -33,6 +36,15 @@ describe("savedTranscript", () => {
       { endMs: 1200, startMs: 600, text: "happened" },
     ]
     expect(restoredTranscript(JSON.parse(JSON.stringify(savedTranscript(words))))).toEqual(words)
+  })
+})
+
+describe("restoredLanguage", () => {
+  test("reads the language heard, and null for a file from before it was kept", () => {
+    expect(restoredLanguage(savedTranscript([], "hi"))).toBe("hi")
+    expect(restoredLanguage({ createdAt: "x", words: [] })).toBeNull()
+    expect(restoredLanguage({ language: "Hindi!", words: [] })).toBeNull()
+    expect(restoredLanguage(null)).toBeNull()
   })
 })
 
@@ -65,8 +77,8 @@ describe("isMachineProblem", () => {
     expect(isMachineProblem(new Error("whisper-cli is not installed. Run: brew install"))).toBe(
       true,
     )
-    expect(isMachineProblem(new Error("could not download ggml-base.en.bin: HTTP 503"))).toBe(true)
-    expect(isMachineProblem(new Error("ggml-base.en.bin did not match its checksum"))).toBe(true)
+    expect(isMachineProblem(new Error("could not download ggml-base.bin: HTTP 503"))).toBe(true)
+    expect(isMachineProblem(new Error("ggml-base.bin did not match its checksum"))).toBe(true)
   })
 
   test("one clip Whisper could not read is not", () => {

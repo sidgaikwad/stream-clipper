@@ -4,8 +4,13 @@ import {
   captionStates,
   groupWords,
   imageList,
+  parseDetected,
   parseWhisper,
+  parseWhisperLanguage,
   respell,
+  romanizes,
+  romanizeWords,
+  whisperLanguage,
 } from "../../../../../packages/clipper/src/shorts/captions"
 
 const word = (text: string, startMs: number, endMs = startMs + 300) => ({ endMs, startMs, text })
@@ -112,5 +117,42 @@ describe("respell", () => {
 
   test("changes nothing without a voiceover", () => {
     expect(respell([word("Zach", 100)], [])[0]!.text).toBe("Zach")
+  })
+})
+
+describe("languages", () => {
+  test("reads the language Whisper heard, and nothing it cannot use", () => {
+    expect(parseWhisperLanguage({ result: { language: "hi" } })).toBe("hi")
+    expect(parseWhisperLanguage({ result: { language: " EN " } })).toBe("en")
+    expect(parseWhisperLanguage({ result: { language: "auto detect" } })).toBeNull()
+    expect(parseWhisperLanguage({})).toBeNull()
+  })
+
+  test("reads the language Whisper's detection pass names", () => {
+    expect(
+      parseDetected("whisper_full_with_state: auto-detected language: hi (p = 0.993584)\n"),
+    ).toBe("hi")
+    expect(parseDetected("system_info: n_threads = 4")).toBeNull()
+  })
+
+  test("listens for a Short's spoken language, Hinglish as Hindi, or finds it", () => {
+    expect(whisperLanguage("hi-Latn")).toBe("hi")
+    expect(whisperLanguage("de")).toBe("de")
+    expect(whisperLanguage(null)).toBe("auto")
+    expect(whisperLanguage(undefined)).toBe("auto")
+  })
+
+  test("spells captions in Roman letters for Hinglish, and for Hindi heard with no language set", () => {
+    expect(romanizes("hi-Latn", "hi")).toBe(true)
+    expect(romanizes("hi-Latn", null)).toBe(true)
+    expect(romanizes(null, "hi")).toBe(true)
+    expect(romanizes("hi", "hi")).toBe(false)
+    expect(romanizes(null, "en")).toBe(false)
+    expect(romanizes("ar", "ar")).toBe(false)
+  })
+
+  test("leaves words already in Roman letters as they are, without asking anyone", async () => {
+    const words = [word("bhai", 0), word("kya", 400), word("scene", 800)]
+    expect(await romanizeWords(words)).toBe(words)
   })
 })
