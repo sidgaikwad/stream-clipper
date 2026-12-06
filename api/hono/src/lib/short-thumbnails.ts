@@ -6,7 +6,8 @@ import { and, eq } from "drizzle-orm"
 
 import { clipPath } from "@/lib/clips"
 import { ApiError } from "@/lib/error"
-import { whyNoAi } from "@/lib/short-copy"
+import { shortLanguage } from "@/lib/languages"
+import { copyClips, whyNoAi } from "@/lib/short-copy"
 import { findShort, loadEngine, saveShort, shortThumbnail } from "@/lib/short-runner"
 import { THUMBNAIL_LAYOUTS, type ShortJob, type ShortThumbnails } from "@/lib/shorts"
 import { viralStoryOfClip } from "@/lib/viral-files"
@@ -48,11 +49,12 @@ export const makeShortThumbnails = async (job: ShortJob): Promise<ShortThumbnail
   making.add(job.id)
   try {
     const { file, story } = await sourceClip(job)
+    const language = shortLanguage(await copyClips(job.userId, job.clipIds))
     const engine = await loadEngine()
     const outputs = THUMBNAIL_LAYOUTS.map((_, index) => draft(job.id, index + 1))
     const made = await engine
       .makeThumbnails({
-        choose: engine.claudeChooser({ clip: file, story, title: job.title }),
+        choose: engine.claudeChooser({ clip: file, language, story, title: job.title }),
         clip: file,
         outputs,
         title: job.title,

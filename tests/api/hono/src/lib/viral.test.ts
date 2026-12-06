@@ -172,6 +172,16 @@ describe("storyPrompt", () => {
   test("says so when there is no speech", () => {
     expect(storyPrompt(meta({ durationMs: null }), "")).toContain("no speech was found")
   })
+
+  test("asks for the breakdown in Hinglish first and last for a Hindi creator", () => {
+    const prompt = storyPrompt(meta(), "[0:00] bhai", "hi-Latn")
+    expect(prompt.startsWith("Write every field in Hinglish")).toBe(true)
+    expect(prompt.trimEnd().split("\n").at(-1)).toStartWith("Write every field in Hinglish")
+    expect(prompt).toContain("Write it now.")
+    const english = storyPrompt(meta(), "[0:00] hi")
+    expect(english).not.toContain("Write every field in")
+    expect(english.trimEnd()).toEndWith("Write it now.")
+  })
 })
 
 describe("basicStory", () => {

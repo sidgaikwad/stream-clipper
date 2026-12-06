@@ -1,4 +1,6 @@
 // The edit planner: Claude reads the clip library and suggests which clips to put together into Shorts and how to edit them. The prompt, its answer's shape, the checks on that answer, and the plan made without Claude.
+import { drawnLanguage, LANGUAGE_NAMES } from "@packages/clipper"
+
 import { streamerName } from "@/lib/publish-copy"
 import { MAX_ENTRIES, MAX_STORY_PARTS, SHORT_TEMPLATES, type ShortTemplate } from "@/lib/shorts"
 import { basicVoiceover, MAX_LINE_WORDS, speakable } from "@/lib/voiceover"
@@ -85,6 +87,8 @@ export type PlanClip = {
   chat: string[]
   durationMs: number
   id: string
+  // What its streamer's Shorts are written in: the one picked for them, or the one heard; null for English.
+  language: string | null
   // Seconds into the clip where chat took off, or where the spike that cut it opened when the burst cannot be found.
   momentSeconds: number | null
   platform: "kick" | "twitch" | "youtube"
@@ -292,6 +296,9 @@ const clipLines = (clip: PlanClip, index: number) => {
     "",
     `${aliasOf(index)}: ${streamerName(clip.channelName)} on ${PLATFORM_NAMES[clip.platform]}, from ${clip.stream.label}${when}, ${seconds}s long${moment}.`,
     `${rated}${clip.reviewTitle ? `: "${clip.reviewTitle}"` : ""}.${clip.reviewReason ? ` Why it was clipped: ${clip.reviewReason}` : ""}`,
+    ...(drawnLanguage(clip.language) === "en"
+      ? []
+      : [`Write its Short in: ${LANGUAGE_NAMES[drawnLanguage(clip.language)]}.`]),
     transcript
       ? `Said: ${transcript.length > MAX_TRANSCRIPT ? `${transcript.slice(0, MAX_TRANSCRIPT)}...` : transcript}`
       : "Said: (no transcript)",
@@ -305,6 +312,12 @@ export const planPrompt = (
   templates: readonly ShortTemplate[],
 ) =>
   [
+    ...(clips.some((clip) => drawnLanguage(clip.language) !== "en")
+      ? [
+          "Some clips below are marked with a language to write their Short in, such as Hinglish. A Short that opens on one has its title, hook and thumbnailText in that language.",
+          "",
+        ]
+      : []),
     "You plan YouTube Shorts for a clips channel from a library of livestream clips. The channel's Shorts lose viewers in the first seconds, so every suggestion must give a scroller a reason to stay to the end.",
     `Suggest ${MIN_SUGGESTIONS} to ${MAX_SUGGESTIONS} Shorts, the strongest first, mixing kinds where the clips allow. Each Short is one kind:`,
     ...PLAN_KINDS.map((kind) => `- ${kind}: ${KIND_GUIDE[kind]}`),
@@ -323,6 +336,7 @@ export const planPrompt = (
     "- reason: one or two sentences on why these clips in this shape will hold viewers.",
     "Never invent what happened: work only from the notes, the transcripts and the chat below. Many clips have only what was said, with no rating or chat: that is enough to plan from, so build on the words, the streams and the times, and keep titles and hooks to what the words show.",
     "Always answer with suggestions, never with a question or a refusal: when the clips say little, suggest the plainest Shorts they support. No emojis, hashtags or stage directions in anything a voice reads.",
+    "A clip marked with a language to write its Short in gets the title, hook and thumbnailText of a Short that opens on it in that language; the voice lines stay in English. Every other Short is written in English.",
     "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead. Use commas, not dashes, for a pause.",
     ...(examples.length
       ? [

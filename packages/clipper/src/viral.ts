@@ -23,6 +23,8 @@ export type ViralClip = {
 export type ViralStory = {
   by: "ai" | "basic"
   hook: string
+  // The language Whisper heard in the clip, as its code; missing from a story written before it was kept.
+  language?: string | null
   payoff: string
   setup: string
   template: string

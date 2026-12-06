@@ -256,6 +256,10 @@ Set `RECORDER_ENABLED=true` beside `CLIPS_DIR` and the API records every enabled
 
 #### Transcripts
 
+#### Languages
+
+Each streamer's Shorts are written in one language: the one picked for them on the Streamers page, or, on auto, the one Whisper heard in their clips, with Hindi written as Hinglish (Hindi mixed with English in Roman letters, the way Indian viewers type it). The Short's title from a suggestion, its hook text, the words on its thumbnails, a viral clip's breakdown, and the title, description, tags and caption for posting are all written in it; captions follow it too (see the models above). Claude is told the language first and last, since told once in an English prompt it often answered in English anyway, and every answer from Claude that comes back as words instead of the asked shape is asked for once more. Text drawn on a Short or a thumbnail stays in English for Arabic, Hindi in Devanagari, Japanese, Korean, Russian and Turkish until the Shorts font can draw them; their post copy is already in the language. Voice lines stay in English for now. The names and rules are `packages/clipper/src/languages.ts`.
+
 Each clip the recorder or a past stream saves is transcribed once in the background, by the same local Whisper the captions use, into `transcript.json` beside its `meta.json`: every word heard, with when it is said in milliseconds from the start of the clip (an empty list for a clip with no speech), and the `language` Whisper heard. Hindi is kept as Whisper's English rendering, which reads more clearly to Claude than its rough Hinglish, while the language heard says what to write in. Clips run one at a time after they are stored, so a recording never waits on Whisper. A clip saved before then, or by `bun run clip`, is transcribed the first time something asks for its words, such as an [edit plan](#edit-plans-in-the-api). The first one downloads the Whisper model (148 MB) into `models/`. If whisper-cli is missing or the download fails, transcribing pauses for 10 minutes rather than failing every clip; a clip Whisper cannot read is skipped until the API restarts.
 
 #### Disk space

@@ -1,9 +1,12 @@
 // The title, description and tags offered when a Short is published: written by Claude when it is signed in, put together from the clips otherwise.
 
-import type { ViralStory } from "@packages/clipper"
+import { languageRule, type ViralStory } from "@packages/clipper"
 
 // What a breakdown found in a clip added from Viral clips, which has no AI notes or chat of its own.
-export type ClipStory = Pick<ViralStory, "hook" | "payoff" | "setup" | "transcript" | "whyItWorked">
+export type ClipStory = Pick<
+  ViralStory,
+  "hook" | "language" | "payoff" | "setup" | "transcript" | "whyItWorked"
+>
 
 export type CopyClip = {
   channelName: string
@@ -11,6 +14,8 @@ export type CopyClip = {
   platform: "kick" | "twitch" | "youtube"
   reviewReason: string | null
   reviewTitle: string | null
+  // What its streamer's Shorts are written in: the one picked for them, or the one heard in the clip; null for English.
+  language?: string | null
   story?: ClipStory | null
   // What is said in a recorded clip, timestamped; empty when it has no words or none were heard yet.
   transcript?: string
@@ -29,7 +34,7 @@ export const clipNotes = (clip: CopyClip): string[] => {
     clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
     clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
     !story && clip.transcript?.trim()
-      ? `What is said: ${oneLine(clip.transcript).slice(0, MAX_SPOKEN_CHARS)}`
+      ? `What is said, a rough machine transcript: ${oneLine(clip.transcript).slice(0, MAX_SPOKEN_CHARS)}`
       : "",
     ...(story
       ? [
@@ -192,8 +197,14 @@ export const copySchema = {
 
 export type ClaudeCopy = { description: string; hashtags: string[]; tags: string[]; title: string }
 
-export const copyPrompt = (title: string, template: string, clips: CopyClip[]) =>
-  [
+export const copyPrompt = (title: string, template: string, clips: CopyClip[]) => {
+  const rule = languageRule(
+    clips.find((clip) => clip.language)?.language,
+    "the title, the description, the hashtags and most of the tags",
+  )
+  // Said first and last: said once, haiku answered in English anyway.
+  return [
+    ...(rule ? [rule, ""] : []),
     "You write the title, description and tags for a YouTube Short made from livestream clips.",
     "The goal is reach: a curious scroller should stop, and search should find it. Never invent what happened: work only from what is given about the clips below.",
     NO_META_RULE,
@@ -211,9 +222,11 @@ export const copyPrompt = (title: string, template: string, clips: CopyClip[]) =
     "",
     // Said last, since haiku otherwise answered clips with no chat or notes with a question back.
     "This is a draft a person checks before posting, so a plain, honest title, description and tags from the streamer, the title and what is said are useful, and a question back or a refusal is not. Write them now.",
+    ...(rule ? [rule] : []),
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
     .join("\n")
+}
 
 // Claude's answer held to the same limits and credits as the basic version.
 export const finishCopy = (answer: ClaudeCopy, clips: CopyClip[]): PublishCopy => {

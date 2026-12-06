@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path"
 
 import { askClaude } from "@/ai"
+import { drawnLanguage, languageRule } from "@/languages"
 import type { ClipMeta } from "@/output"
 import {
   contactSheet,
@@ -129,8 +130,11 @@ export const thumbnailContext = (
   return lines.join("\n")
 }
 
-export const thumbnailPrompt = (frameCount: number, context: string) =>
-  [
+export const thumbnailPrompt = (frameCount: number, context: string, language?: string | null) => {
+  const rule = languageRule(drawnLanguage(language), "each pick's text")
+  // Said first and last: said once, haiku answered in English anyway.
+  return [
+    ...(rule ? [rule, ""] : []),
     "You design thumbnails for a YouTube Shorts channel of livestream clips.",
     `Read sheet.jpg in this folder, and only that file. It shows ${frameCount} frames from a clip around its big moment, numbered 1 to ${frameCount} in time order, under a second apart. Faint lines split each frame into a 3 by 3 grid.`,
     `Pick the ${THUMBNAIL_LAYOUTS.length} best frames for a thumbnail, best first: a clear, strong reaction on the streamer's face (shock, laughter, rage, disbelief), eyes open, not blurred or mid-blink. Prefer picks that differ from each other.`,
@@ -141,7 +145,9 @@ export const thumbnailPrompt = (frameCount: number, context: string) =>
     '- mark: "arrow" to point at the face only when that adds something, such as an expression someone could miss; otherwise "none".',
     "Also give calm: the number of a frame from before the moment, calm or setting it up, for a before-and-after layout.",
     ...(context ? ["", context] : []),
+    ...(rule ? ["", rule] : []),
   ].join("\n")
+}
 
 const MAX_WORDS = 4
 
@@ -198,10 +204,13 @@ const readNotes = async (clip: string) => {
 export const claudeChooser =
   ({
     clip,
+    language = null,
     story = null,
     title,
   }: {
     clip: string
+    // What the Short is written in; its words are drawn in it when the font can draw it.
+    language?: string | null
     story?: ThumbnailStory | null
     title: string
   }): ThumbnailChooser =>
@@ -210,7 +219,7 @@ export const claudeChooser =
     const context = thumbnailContext(title, await readNotes(clip), story)
     const timeout = AbortSignal.timeout(CLAUDE_TIMEOUT_MS)
     const answer = await askClaude<ClaudeThumbnails>(
-      thumbnailPrompt(frames.length, context),
+      thumbnailPrompt(frames.length, context, language),
       thumbnailSchema(frames.length),
       { cwd: work, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, tools: ["Read"] },
     )

@@ -30,6 +30,7 @@ const clip = (id: string, extra: Partial<PlanClip> = {}): PlanClip => ({
   chat: [],
   durationMs: 40_000,
   id,
+  language: null,
   momentSeconds: 30,
   platform: "twitch",
   reviewReason: null,
@@ -120,6 +121,21 @@ describe("planPrompt", () => {
     expect(prompt).toContain("Chat: KEKW (x3)")
     expect(prompt).toContain("c2: pixelpete")
     expect(prompt).toContain("Said: (no transcript)")
+  })
+
+  test("marks a clip to write its Short in Hinglish, and leaves English and undrawable ones unmarked", () => {
+    const prompt = planPrompt(
+      [
+        clip("a", { language: "hi-Latn" }),
+        clip("b", { language: "en" }),
+        clip("c", { language: "ar" }),
+      ],
+      [],
+      ["full"],
+    )
+    expect(prompt).toContain("Write its Short in: Hinglish")
+    expect(prompt.match(/Write its Short in:/g)).toHaveLength(1)
+    expect(prompt).toContain("the voice lines stay in English")
   })
 
   test("says why a clip has no chat, and asks for suggestions last so words alone are enough", () => {

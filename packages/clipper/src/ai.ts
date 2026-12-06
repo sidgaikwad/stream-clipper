@@ -43,8 +43,21 @@ export type ClaudeOptions = {
   tools?: string[]
 }
 
-// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`. Throws with the CLI's own message, such as an expired login.
+// One prompt to the logged-in Claude CLI, answered as JSON shaped by `jsonSchema`, asked once more when it answers in words instead, which haiku now and then does with little to go on. Throws with the CLI's own message, such as an expired login.
 export const askClaude = async <T>(
+  prompt: string,
+  jsonSchema: object,
+  options: ClaudeOptions = {},
+): Promise<T> => {
+  try {
+    return await askClaudeOnce<T>(prompt, jsonSchema, options)
+  } catch (error) {
+    if (!String(error).includes("answered in words")) throw error
+    return askClaudeOnce<T>(prompt, jsonSchema, options)
+  }
+}
+
+const askClaudeOnce = async <T>(
   prompt: string,
   jsonSchema: object,
   { cwd = tmpdir(), signal, thinking = true, tools = [] }: ClaudeOptions = {},

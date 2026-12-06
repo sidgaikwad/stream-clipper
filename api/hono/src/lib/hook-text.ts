@@ -1,3 +1,5 @@
+import { drawnLanguage, languageRule } from "@packages/clipper"
+
 import {
   clipNotes,
   isNonAnswer,
@@ -46,8 +48,14 @@ export const hookTextPrompt = (
   template: string,
   clips: CopyClip[],
   examples: HookExample[],
-) =>
-  [
+) => {
+  const rule = languageRule(
+    drawnLanguage(clips.find((clip) => clip.language)?.language),
+    "the hook",
+  )
+  // Said first and last: said once, haiku answered in English anyway.
+  return [
+    ...(rule ? [rule, ""] : []),
     "You write the hook text for a YouTube Short made from livestream clips: big words drawn on screen over the first two seconds, before the moment happens.",
     `Write ${MIN_HOOK_WORDS} to ${MAX_HOOK_WORDS} words that make a scroller stop and stay: tease what is coming, raise a question, or promise a reaction, without giving the moment away.`,
     "Never invent what happened: work only from what is given about the clips below. No emojis, hashtags, quotes or names of the platform. It is read, not spoken, so it can be punchy.",
@@ -70,10 +78,12 @@ export const hookTextPrompt = (
       ...clipNotes(clip),
     ]),
     "",
+    ...(rule ? [rule] : []),
     `Answer with one hook in text: ${MIN_HOOK_WORDS} to ${MAX_HOOK_WORDS} words on one line, and nothing else. No options, no list, no label, no explanation.`,
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
     .join("\n")
+}
 
 // The plain words of a line of hook text: no emojis, hashtags, links, quotes or bracketed notes.
 const plainWords = (text: string) =>
