@@ -42,6 +42,9 @@ const BLURRED_FILL = `${fillBox(SHORT_WIDTH / 4, SHORT_HEIGHT / 4)},gblur=sigma=
 
 const fraction = (value: number) => value.toFixed(4)
 
+// Every segment of a countdown or a story tagged with the same color, whatever its clip was tagged with: a joined file whose tags change partway makes the pass that lays the hook over it rebuild its filters and stall once the hook has ended.
+const SAME_COLOR = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+
 export type FramedOptions = {
   clip: string
   // The box the clip is fitted into, centered across the frame; a 16:9 band the width of the frame when left out.
@@ -79,7 +82,7 @@ export const framedArgs = ({
     `[fill]${BLURRED_FILL}[bg]`,
     `[main]scale=${clipWidth}:${clipHeight}:force_original_aspect_ratio=decrease,pad=${clipWidth}:${clipHeight}:(ow-iw)/2:(oh-ih)/2:black[fg]`,
     `[bg][fg]overlay=${(SHORT_WIDTH - clipWidth) / 2}:${clipY}[framed]`,
-    "[framed][1:v]overlay=0:0[v]",
+    `[framed][1:v]overlay=0:0,${SAME_COLOR}[v]`,
   ].join(";"),
   "-map",
   "[v]",
@@ -110,7 +113,7 @@ export const coverArgs = ({
   "-filter_complex",
   [
     `[0:v]fps=${SHORT_FPS},scale=${SHORT_WIDTH}:${SHORT_HEIGHT}:force_original_aspect_ratio=increase,crop=${SHORT_WIDTH}:${SHORT_HEIGHT}[cover]`,
-    "[cover][1:v]overlay=0:0[v]",
+    `[cover][1:v]overlay=0:0,${SAME_COLOR}[v]`,
   ].join(";"),
   "-map",
   "[v]",
@@ -260,7 +263,7 @@ export const rankedArgs = ({
       `[fill]${BLURRED_FILL}[bg]`,
       ...panel,
       `[bg][panel]overlay=${x}:${y}[framed]`,
-      "[framed][1:v]overlay=0:0[v]",
+      `[framed][1:v]overlay=0:0,${SAME_COLOR}[v]`,
     ].join(";"),
     "-map",
     "[v]",

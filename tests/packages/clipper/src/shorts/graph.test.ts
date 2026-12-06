@@ -40,7 +40,7 @@ describe("framedArgs", () => {
     ])
     const graph = args[args.indexOf("-filter_complex") + 1]!
     expect(graph).toContain("[bg][fg]overlay=0:340[framed]")
-    expect(graph).toContain("[framed][1:v]overlay=0:0[v]")
+    expect(graph).toContain("[framed][1:v]overlay=0:0,setparams=")
     expect(args.at(-1)).toBe("out.mp4")
   })
 
@@ -58,6 +58,18 @@ describe("coverArgs", () => {
     expect(graph).toContain(
       "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[cover]",
     )
+  })
+})
+
+describe("segments joined into a countdown or a story", () => {
+  test("are all tagged with the same color, whatever their clips were tagged with", () => {
+    const tag = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]"
+    const graphs = [
+      framedArgs({ ...cut, clipY: 340 }),
+      coverArgs(cut),
+      rankedArgs({ ...cut, facecam: null }),
+    ].map((args) => args[args.indexOf("-filter_complex") + 1]!)
+    for (const graph of graphs) expect(graph.endsWith(tag)).toBe(true)
   })
 })
 
@@ -101,7 +113,7 @@ describe("rankedArgs", () => {
     const graph = args[args.indexOf("-filter_complex") + 1]!
     expect(graph).toContain("gblur=sigma=9,scale=1080:1920")
     expect(graph).toContain("[bg][panel]overlay=108:320[framed]")
-    expect(graph).toContain("[framed][1:v]overlay=0:0[v]")
+    expect(graph).toContain("[framed][1:v]overlay=0:0,setparams=")
     expect(args).toContain("0:a")
   })
 
