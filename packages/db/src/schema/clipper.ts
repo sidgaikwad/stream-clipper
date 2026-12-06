@@ -15,6 +15,24 @@ import { user } from "@/schema/auth"
 // Typed in TypeScript only: the columns stay plain text, so a new platform or signal needs no migration.
 export const CLIP_PLATFORMS = ["kick", "twitch", "youtube"] as const
 export const CLIP_SIGNALS = ["audio", "chat", "viral"] as const
+// What a streamer's Shorts are written in, as BCP 47 codes; hi-Latn is Hinglish, Hindi and English mixed in Roman letters.
+export const STREAM_LANGUAGES = [
+  "ar",
+  "de",
+  "en",
+  "es",
+  "fr",
+  "hi",
+  "hi-Latn",
+  "id",
+  "it",
+  "ja",
+  "ko",
+  "pt",
+  "ru",
+  "tr",
+] as const
+export type StreamLanguage = (typeof STREAM_LANGUAGES)[number]
 
 // jsonb handed to Bun's SQL client as it is. Drizzle's own jsonb stringifies the value first and Bun encodes that string again, so the column would hold a JSON string instead of the object.
 const json = <T>(name: string) =>
@@ -46,6 +64,8 @@ export const channel = pgTable(
     enabled: boolean("enabled").default(true).notNull(),
     // Marked once in the Shorts editor for the facecam stack; null until then.
     facecam: json<FacecamBox>("facecam"),
+    // What their Shorts are written in, set on the Streamers page; null lets it be found from what they say.
+    language: text("language", { enum: STREAM_LANGUAGES }),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [

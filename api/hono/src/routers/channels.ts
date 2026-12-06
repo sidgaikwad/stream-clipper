@@ -1,6 +1,13 @@
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
-import { channel, CLIP_PLATFORMS, db, type FacecamBox } from "@packages/db"
+import {
+  channel,
+  CLIP_PLATFORMS,
+  db,
+  STREAM_LANGUAGES,
+  type FacecamBox,
+  type StreamLanguage,
+} from "@packages/db"
 import { and, asc, eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
@@ -25,6 +32,8 @@ const channelSchema = z.object({
   // Where the streamer's camera sits, saved by the facecam stack; null until marked.
   facecam: facecamSchema.nullable(),
   id: z.string().meta({ example: "2f0c1f0e-6f0b-4a53-9d0c-5f5f1c1f7a11" }),
+  // What their Shorts are written in; null finds it from what they say.
+  language: z.enum(STREAM_LANGUAGES).nullable().meta({ example: "hi-Latn" }),
   name: z.string().meta({ example: "xqc" }),
   platform: z.enum(CLIP_PLATFORMS).meta({ example: "kick" }),
   status: z.enum(RECORDING_STATUSES).meta({ example: "live" }),
@@ -39,21 +48,25 @@ const createSchema = z.object({
   source: z.string().trim().min(1).max(200),
 })
 
-// Either or both: pause or resume, and set or clear (null) the facecam box.
+// Any of: pause or resume, set or clear (null) the facecam box, and set the language or go back to finding it (null).
 const updateSchema = z
   .object({
     enabled: z.boolean().optional(),
     facecam: facecamSchema.nullable().optional(),
+    language: z.enum(STREAM_LANGUAGES).nullable().optional(),
   })
-  .refine((body) => body.enabled !== undefined || body.facecam !== undefined, {
-    message: "Send enabled, facecam or both.",
-  })
+  .refine(
+    (body) =>
+      body.enabled !== undefined || body.facecam !== undefined || body.language !== undefined,
+    { message: "Send enabled, facecam, language or any of them." },
+  )
 
 const columns = {
   createdAt: channel.createdAt,
   enabled: channel.enabled,
   facecam: channel.facecam,
   id: channel.id,
+  language: channel.language,
   name: channel.name,
   platform: channel.platform,
 }
@@ -63,6 +76,7 @@ type ChannelRow = {
   enabled: boolean
   facecam: FacecamBox | null
   id: string
+  language: StreamLanguage | null
   name: string
   platform: (typeof CLIP_PLATFORMS)[number]
 }
@@ -192,7 +206,7 @@ const { data, error } = await unwrap(
     describeRoute({
       tags: ["Channels"],
       description:
-        "Pause or resume a streamer (a paused channel keeps its clips and is not recorded), and set or clear (null) where their camera sits for the facecam stack",
+        "Pause or resume a streamer (a paused channel keeps its clips and is not recorded), set or clear (null) where their camera sits for the facecam stack, and set the language their Shorts are written in (hi-Latn is Hinglish) or null to find it from what they say",
       ...({
         "x-codeSamples": [
           {
@@ -215,10 +229,10 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", updateSchema, invalid),
     async (c) => {
-      const { enabled, facecam } = c.req.valid("json")
+      const { enabled, facecam, language } = c.req.valid("json")
       const [updated] = await db
         .update(channel)
-        .set({ enabled, facecam })
+        .set({ enabled, facecam, language })
         .where(and(eq(channel.id, c.req.param("id")), eq(channel.userId, c.get("user").id)))
         .returning(columns)
       if (!updated) throw new ApiError(404, "NOT_FOUND", "Not found")

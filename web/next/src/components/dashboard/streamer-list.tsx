@@ -23,14 +23,17 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/toast"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { PLATFORM_LABELS } from "@/lib/clips"
 import {
+  LANGUAGE_CHOICES,
   sortStreamers,
   STATUS_COPY,
+  type StreamLanguage,
   type Suggestion,
   suggestionSource,
   untrackedSuggestions,
@@ -105,6 +108,17 @@ export function StreamerList() {
     mutationFn: async ({ enabled, id }: { enabled: boolean; id: string }) => {
       const { error } = await unwrap(
         apiClient.v1.channels[":id"].$patch({ json: { enabled }, param: { id } }),
+      )
+      if (error) throw new Error(error.message)
+    },
+    onError: (error) => toast.add({ title: error.message, type: "error" }),
+    onSettled: refresh,
+  })
+
+  const setLanguage = useMutation({
+    mutationFn: async ({ id, language }: { id: string; language: StreamLanguage | null }) => {
+      const { error } = await unwrap(
+        apiClient.v1.channels[":id"].$patch({ json: { language }, param: { id } }),
       )
       if (error) throw new Error(error.message)
     },
@@ -293,6 +307,24 @@ export function StreamerList() {
                 <ItemDescription>{STATUS_COPY[streamer.status].detail}</ItemDescription>
               </ItemContent>
               <ItemActions>
+                <NativeSelect
+                  aria-label={`Language of ${streamer.name}'s Shorts`}
+                  disabled={setLanguage.isPending}
+                  size="sm"
+                  value={streamer.language ?? ""}
+                  onChange={(event) =>
+                    setLanguage.mutate({
+                      id: streamer.id,
+                      language: (event.target.value || null) as StreamLanguage | null,
+                    })
+                  }
+                >
+                  {LANGUAGE_CHOICES.map(([code, label]) => (
+                    <NativeSelectOption key={code || "auto"} value={code}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
                 <StatusBadge status={streamer.status} />
                 <Switch
                   aria-label={`Record ${streamer.name}`}
