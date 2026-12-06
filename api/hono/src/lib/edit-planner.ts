@@ -158,7 +158,8 @@ const planExamples = async (userId: string): Promise<PlanExample[]> => {
     }))
 }
 
-const build = async (userId: string, clipIds?: string[]): Promise<EditPlan> => {
+// A plan from the newest clips, or the ones named, without keeping it as anyone's last plan.
+export const planFrom = async (userId: string, clipIds?: string[]): Promise<EditPlan> => {
   const { clips: read, read: ids } = await planClips(userId, clipIds)
   const clips = read.map(({ item }) => item)
   const backgrounds = (await listBackgrounds()).length > 0
@@ -219,7 +220,7 @@ export const newClipsFor = async (userId: string, plan: EditPlan) =>
 export const makePlan = (userId: string, clipIds?: string[]) => {
   const running = making.get(userId)
   if (running) return running
-  const made = build(userId, clipIds)
+  const made = planFrom(userId, clipIds)
     .then(async (plan) => {
       const file = planFile(userId)
       if (file) {

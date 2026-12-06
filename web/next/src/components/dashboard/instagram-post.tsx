@@ -39,6 +39,7 @@ import {
   MAX_HASHTAGS,
   postLine,
 } from "@/lib/instagram"
+import { copyNote, type PostCopy } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 
 type Account = InferResponseType<
@@ -186,7 +187,8 @@ export function InstagramAccounts() {
 }
 
 // The Instagram button on a finished Short and the dialog behind it.
-export function PostButton({ shortId }: { shortId: string }) {
+// copy, when the Short already has it written, fills the caption before anything is typed.
+export function PostButton({ copy, shortId }: { copy?: PostCopy | null; shortId: string }) {
   const queryClient = useQueryClient()
   const accounts = useInstagramAccounts()
   const [open, setOpen] = React.useState(false)
@@ -208,11 +210,7 @@ export function PostButton({ shortId }: { shortId: string }) {
     onError: (error) => toast.add({ title: error.message, type: "error" }),
     onSuccess: (suggestion) => {
       setCaption(captionFromSuggestion(suggestion))
-      setWrittenBy(
-        suggestion.source === "ai"
-          ? "Written by Claude from the clips and their chat. Check it before posting."
-          : `Filled in from the clips. ${suggestion.reason ? suggestion.reason : ""}`.trim(),
-      )
+      setWrittenBy(copyNote(suggestion, "posting"))
     },
   })
 
@@ -241,8 +239,8 @@ export function PostButton({ shortId }: { shortId: string }) {
         size="sm"
         onClick={() => {
           setAccountId(connected.length === 1 ? connected[0]!.id : "")
-          setCaption("")
-          setWrittenBy(null)
+          setCaption(copy ? captionFromSuggestion(copy) : "")
+          setWrittenBy(copy ? copyNote(copy, "posting") : null)
           setOpen(true)
         }}
       >

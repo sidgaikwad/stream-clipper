@@ -6,8 +6,19 @@ import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
 
 import { clipPath } from "@/lib/clips"
-import { chatSample, type CopyClip } from "@/lib/publish-copy"
-import type { ShortTemplate } from "@/lib/shorts"
+import {
+  basicCopy,
+  chatSample,
+  copyPrompt,
+  copySchema,
+  finishCopy,
+  isNonAnswer,
+  type ClaudeCopy,
+  type CopyClip,
+} from "@/lib/publish-copy"
+import type { ShortCopy, ShortJob, ShortTemplate } from "@/lib/shorts"
+import { readTranscript } from "@/lib/transcript-runner"
+import { transcriptText } from "@/lib/viral"
 import { viralStoryOfClip } from "@/lib/viral-files"
 import { errorSummary } from "@/lib/vods"
 import {
@@ -20,7 +31,7 @@ import {
   type VoiceoverLines,
 } from "@/lib/voiceover"
 
-// What the clips in a Short have to say: who, where, the AI's notes, and the chat beside each clip's video, or for a clip added from Viral clips, which has neither, its breakdown. A clip removed since is left out.
+// What the clips in a Short have to say: who, where, the AI's notes, the chat beside each clip's video and what is said in it, or for a clip added from Viral clips, which has neither, its breakdown. A clip removed since is left out.
 export const copyClips = async (userId: string, clipIds: string[]): Promise<CopyClip[]> => {
   if (!clipIds.length) return []
   const rows = await db
@@ -54,6 +65,7 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
       reviewReason: row.reviewReason,
       reviewTitle: row.reviewTitle,
       story: row.signal === "viral" ? await viralStoryOfClip(row.fileKey) : null,
+      transcript: transcriptText((await readTranscript(row.fileKey)) ?? []),
     })
   }
   return clips
@@ -97,5 +109,26 @@ export const writeVoiceover = async (
     return { ...lines, reason: null, source: "ai" }
   } catch (error) {
     return { ...basic, reason: whyNoAi(error), source: "basic" }
+  }
+}
+
+// The title, description and tags for posting a finished Short: Claude writes them from its clips, their notes and their chat when it is signed in on this machine; otherwise they are put together from the clips, and reason says why.
+export const writePublishCopy = async (
+  userId: string,
+  job: Pick<ShortJob, "clipIds" | "template" | "title">,
+): Promise<ShortCopy> => {
+  const clips = await copyClips(userId, job.clipIds)
+  try {
+    const answer = await askClaude<ClaudeCopy>(
+      copyPrompt(job.title, job.template, clips),
+      copySchema,
+      { thinking: false },
+    )
+    if (isNonAnswer(answer.title) || isNonAnswer(answer.description)) {
+      throw new Error("Claude wrote about missing details instead of the Short")
+    }
+    return { ...finishCopy(answer, clips), reason: null, source: "ai" }
+  } catch (error) {
+    return { ...basicCopy(job.title, clips), reason: whyNoAi(error), source: "basic" }
   }
 }

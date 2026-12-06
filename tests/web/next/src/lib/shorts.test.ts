@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  autoRunLine,
   boxBetween,
+  copyNote,
   defaultSeconds,
   deleteShortsWarning,
   draftProblem,
@@ -14,7 +16,6 @@ import {
   openingLabel,
   placeLines,
   SHORT_TEMPLATES,
-  shortOrders,
   suggestedTitle,
   templateOf,
   thumbnailLine,
@@ -133,12 +134,34 @@ describe("templateOf", () => {
   })
 })
 
-describe("shortOrders", () => {
-  test("offers Most hyped only on the hyped list", () => {
-    expect(shortOrders(true).map(([, label]) => label)).toContain("Most hyped")
-    expect(shortOrders(false).map(([, label]) => label)).not.toContain("Most hyped")
+describe("autoRunLine", () => {
+  test("says how many are being made, or why none were", () => {
+    expect(autoRunLine({ queued: 1, reason: null })).toBe("Making 1 Short.")
+    expect(autoRunLine({ queued: 3, reason: "Planned without AI." })).toBe(
+      "Making 3 Shorts. Planned without AI.",
+    )
+    expect(autoRunLine({ queued: 0, reason: "Waiting for 3 new clips; there are 1." })).toBe(
+      "Waiting for 3 new clips; there are 1.",
+    )
+    expect(autoRunLine({ queued: 0, reason: null })).toBe("Nothing to make right now.")
   })
+})
 
+describe("copyNote", () => {
+  test("says who wrote the copy, and why not Claude", () => {
+    expect(copyNote({ reason: null, source: "ai" }, "posting")).toBe(
+      "Written by Claude from the clips and their chat. Check it before posting.",
+    )
+    expect(copyNote({ reason: "Claude is not signed in.", source: "basic" }, "uploading")).toBe(
+      "Filled in from the clips. Claude is not signed in.",
+    )
+    expect(copyNote({ reason: null, source: "basic" }, "uploading")).toBe(
+      "Filled in from the clips.",
+    )
+  })
+})
+
+describe("toShortOrder", () => {
   test("reads each order and falls back to newest", () => {
     expect(toShortOrder("title-asc")).toEqual({ dir: "asc", sort: "title" })
     expect(toShortOrder("nonsense")).toEqual({ dir: "desc", sort: "createdAt" })
