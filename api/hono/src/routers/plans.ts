@@ -7,7 +7,7 @@ import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
 
 import { MAX_PLAN_CLIPS, PLAN_KINDS, type EditPlan } from "@/lib/edit-plan"
-import { makePlan, readPlan } from "@/lib/edit-planner"
+import { makePlan, newClipsFor, readPlan } from "@/lib/edit-planner"
 import {
   ApiError,
   authErrorResponses,
@@ -52,6 +52,11 @@ const planSchema = z.object({
   suggestions: z.array(suggestionSchema),
   clipCount: z.number().meta({ example: 24 }),
   createdAt: z.string().meta({ format: "date-time", example: "2026-12-05T10:00:00.000Z" }),
+  newClips: z.number().meta({
+    description:
+      "Clips among your 40 newest that this plan did not read, such as ones cut since it was made",
+    example: 3,
+  }),
   reason: z
     .string()
     .nullable()
@@ -75,7 +80,7 @@ const clipsDir = () => {
 }
 
 // Key by key, subject first then A to Z, so the reply reads the same from disk or fresh.
-const asPlan = (plan: EditPlan) => ({
+const asPlan = (plan: EditPlan, newClips: number) => ({
   suggestions: plan.suggestions.map((suggestion) => ({
     clips: suggestion.clips.map((entry) => ({
       channelName: entry.channelName,
@@ -102,6 +107,7 @@ const asPlan = (plan: EditPlan) => ({
   })),
   clipCount: plan.clipCount,
   createdAt: plan.createdAt,
+  newClips,
   reason: plan.reason,
   source: plan.source,
   transcribed: plan.transcribed,
@@ -126,7 +132,7 @@ export const plansRouter = new Hono<{
     describeRoute({
       tags: ["Plans"],
       description:
-        "Your last edit plan: the Shorts suggested from your clips, each with its kind, template, clips in order with where each starts, title, hook, voiceover lines, thumbnail text and why. A suggestion whose clips were deleted since is left out. plan is null before the first one",
+        "Your last edit plan: the Shorts suggested from your clips, each with its kind, template, clips in order with where each starts, title, hook, voiceover lines, thumbnail text and why. A suggestion whose clips were deleted since is left out. newClips counts your newest clips it has not read, so a client can make a new plan when there are any. plan is null before the first one",
       ...({
         "x-codeSamples": [
           {
@@ -142,8 +148,11 @@ const { data, error } = await unwrap(apiClient.v1.plans.$get())`,
     }),
     async (c) => {
       clipsDir()
-      const plan = await readPlan(c.get("user").id)
-      return c.json({ data: { plan: plan ? asPlan(plan) : null } })
+      const userId = c.get("user").id
+      const plan = await readPlan(userId)
+      return c.json({
+        data: { plan: plan ? asPlan(plan, await newClipsFor(userId, plan)) : null },
+      })
     },
   )
   .post(
@@ -151,7 +160,7 @@ const { data, error } = await unwrap(apiClient.v1.plans.$get())`,
     describeRoute({
       tags: ["Plans"],
       description:
-        "Make a new edit plan from your 40 newest clips, or the clipIds given: 3 to 8 Shorts to make, from same-stream stories, themed countdowns, the same moment across streamers, and single clips with a cold open. Claude writes it from each clip's score, notes, chat, transcript, streamer, stream and time, with your viral clips' stories as examples, when the Claude CLI is signed in on this machine; otherwise it is built from the scores, streams and times, and reason says why. Waits up to 30 seconds for clips still being transcribed. Replaces your last plan",
+        "Make a new edit plan from your 40 newest clips, or the clipIds given: 5 to 8 Shorts to make, from same-stream stories, themed countdowns, the same moment across streamers, and single clips with a cold open. Claude writes it from each clip's score, notes, chat, transcript, streamer, stream and time (a clip with only its transcript is enough), with your viral clips' stories as examples, when the Claude CLI is signed in on this machine; otherwise it is built from the scores, streams and times, and reason says why. Waits up to 30 seconds for clips still being transcribed. Replaces your last plan",
       ...({
         "x-codeSamples": [
           {
@@ -174,7 +183,8 @@ const { data, error } = await unwrap(apiClient.v1.plans.$post({ json: {} }))`,
     async (c) => {
       clipsDir()
       const { clipIds } = c.req.valid("json")
-      const plan = await makePlan(c.get("user").id, clipIds)
-      return c.json({ data: { plan: asPlan(plan) } })
+      const userId = c.get("user").id
+      const plan = await makePlan(userId, clipIds)
+      return c.json({ data: { plan: asPlan(plan, await newClipsFor(userId, plan)) } })
     },
   )

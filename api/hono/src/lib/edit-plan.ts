@@ -7,7 +7,7 @@ import { basicVoiceover, MAX_LINE_WORDS, speakable } from "@/lib/voiceover"
 export const PLAN_KINDS = ["coldOpen", "countdown", "crossover", "story"] as const
 export type PlanKind = (typeof PLAN_KINDS)[number]
 
-export const MIN_SUGGESTIONS = 3
+export const MIN_SUGGESTIONS = 5
 export const MAX_SUGGESTIONS = 8
 // The newest clips read for one plan, so the prompt stays a size Claude answers in well under a minute.
 export const MAX_PLAN_CLIPS = 40
@@ -86,6 +86,8 @@ export type PlanClip = {
   reviewReason: string | null
   reviewScore: number | null
   reviewTitle: string | null
+  // What cut it: a chat burst, a loud moment (with no chat saved), or a viral clip added by hand.
+  signal: "audio" | "chat" | "viral"
   stream: { key: string; label: string }
   // What is said, with a timestamp every few seconds; empty when it has not been transcribed or has no speech.
   transcript: string
@@ -132,6 +134,8 @@ export type EditPlan = {
   suggestions: EditSuggestion[]
   clipCount: number
   createdAt: string
+  // The clips it read from, so one cut since counts as new. Kept on disk, never sent.
+  read: string[]
   // Why Claude did not write it, when it did not.
   reason: string | null
   source: "ai" | "basic"
@@ -264,6 +268,14 @@ export const streamsOf = (
 const MAX_TRANSCRIPT = 500
 const MAX_CHAT_LINES = 12
 
+// A clip cut on loudness or added from Viral clips has no chat to show, and says so, so a clip with only its words still reads as one to plan from.
+const chatLine = (clip: PlanClip) => {
+  if (clip.chat.length) return `Chat: ${clip.chat.slice(0, MAX_CHAT_LINES).join(" | ")}`
+  if (clip.signal === "audio") return "Chat: none saved, it was cut where the stream got loud."
+  if (clip.signal === "viral") return "Chat: none, it is a clip that went viral on its own."
+  return "Chat: (none)"
+}
+
 const clipLines = (clip: PlanClip, index: number) => {
   const seconds = Math.round(clip.durationMs / 1000)
   const moment =
@@ -278,7 +290,7 @@ const clipLines = (clip: PlanClip, index: number) => {
     transcript
       ? `Said: ${transcript.length > MAX_TRANSCRIPT ? `${transcript.slice(0, MAX_TRANSCRIPT)}...` : transcript}`
       : "Said: (no transcript)",
-    clip.chat.length ? `Chat: ${clip.chat.slice(0, MAX_CHAT_LINES).join(" | ")}` : "Chat: (none)",
+    chatLine(clip),
   ]
 }
 
@@ -304,7 +316,8 @@ export const planPrompt = (
     `- voiceoverPlaces: one line per clip, in the same order, read as that clip starts (at most ${MAX_LINE_WORDS} words), or an empty list.`,
     `- thumbnailText: ${MAX_THUMBNAIL_WORDS} words at most, big and punchy.`,
     "- reason: one or two sentences on why these clips in this shape will hold viewers.",
-    "Never invent what happened: work only from the notes, the transcripts and the chat below. No emojis, hashtags or stage directions in anything a voice reads.",
+    "Never invent what happened: work only from the notes, the transcripts and the chat below. Many clips have only what was said, with no rating or chat: that is enough to plan from, so build on the words, the streams and the times, and keep titles and hooks to what the words show.",
+    "Always answer with suggestions, never with a question or a refusal: when the clips say little, suggest the plainest Shorts they support. No emojis, hashtags or stage directions in anything a voice reads.",
     "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead. Use commas, not dashes, for a pause.",
     ...(examples.length
       ? [
@@ -319,6 +332,9 @@ export const planPrompt = (
     "",
     `The library, ${clips.length} ${clips.length === 1 ? "clip" : "clips"}, newest first:`,
     ...clips.flatMap(clipLines),
+    "",
+    // Said last, since haiku otherwise answered a library of words-only clips with a refusal.
+    `Every clip above was cut by the app at a moment worth a look. These suggestions are drafts a person watches and edits before anything is posted, so plain, honest suggestions built from what was said are useful, and a refusal or a question back is not. Give ${MIN_SUGGESTIONS} to ${MAX_SUGGESTIONS} suggestions now.`,
   ].join("\n")
 
 // One line with no angle brackets, and a comma where a long dash made a pause, since the app's copy never uses one.
@@ -645,6 +661,9 @@ export const restoredPlan = (value: unknown): EditPlan | null => {
     ),
     clipCount: Number(plan.clipCount) || 0,
     createdAt: plan.createdAt,
+    read: Array.isArray(plan.read)
+      ? plan.read.filter((id): id is string => typeof id === "string")
+      : [],
     reason: typeof plan.reason === "string" ? plan.reason : null,
     source: plan.source,
     transcribed: Number(plan.transcribed) || 0,
@@ -658,3 +677,9 @@ export const withClips = (plan: EditPlan, present: ReadonlySet<string>): EditPla
     suggestion.clips.every((clip) => present.has(clip.clipId)),
   ),
 })
+
+// How many of the newest clips a plan did not read: cut since, or left out of a plan made from chosen clips. A plan saved before it kept what it read counts them all.
+export const newClipCount = (newest: readonly string[], plan: Pick<EditPlan, "read">) => {
+  const read = new Set(plan.read)
+  return newest.filter((id) => !read.has(id)).length
+}

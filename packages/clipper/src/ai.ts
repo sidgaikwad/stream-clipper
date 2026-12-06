@@ -81,9 +81,26 @@ export const askClaude = async <T>(
   await claude.exited
   signal?.removeEventListener("abort", kill)
   if (signal?.aborted) throw new Error("claude: stopped before it answered")
+  return readAnswer<T>(output)
+}
+
+// The CLI's JSON output read back as the answer. One written in words instead of the asked shape, such as a question back, throws with its opening words rather than a JSON parse error.
+export const readAnswer = <T>(output: string): T => {
   const result = JSON.parse(output)
   if (result.is_error) throw new Error(`claude: ${result.result}`)
-  return (result.structured_output ?? JSON.parse(result.result)) as T
+  if (result.structured_output !== undefined && result.structured_output !== null) {
+    return result.structured_output as T
+  }
+  try {
+    return JSON.parse(result.result) as T
+  } catch {
+    const said = String(result.result ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+    throw new Error(
+      `claude: answered in words, not the shape asked for: "${said.length > 120 ? `${said.slice(0, 120)}...` : said}"`,
+    )
+  }
 }
 
 const reviewWithOllama = async (prompt: string, model: string): Promise<ClipReview> => {

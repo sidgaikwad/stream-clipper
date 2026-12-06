@@ -11,6 +11,7 @@ import {
   basicPlan,
   finishPlan,
   MAX_PLAN_CLIPS,
+  newClipCount,
   planPrompt,
   planSchema,
   restoredPlan,
@@ -55,10 +56,21 @@ const readMeta = async (video: string | null) => {
   return (await file.json().catch(() => null)) as Partial<SavedMeta> | null
 }
 
-// The clips a plan reads, newest first, with their chat, words and the stream each came from. A clip whose video is gone is left out.
+// The ids of this person's newest clips, the ones a plan with no clips named reads.
+const newestClipIds = async (userId: string) => {
+  const rows = await db
+    .select({ id: clip.id })
+    .from(clip)
+    .where(eq(clip.userId, userId))
+    .orderBy(desc(clip.createdAt), desc(clip.id))
+    .limit(MAX_PLAN_CLIPS)
+  return rows.map((row) => row.id)
+}
+
+// The clips a plan reads, newest first, with their chat, words and the stream each came from, and the ids of every clip it looked at. A clip whose video is gone is left out.
 const planClips = async (userId: string, clipIds?: string[]) => {
   const root = env.CLIPS_DIR
-  if (!root) return []
+  if (!root) return { clips: [], read: [] }
   const rows = await db
     .select({
       channelName: clip.channelName,
@@ -70,6 +82,7 @@ const planClips = async (userId: string, clipIds?: string[]) => {
       reviewReason: clip.reviewReason,
       reviewScore: clip.reviewScore,
       reviewTitle: clip.reviewTitle,
+      signal: clip.signal,
       startedAt: clip.startedAt,
     })
     .from(clip)
@@ -114,11 +127,18 @@ const planClips = async (userId: string, clipIds?: string[]) => {
       reviewReason: row.reviewReason,
       reviewScore: row.reviewScore,
       reviewTitle: row.reviewTitle,
+      signal: row.signal,
       stream: streams.get(row.id)!,
       transcript: transcriptText(words.get(row.fileKey) ?? []),
     }
   })
-  return clips.map((item, index) => ({ item, transcribed: words.has(read[index]!.row.fileKey) }))
+  return {
+    clips: clips.map((item, index) => ({
+      item,
+      transcribed: words.has(read[index]!.row.fileKey),
+    })),
+    read: rows.map((row) => row.id),
+  }
 }
 
 // The stories written for this person's viral clips, most viewed first, as examples of what works.
@@ -139,7 +159,7 @@ const planExamples = async (userId: string): Promise<PlanExample[]> => {
 }
 
 const build = async (userId: string, clipIds?: string[]): Promise<EditPlan> => {
-  const read = await planClips(userId, clipIds)
+  const { clips: read, read: ids } = await planClips(userId, clipIds)
   const clips = read.map(({ item }) => item)
   const backgrounds = (await listBackgrounds()).length > 0
   const templates = SHORT_TEMPLATES.filter((template) => backgrounds || template !== "split")
@@ -147,15 +167,18 @@ const build = async (userId: string, clipIds?: string[]): Promise<EditPlan> => {
   const base = {
     clipCount: clips.length,
     createdAt: new Date().toISOString(),
+    read: ids,
     transcribed: read.filter(({ transcribed }) => transcribed).length,
   }
   if (!clips.length) return { suggestions: [], ...base, reason: null, source: "basic" }
   try {
-    const answer = await askClaude<PlanAnswer>(
-      planPrompt(clips, await planExamples(userId), templates),
-      planSchema(templates),
-      { thinking: false },
-    )
+    const prompt = planPrompt(clips, await planExamples(userId), templates)
+    const ask = () => askClaude<PlanAnswer>(prompt, planSchema(templates), { thinking: false })
+    // Asked once more when it answers in words, which haiku now and then does over a library of clips with no chat.
+    const answer = await ask().catch((error) => {
+      if (String(error).includes("answered in words")) return ask()
+      throw error
+    })
     const suggestions = finishPlan(answer, clips, { backgrounds })
     if (!suggestions.length) throw new Error("claude: it suggested nothing that can be rendered")
     return { suggestions: toppedUp(suggestions, basic), ...base, reason: null, source: "ai" }
@@ -187,6 +210,10 @@ export const readPlan = async (userId: string) => {
   )
   return plan ? withClips(plan, await presentClips(userId, plan)) : null
 }
+
+// How many of this person's newest clips the plan has not read yet, such as ones cut since it was made. The Suggestions page makes a new plan when there are any.
+export const newClipsFor = async (userId: string, plan: EditPlan) =>
+  newClipCount(await newestClipIds(userId), plan)
 
 // Reads the newest clips (or the ones named), asks Claude for suggestions, and keeps the plan as this person's last one. Without a signed-in Claude the plan is built from scores, streams and times, and reason says why.
 export const makePlan = (userId: string, clipIds?: string[]) => {
