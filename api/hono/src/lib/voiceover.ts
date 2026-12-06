@@ -1,3 +1,5 @@
+import { languageRule, spokenLanguage } from "@packages/clipper"
+
 import {
   clipNotes,
   isNonAnswer,
@@ -65,9 +67,13 @@ export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: C
   const story = template === "story" && clips.length > 1
   const versus = template === "versus" && clips.length === 2
   const last = clips.length
+  const language = spokenLanguage(clips.find((clip) => clip.language)?.language)
+  const rule = languageRule(language, "every line")
+  // Said first and last: said once, haiku answered in English anyway.
   return [
+    ...(rule ? [rule, ""] : []),
     "You write the voiceover for a YouTube Short made from livestream clips. An AI voice reads it, and the clip's own sound ducks under it.",
-    `Write in casual spoken English the way a clips channel narrator talks. The intro and outro are each at most ${MAX_LINE_WORDS} words.`,
+    `Write ${language === "en" ? "in casual spoken English" : "casual spoken lines"} the way a clips channel narrator talks. The intro and outro are each at most ${MAX_LINE_WORDS} words.`,
     "intro: a hook read over the first seconds, before the moment happens. Make a scroller stay: tease what is coming without giving it away.",
     ...(countdown
       ? [
@@ -97,6 +103,7 @@ export const voiceoverPrompt = (title: string, template: ShortTemplate, clips: C
       `${countdown ? `#${index + 1}` : versus ? (index === 0 ? "Top" : "Bottom") : `Clip ${index + 1}`}: ${streamerName(clip.channelName)}.`,
       ...clipNotes(clip),
     ]),
+    ...(rule ? ["", rule] : []),
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
     .join("\n")

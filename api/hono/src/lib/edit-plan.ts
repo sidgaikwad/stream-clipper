@@ -1,5 +1,5 @@
 // The edit planner: Claude reads the clip library and suggests which clips to put together into Shorts and how to edit them. The prompt, its answer's shape, the checks on that answer, and the plan made without Claude.
-import { drawnLanguage, LANGUAGE_NAMES } from "@packages/clipper"
+import { drawnLanguage, LANGUAGE_NAMES, SPOKEN } from "@packages/clipper"
 
 import { streamerName } from "@/lib/publish-copy"
 import { MAX_ENTRIES, MAX_STORY_PARTS, SHORT_TEMPLATES, type ShortTemplate } from "@/lib/shorts"
@@ -336,7 +336,12 @@ export const planPrompt = (
     "- reason: one or two sentences on why these clips in this shape will hold viewers.",
     "Never invent what happened: work only from the notes, the transcripts and the chat below. Many clips have only what was said, with no rating or chat: that is enough to plan from, so build on the words, the streams and the times, and keep titles and hooks to what the words show.",
     "Always answer with suggestions, never with a question or a refusal: when the clips say little, suggest the plainest Shorts they support. No emojis, hashtags or stage directions in anything a voice reads.",
-    "A clip marked with a language to write its Short in gets the title, hook and thumbnailText of a Short that opens on it in that language; the voice lines stay in English. Every other Short is written in English.",
+    `A clip marked with a language to write its Short in gets the title, hook and thumbnailText of a Short that opens on it in that language, and its voice lines too when the voice speaks it (${Object.keys(
+      SPOKEN,
+    )
+      .map((code) => LANGUAGE_NAMES[code]!.split(/[:,]/)[0])
+      .filter((name, index, names) => names.indexOf(name) === index)
+      .join(", ")}); other voice lines are in English. Every other Short is written in English.`,
     "The names c1, c2... are only for the clips list: in every text, name the streamer or the moment instead. Use commas, not dashes, for a pause.",
     ...(examples.length
       ? [

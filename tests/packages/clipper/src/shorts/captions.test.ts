@@ -4,6 +4,7 @@ import {
   captionStates,
   groupWords,
   imageList,
+  latinWords,
   parseDetected,
   parseWhisper,
   parseWhisperLanguage,
@@ -154,5 +155,13 @@ describe("languages", () => {
   test("leaves words already in Roman letters as they are, without asking anyone", async () => {
     const words = [word("bhai", 0), word("kya", 400), word("scene", 800)]
     expect(await romanizeWords(words)).toBe(words)
+  })
+})
+
+describe("latinWords", () => {
+  test("leaves out words still in another script, so a Hinglish caption never shows boxes", () => {
+    expect(
+      latinWords([word("bhai", 0), word("نے", 300), word("squad", 600)]).map((w) => w.text),
+    ).toEqual(["bhai", "squad"])
   })
 })

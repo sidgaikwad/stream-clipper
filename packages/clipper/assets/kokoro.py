@@ -9,6 +9,7 @@ import soundfile
 from kokoro_onnx import Kokoro
 
 model, voices, voice, speed, output = sys.argv[1:6]
+lang = sys.argv[6] if len(sys.argv) > 6 else "en-us"
 text = sys.stdin.read().strip()
-samples, rate = Kokoro(model, voices).create(text, voice=voice, speed=float(speed), lang="en-us")
+samples, rate = Kokoro(model, voices).create(text, voice=voice, speed=float(speed), lang=lang)
 soundfile.write(output, samples, rate)
