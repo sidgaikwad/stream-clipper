@@ -35,7 +35,7 @@ export const authorizeUrl = ({ appId, redirectUri }: MetaApp, state: string) => 
 
 export const captionProblem = (caption: string) => {
   if ([...caption].length > MAX_CAPTION) return `Keep the caption to ${MAX_CAPTION} characters.`
-  if ((caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
+  if ((caption.match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
     return `Instagram allows at most ${MAX_HASHTAGS} hashtags.`
   }
   if ((caption.match(/@[\w.]+/g) ?? []).length > MAX_MENTIONS) {

@@ -1,5 +1,7 @@
 import { sValidator } from "@hono/standard-validator"
 import type { Session } from "@packages/auth"
+import { VOICE_LANGUAGES } from "@packages/clipper"
+import { STREAM_LANGUAGES } from "@packages/db"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
@@ -160,6 +162,8 @@ const asShort = (job: ShortJob) => ({
 
 const hookTextRequestSchema = z.object({
   clipIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_ENTRIES),
+  // Written in this rather than the clips' own language.
+  language: z.enum(STREAM_LANGUAGES).optional(),
   template: z.enum(SHORT_TEMPLATES),
   title: z.string().trim().max(80).default(""),
 })
@@ -175,6 +179,8 @@ const hookTextSchema = z.object({
 
 const voiceoverRequestSchema = z.object({
   clipIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_ENTRIES),
+  // Written for the voice to speak in this rather than the clips' own language.
+  language: z.enum(VOICE_LANGUAGES).optional(),
   template: z.enum(SHORT_TEMPLATES),
   title: z.string().trim().max(80).default(""),
 })
@@ -428,8 +434,8 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", hookTextRequestSchema, invalid),
     async (c) => {
-      const { clipIds, template, title } = c.req.valid("json")
-      const written = await writeHookText(c.get("user").id, clipIds, title, template)
+      const { clipIds, language, template, title } = c.req.valid("json")
+      const written = await writeHookText(c.get("user").id, clipIds, title, template, language)
       return c.json({
         data: {
           hookText: { text: written.text, reason: written.reason, source: written.source },
@@ -473,8 +479,8 @@ const { data, error } = await unwrap(
     }),
     sValidator("json", voiceoverRequestSchema, invalid),
     async (c) => {
-      const { clipIds, template, title } = c.req.valid("json")
-      const written = await writeVoiceover(c.get("user").id, clipIds, title, template)
+      const { clipIds, language, template, title } = c.req.valid("json")
+      const written = await writeVoiceover(c.get("user").id, clipIds, title, template, language)
       return c.json({
         data: {
           voiceover: {

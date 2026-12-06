@@ -83,7 +83,7 @@ export const channelUrl = (platform: CopyClip["platform"], channel: string) =>
       ? `https://www.youtube.com/${channel.startsWith("@") ? channel : `@${channel}`}`
       : `https://www.twitch.tv/${channel}`
 
-const hashtag = (text: string) => `#${text.replace(/[^\p{L}\p{N}_]/gu, "")}`
+const hashtag = (text: string) => `#${text.replace(/[^\p{L}\p{M}\p{N}_]/gu, "")}`
 
 const unique = <T>(values: T[]) => [...new Set(values)]
 

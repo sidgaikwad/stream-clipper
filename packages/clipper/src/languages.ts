@@ -18,7 +18,8 @@ export const LANGUAGE_NAMES: Record<string, string> = {
 }
 
 // The ones the Shorts font can draw; text drawn on a Short in any other is written in English until it can.
-const DRAWN = new Set(["de", "en", "es", "fr", "hi-Latn", "id", "it", "pt"])
+export const DRAWN_LANGUAGES = ["de", "en", "es", "fr", "hi-Latn", "id", "it", "pt"] as const
+const DRAWN = new Set<string>(DRAWN_LANGUAGES)
 
 // The language for text drawn on a Short or its thumbnail: the one asked for when the font can draw it, otherwise English.
 export const drawnLanguage = (language: string | null | undefined) =>
@@ -43,6 +44,10 @@ export const SPOKEN: Record<string, { female: string; lang: string; male: string
   it: { female: "if_sara", lang: "it", male: "im_nicola" },
   pt: { female: "pf_dora", lang: "pt-br", male: "pm_alex" },
 }
+
+// What a voiceover can be read in, A to Z: English and every language in SPOKEN.
+export const VOICE_LANGUAGES = ["en", "es", "fr", "hi", "hi-Latn", "it", "pt"] as const
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number]
 
 // The language voice lines are written in: the one asked for when the voice can speak it, otherwise English.
 export const spokenLanguage = (language: string | null | undefined) =>

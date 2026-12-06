@@ -1,6 +1,7 @@
 import type { InferRequestType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
+import { LANGUAGE_LABELS, type StreamLanguage } from "@/lib/streamers"
 
 export type ShortTemplateId =
   | "facecam"
@@ -415,6 +416,32 @@ export const VOICE_OPTIONS: { id: VoiceId; name: string }[] = [
 ]
 
 export const DEFAULT_VOICE: VoiceId = "af_heart"
+
+export type CaptionLanguage = NonNullable<Edits["captionLanguage"]>
+export type VoiceLanguage = NonNullable<NonNullable<Edits["voiceover"]>["language"]>
+
+// What captions and hook text can be written in from the editor: the languages the Shorts font draws, the same list as DRAWN_LANGUAGES in the clipper.
+export const CAPTION_LANGUAGES: CaptionLanguage[] = [
+  "de",
+  "en",
+  "es",
+  "fr",
+  "hi-Latn",
+  "id",
+  "it",
+  "pt",
+]
+
+// What the voice can speak, the same list as VOICE_LANGUAGES in the clipper; Hinglish is read by a Hindi voice.
+export const VOICE_LANGUAGES: VoiceLanguage[] = ["en", "es", "fr", "hi", "hi-Latn", "it", "pt"]
+
+// A language picker's choices: the streamer's own first, then the languages by name.
+export const languageChoices = <T extends StreamLanguage>(codes: T[]): [T | "", string][] => [
+  ["", "Auto (the streamer's language)"],
+  ...codes
+    .map((code): [T, string] => [code, LANGUAGE_LABELS[code]])
+    .toSorted(([, a], [, b]) => a.localeCompare(b)),
+]
 
 // How each edit a Short was made with is named in the list.
 export const EDIT_LABELS = {

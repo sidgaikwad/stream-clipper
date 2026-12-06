@@ -132,7 +132,7 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
 export function ownTitle(clip: Pick<DraftClip, "channelName" | "reviewTitle">): string {
   const tidy = (text: string) =>
     text
-      .replace(/#[\p{L}\p{N}_]+/gu, " ")
+      .replace(/#[\p{L}\p{M}\p{N}_]+/gu, " ")
       .replace(/\s+/g, " ")
       .replace(/[\s|,;:/-]+$/, "")
       .trim()

@@ -51,7 +51,7 @@ const LOOP_REPEAT_SHARE = 0.5
 
 export const isLooped = (words: Pick<Word, "text">[]) => {
   const tokens = words
-    .map((word) => word.text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, ""))
+    .map((word) => word.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}']/gu, ""))
     .filter(Boolean)
   if (tokens.length < LOOP_MIN_WORDS) return false
   const runs = tokens.length - LOOP_RUN + 1

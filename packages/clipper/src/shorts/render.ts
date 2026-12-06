@@ -69,6 +69,8 @@ import { DEFAULT_VOICE, devanagari, speak, type VoiceId } from "@/shorts/voice"
 
 // What makes a Short more than a template: each is off unless asked for.
 export type Edits = {
+  // What the captions are written in, when it is not the Short's own language: Hinglish captions over a Hindi voiceover, say.
+  captionLanguage?: string
   // Captions burned in word by word, of whatever is heard in the finished Short.
   captions?: boolean
   // The moment played first, then a quick rewind and the build-up from the start. Single-clip templates only.
@@ -87,6 +89,8 @@ export type Edits = {
 
 export type Voiceover = {
   intro: string
+  // What the voice speaks, when it is not the Short's own language; a language Kokoro cannot speak is read in English.
+  language?: string
   outro?: string
   // Countdowns, stories and versus only, in the order the clips are given. On a countdown or a story a line read as each clip starts, leaving out the clip played first, which opens on the intro: a countdown's last place, a story's first part. On a versus the top side's then the bottom side's, read one after the other once the reactions have landed.
   places?: string[]
@@ -489,14 +493,17 @@ const speakLine = async (
 ) => {
   const line = text?.trim()
   if (!line) return null
-  const { lang, voice } = voiceFor(edits.language, edits.voiceover?.voice ?? DEFAULT_VOICE)
+  const { lang, voice } = voiceFor(
+    edits.voiceover?.language ?? edits.language,
+    edits.voiceover?.voice ?? DEFAULT_VOICE,
+  )
   const file = await speak({
     lang,
     log,
     modelsDir,
     output: join(work, `${name}.wav`),
     signal,
-    text: edits.language === "hi-Latn" ? await devanagari(line, signal) : line,
+    text: lang === "hi" ? await devanagari(line, signal) : line,
     voice,
   })
   return { file, lengthMs: await probeDurationMs(file) }
@@ -623,19 +630,24 @@ const finish = async ({
   let captions: string | undefined
   if (edits.captions) {
     log?.("Writing captions")
+    const captionLanguage = edits.captionLanguage ?? edits.language
     const heard = await transcribeSpeech({
       audio: audio ?? input,
-      hinglish: romanizes(edits.language, "hi"),
-      language: whisperLanguage(edits.language),
+      hinglish: romanizes(captionLanguage, "hi"),
+      language: whisperLanguage(captionLanguage),
       log,
       modelsDir,
       signal,
       work,
     })
-    const words = romanizes(edits.language, heard.language)
-      ? latinWords(await romanizeWords(heard.words, signal))
-      : heard.words
-    captions = await captionTrack(respell(words, spoken), durationMs, work)
+    const roman = romanizes(captionLanguage, heard.language)
+    const words = roman ? latinWords(await romanizeWords(heard.words, signal)) : heard.words
+    // A voice line in Devanagari, a Hindi voiceover under Hinglish captions, is heard and romanized rather than spelled from its text.
+    captions = await captionTrack(
+      respell(words, roman ? latinWords(spoken) : spoken),
+      durationMs,
+      work,
+    )
   }
   const hookText = edits.hookText?.trim()
   const hook = hookText ? { file: join(work, "hook.png"), top: hookTop } : undefined

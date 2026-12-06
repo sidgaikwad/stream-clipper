@@ -77,6 +77,10 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
   return clips
 }
 
+// The clips, each marked to be written in the language given, when one was picked; as they are otherwise.
+export const inLanguage = (clips: CopyClip[], language?: string) =>
+  language ? clips.map((clip) => ({ ...clip, language })) : clips
+
 // Why Claude did not write something, in words for the person who asked.
 export const whyNoAi = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)
@@ -100,8 +104,10 @@ export const writeVoiceover = async (
   clipIds: string[],
   title: string,
   template: ShortTemplate,
+  // Written in this rather than the clips' own language, when it was picked for the voice.
+  language?: string,
 ): Promise<WrittenVoiceover> => {
-  const clips = await copyClips(userId, clipIds)
+  const clips = inLanguage(await copyClips(userId, clipIds), language)
   const numbers = voicedClips(template, clips.length)
   const basic = basicVoiceover(clips, clipIds.join(","), template)
   try {

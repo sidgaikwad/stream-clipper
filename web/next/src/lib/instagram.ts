@@ -2,7 +2,8 @@ export const MAX_CAPTION = 2200
 export const MAX_HASHTAGS = 30
 export const MAX_MENTIONS = 20
 
-export const hashtagCount = (caption: string) => (caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length
+export const hashtagCount = (caption: string) =>
+  (caption.match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? []).length
 
 // The same checks the API makes, so the dialog can say what is wrong before sending.
 export function captionProblem(caption: string): string | null {

@@ -61,12 +61,18 @@ import {
   autoClipStretch,
   autoEntryStretch,
   cameraStreamers,
+  CAPTION_LANGUAGES,
+  type CaptionLanguage,
   clipLimit,
-  defaultSeconds,
   DEFAULT_VOICE,
+  defaultSeconds,
   draftProblem,
-  linesByClip,
+  type DrawnBox,
+  facecamFor,
+  facecamNote,
+  languageChoices,
   lengthNote,
+  linesByClip,
   MAX_HOOK_CHARS,
   MAX_LENGTH_SECONDS,
   MAX_SEAM_CAPTION,
@@ -77,17 +83,16 @@ import {
   pickedStretch,
   placeLines,
   SHORT_TEMPLATES,
-  suggestedTitle,
-  templateOf,
-  VOICE_OPTIONS,
-  type DrawnBox,
-  facecamFor,
-  facecamNote,
-  voiceFields,
-  voicedPlaces,
   type ShortTemplateId,
   type Stretch,
+  suggestedTitle,
+  templateOf,
+  VOICE_LANGUAGES,
+  VOICE_OPTIONS,
+  voicedPlaces,
+  voiceFields,
   type VoiceId,
+  type VoiceLanguage,
 } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 
@@ -514,6 +519,9 @@ function Editor({ start }: { start: Start }) {
   const [captions, setCaptions] = React.useState(draft ? draft.captions : false)
   const [voiceover, setVoiceover] = React.useState(draft ? draft.voiceover : false)
   const [voice, setVoice] = React.useState<VoiceId>(DEFAULT_VOICE)
+  // Empty for the streamer's own language, found from what they say unless picked on the Streamers page.
+  const [captionLanguage, setCaptionLanguage] = React.useState<CaptionLanguage | "">("")
+  const [voiceLanguage, setVoiceLanguage] = React.useState<VoiceLanguage | "">("")
   const [intro, setIntro] = React.useState(draft ? draft.intro : "")
   const [outro, setOutro] = React.useState(draft ? draft.outro : "")
   // A line for each clip position of a countdown or a story, in the order the clips are given; kept by position, so reordering the clips keeps "number two" on second place.
@@ -675,6 +683,7 @@ function Editor({ start }: { start: Start }) {
               startSeconds: entry.start !== null ? entry.start : undefined,
             })),
             edits: {
+              captionLanguage: (captions || hook) && captionLanguage ? captionLanguage : undefined,
               captions,
               coldOpen: coldOpen && !ordered,
               cuts: cuts && format.cuts,
@@ -682,6 +691,7 @@ function Editor({ start }: { start: Start }) {
               voiceover: voiceover
                 ? {
                     intro: intro.trim(),
+                    language: voiceLanguage ? voiceLanguage : undefined,
                     outro: outro.trim(),
                     places: placeLines(places, voiced),
                     voice,
@@ -709,7 +719,12 @@ function Editor({ start }: { start: Start }) {
     mutationFn: async () => {
       const { data, error } = await unwrap(
         apiClient.v1.shorts["hook-text"].$post({
-          json: { clipIds: used.map((entry) => entry.clip.id), template, title: title.trim() },
+          json: {
+            clipIds: used.map((entry) => entry.clip.id),
+            language: captionLanguage ? captionLanguage : undefined,
+            template,
+            title: title.trim(),
+          },
         }),
       )
       if (error) throw new Error(error.message)
@@ -730,7 +745,12 @@ function Editor({ start }: { start: Start }) {
     mutationFn: async () => {
       const { data, error } = await unwrap(
         apiClient.v1.shorts.voiceover.$post({
-          json: { clipIds: used.map((entry) => entry.clip.id), template, title: title.trim() },
+          json: {
+            clipIds: used.map((entry) => entry.clip.id),
+            language: voiceLanguage ? voiceLanguage : undefined,
+            template,
+            title: title.trim(),
+          },
         }),
       )
       if (error) throw new Error(error.message)
@@ -1101,6 +1121,26 @@ function Editor({ start }: { start: Start }) {
             </FieldContent>
             <Switch id="edit-captions" checked={captions} onCheckedChange={setCaptions} />
           </Field>
+          {(captions || hook) && (
+            <Field className="sm:w-72">
+              <FieldLabel htmlFor="caption-language">Caption and hook language</FieldLabel>
+              <NativeSelect
+                id="caption-language"
+                value={captionLanguage}
+                onChange={(event) => setCaptionLanguage(event.target.value as CaptionLanguage | "")}
+              >
+                {languageChoices(CAPTION_LANGUAGES).map(([code, name]) => (
+                  <NativeSelectOption key={code || "auto"} value={code}>
+                    {name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <FieldDescription>
+                Hinglish spells Hindi speech in Roman letters. Auto uses the language set for the
+                streamer, or the one heard in their clips.
+              </FieldDescription>
+            </Field>
+          )}
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="edit-voiceover">AI voiceover</FieldLabel>
@@ -1114,6 +1154,24 @@ function Editor({ start }: { start: Start }) {
           </Field>
           {voiceover && (
             <>
+              <Field className="sm:w-72">
+                <FieldLabel htmlFor="voiceover-language">Voiceover language</FieldLabel>
+                <NativeSelect
+                  id="voiceover-language"
+                  value={voiceLanguage}
+                  onChange={(event) => setVoiceLanguage(event.target.value as VoiceLanguage | "")}
+                >
+                  {languageChoices(VOICE_LANGUAGES).map(([code, name]) => (
+                    <NativeSelectOption key={code || "auto"} value={code}>
+                      {name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <FieldDescription>
+                  Hindi and Hinglish are read by a Hindi voice, female or male like the voice below.
+                  Lines you leave empty, or Write with Claude, come in this language.
+                </FieldDescription>
+              </Field>
               <Field className="sm:w-64">
                 <FieldLabel htmlFor="voiceover-voice">Voice</FieldLabel>
                 <NativeSelect

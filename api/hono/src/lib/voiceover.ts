@@ -114,7 +114,7 @@ const readable = (text: string, limit: number) => {
   const words = text
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ")
     .replace(/https?:\/\/\S+|#\S+|@/g, " ")
-    .replace(/[^\p{L}\p{N}\s.,!?'’-]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s.,!?'’-]/gu, " ")
     .replace(/^['’]+|['’]+$/g, "")
     .split(/\s+/)
     .filter(Boolean)

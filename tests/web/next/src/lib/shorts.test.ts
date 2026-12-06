@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  DRAWN_LANGUAGES,
+  VOICE_LANGUAGES as SPOKEN_CODES,
+} from "../../../../../packages/clipper/src/languages"
+import {
   autoRunLine,
   boxBetween,
+  CAPTION_LANGUAGES,
   cameraNote,
   cameraStreamers,
   copyNote,
@@ -12,6 +17,7 @@ import {
   facecamFor,
   facecamNote,
   isFacecamBox,
+  languageChoices,
   lengthNote,
   linesByClip,
   moveEntry,
@@ -25,6 +31,7 @@ import {
   toShortOrder,
   voiceFields,
   voicedPlaces,
+  VOICE_LANGUAGES,
 } from "../../../../../web/next/src/lib/shorts"
 
 const draft = {
@@ -455,5 +462,26 @@ describe("cameraNote", () => {
     ).toBe(
       "No camera marked yet for xqc and speed, so their clips fill the panel. Mark it below and it is saved for them. carryislive is not one of your streamers, so their clips fill the panel.",
     )
+  })
+})
+
+describe("language pickers", () => {
+  test("offer what the engine can draw and speak, no more", () => {
+    expect([...CAPTION_LANGUAGES].toSorted()).toEqual([...DRAWN_LANGUAGES].toSorted())
+    expect([...VOICE_LANGUAGES].toSorted()).toEqual([...SPOKEN_CODES].toSorted())
+  })
+
+  test("put the streamer's own first, then the languages by name", () => {
+    const choices = languageChoices(VOICE_LANGUAGES)
+    expect(choices[0]).toEqual(["", "Auto (the streamer's language)"])
+    expect(choices.slice(1).map(([, name]) => name)).toEqual([
+      "English",
+      "French",
+      "Hindi",
+      "Hinglish",
+      "Italian",
+      "Portuguese",
+      "Spanish",
+    ])
   })
 })
