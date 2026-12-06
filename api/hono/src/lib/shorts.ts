@@ -1,5 +1,7 @@
 import type { FacecamBox } from "@packages/db"
 
+import type { PlanKind } from "@/lib/edit-plan"
+
 export type { FacecamBox }
 
 export const SHORT_EDITS = ["captions", "coldOpen", "cuts", "hookText", "voiceover"] as const
@@ -21,16 +23,18 @@ export type ShortTemplate = (typeof SHORT_TEMPLATES)[number]
 export type ShortStatus = (typeof SHORT_STATUSES)[number]
 
 export type ShortJob = {
+  // Set on a Short the app made on its own from a suggestion: what kind it is and why it should hold viewers.
+  auto: ShortAuto | null
   // Empty for a Short made before these were kept.
   clipIds: string[]
+  // The title, description and tags written for posting it, ready before anyone opens the dialog; null until written.
+  copy: ShortCopy | null
   createdAt: Date
   // The edits it was rendered with, A to Z; empty for a plain template.
   edits: ShortEdit[]
   entryCount: number
   error: string | null
   finishedAt: Date | null
-  // Set on a Short the recorder made on its own from a hyped clip: whose it is and how strongly chat went off.
-  hype: ShortHype | null
   id: string
   progress: string | null
   status: ShortStatus
@@ -61,9 +65,18 @@ export type ShortThumbnails = {
   source: "ai" | "basic"
 }
 
-export type ShortHype = {
-  channelName: string
-  strength: number
+export type ShortAuto = {
+  kind: PlanKind
+  reason: string
+}
+
+export type ShortCopy = {
+  description: string
+  // Why Claude did not write it, when it did not.
+  reason: string | null
+  source: "ai" | "basic"
+  tags: string[]
+  title: string
 }
 
 export type ShortEntry = {
@@ -89,42 +102,39 @@ export type ShortRequest = {
 // What a finished Short keeps beside its video, so the list survives a restart.
 export type SavedShort = Pick<
   ShortJob,
-  "clipIds" | "edits" | "entryCount" | "hype" | "id" | "template" | "title" | "userId"
+  "auto" | "clipIds" | "copy" | "edits" | "entryCount" | "id" | "template" | "title" | "userId"
 > & {
   createdAt: string
   thumbnails?: (Omit<ShortThumbnails, "madeAt"> & { madeAt: string }) | null
 }
 
 // The edits asked for, as the job lists them.
-export const SHORT_SORTS = ["createdAt", "hype", "title"] as const
+export const SHORT_SORTS = ["createdAt", "title"] as const
 export type ShortSort = (typeof SHORT_SORTS)[number]
 
-type Listed = Pick<ShortJob, "createdAt" | "hype" | "id" | "title">
+type Listed = Pick<ShortJob, "auto" | "createdAt" | "id" | "title">
 
-// The Shorts someone is looking for: made by hand or by the recorder from hyped clips, with every word they typed in the title or a hyped one's streamer name.
+// The Shorts someone is looking for: made by hand, or made on its own by the app, with every word they typed in the title.
 export const filterShorts = <T extends Listed>(
   jobs: T[],
-  { hyped, q = "" }: { hyped?: boolean; q?: string },
+  { auto, q = "" }: { auto?: boolean; q?: string },
 ) => {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   return jobs.filter((job) => {
-    if (hyped !== undefined && (job.hype !== null) !== hyped) return false
-    const text = `${job.title} ${job.hype?.channelName ?? ""}`.toLowerCase()
+    if (auto !== undefined && (job.auto !== null) !== auto) return false
+    const text = job.title.toLowerCase()
     return words.every((word) => text.includes(word))
   })
 }
 
-// By when it was made, its title, or how hard chat went off; a Short with no hype sorts last either way, and a tie falls back to the id so a page never reshuffles.
+// By when it was made or its title; a tie falls back to the id so a page never reshuffles.
 export const sortShorts = <T extends Listed>(jobs: T[], sort: ShortSort, dir: "asc" | "desc") => {
   const sign = dir === "asc" ? 1 : -1
   return jobs.toSorted((a, b) => {
-    if (sort === "hype" && (a.hype === null) !== (b.hype === null)) return a.hype === null ? 1 : -1
     const order =
       sort === "title"
         ? a.title.localeCompare(b.title)
-        : sort === "hype"
-          ? (a.hype?.strength ?? 0) - (b.hype?.strength ?? 0)
-          : a.createdAt.getTime() - b.createdAt.getTime()
+        : a.createdAt.getTime() - b.createdAt.getTime()
     return order * sign || a.id.localeCompare(b.id)
   })
 }
@@ -235,11 +245,12 @@ export const nextShort = (jobs: Iterable<ShortJob>) => {
 }
 
 export const savedShort = (job: ShortJob): SavedShort => ({
+  auto: job.auto,
   clipIds: job.clipIds,
+  copy: job.copy,
   createdAt: job.createdAt.toISOString(),
   edits: job.edits,
   entryCount: job.entryCount,
-  hype: job.hype,
   id: job.id,
   template: job.template,
   thumbnails: job.thumbnails && { ...job.thumbnails, madeAt: job.thumbnails.madeAt.toISOString() },
@@ -247,12 +258,34 @@ export const savedShort = (job: ShortJob): SavedShort => ({
   userId: job.userId,
 })
 
-const restoredHype = (value: unknown): ShortHype | null => {
+const AUTO_KINDS: readonly PlanKind[] = ["coldOpen", "countdown", "crossover", "story"]
+
+const restoredAuto = (value: unknown): ShortAuto | null => {
   if (typeof value !== "object" || value === null) return null
-  const hype = value as Partial<ShortHype>
-  return typeof hype.channelName === "string" && typeof hype.strength === "number"
-    ? { channelName: hype.channelName, strength: hype.strength }
+  const auto = value as Partial<ShortAuto>
+  return AUTO_KINDS.includes(auto.kind as PlanKind) && typeof auto.reason === "string"
+    ? { kind: auto.kind as PlanKind, reason: auto.reason }
     : null
+}
+
+// The copy as saved, or null for none or a shape this version does not read.
+export const restoredCopy = (value: unknown): ShortCopy | null => {
+  if (typeof value !== "object" || value === null) return null
+  const copy = value as Partial<ShortCopy>
+  if (
+    typeof copy.title !== "string" ||
+    typeof copy.description !== "string" ||
+    !Array.isArray(copy.tags)
+  ) {
+    return null
+  }
+  return {
+    description: copy.description,
+    reason: typeof copy.reason === "string" ? copy.reason : null,
+    source: copy.source === "ai" ? "ai" : "basic",
+    tags: copy.tags.filter((tag): tag is string => typeof tag === "string"),
+    title: copy.title,
+  }
 }
 
 // The thumbnails as saved, or null for none or a shape this version does not read.
@@ -304,9 +337,11 @@ export const restoredShort = (value: unknown): ShortJob | null => {
     return null
   }
   return {
+    auto: restoredAuto(saved.auto),
     clipIds: Array.isArray(saved.clipIds)
       ? saved.clipIds.filter((id): id is string => typeof id === "string")
       : [],
+    copy: restoredCopy(saved.copy),
     createdAt,
     edits: Array.isArray(saved.edits)
       ? SHORT_EDITS.filter((name) => (saved.edits as unknown[]).includes(name))
@@ -314,7 +349,6 @@ export const restoredShort = (value: unknown): ShortJob | null => {
     entryCount: saved.entryCount,
     error: null,
     finishedAt: createdAt,
-    hype: restoredHype(saved.hype),
     id: saved.id,
     progress: null,
     status: "done",

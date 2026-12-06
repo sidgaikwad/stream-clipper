@@ -12,6 +12,8 @@ export type CopyClip = {
   reviewReason: string | null
   reviewTitle: string | null
   story?: ClipStory | null
+  // What is said in a recorded clip, timestamped; empty when it has no words or none were heard yet.
+  transcript?: string
 }
 
 // Enough of what is said for Claude to hear the clip's voice, without crowding out the rest.
@@ -19,13 +21,16 @@ const MAX_SPOKEN_CHARS = 800
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
 
-// What a prompt says about one clip: its title, why it was clipped and its chat, and for a clip added from Viral clips, what its breakdown found. Empty lines are dropped by the prompt.
+// What a prompt says about one clip: its title, why it was clipped, its chat and what is said in it, and for a clip added from Viral clips, what its breakdown found. Empty lines are dropped by the prompt.
 export const clipNotes = (clip: CopyClip): string[] => {
   const { story } = clip
   return [
     clip.reviewTitle ? `${story ? "Title" : "Rated title"}: ${clip.reviewTitle}` : "",
     clip.reviewReason ? `Why it was clipped: ${clip.reviewReason}` : "",
     clip.chat.length ? `Chat during it: ${clip.chat.slice(0, 40).join(" | ")}` : "",
+    !story && clip.transcript?.trim()
+      ? `What is said: ${oneLine(clip.transcript).slice(0, MAX_SPOKEN_CHARS)}`
+      : "",
     ...(story
       ? [
           "It went viral. What a breakdown of it found:",
@@ -203,6 +208,9 @@ export const copyPrompt = (title: string, template: string, clips: CopyClip[]) =
       `Clip ${index + 1}: ${streamerName(clip.channelName)} on ${PLATFORM_NAMES[clip.platform]}.`,
       ...clipNotes(clip),
     ]),
+    "",
+    // Said last, since haiku otherwise answered clips with no chat or notes with a question back.
+    "This is a draft a person checks before posting, so a plain, honest title, description and tags from the streamer, the title and what is said are useful, and a question back or a refusal is not. Write them now.",
   ]
     .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
     .join("\n")

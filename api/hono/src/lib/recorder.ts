@@ -4,15 +4,12 @@ import { env } from "@packages/env/api-hono"
 import { and, eq } from "drizzle-orm"
 
 import { clipValues } from "@/lib/clips"
-import { queueHypedShort } from "@/lib/hyped-shorts"
 import { planRecording, recordingStatus, streamKey } from "@/lib/recording"
 import { onShutdown } from "@/lib/shutdown"
 import { queueTranscripts } from "@/lib/transcript-runner"
 
 type Recording = {
   live: boolean
-  // When the stream last started being recorded; kept after it ends, so a clip cut just after still knows.
-  liveSince: number | null
   stop: () => void
 }
 
@@ -50,22 +47,9 @@ const storeClip = async (platform: Platform, name: string, stored: StoredClip) =
     .returning({ clipId: clip.id, userId: clip.userId })
 }
 
-// Each new row's owner gets a Short made from it when chat went crazy for it.
-const queueHyped = async (
-  key: string,
-  owners: { clipId: string; userId: string }[],
-  stored: StoredClip,
-  recordingSince: number | null,
-) => {
-  for (const owner of owners) {
-    const why = await queueHypedShort(owner, stored, recordingSince)
-    if (!why) console.log(`[recorder] ${key}: hyped clip, making a Short`)
-  }
-}
-
 const start = (platform: Platform, name: string, out: string) => {
   const key = streamKey({ name, platform })
-  const entry: Recording = { live: false, liveSince: null, stop: () => {} }
+  const entry: Recording = { live: false, stop: () => {} }
   entry.stop = watch({
     ai: "claude",
     onClip: async (stored) => {
@@ -74,12 +58,8 @@ const start = (platform: Platform, name: string, out: string) => {
         return []
       })
       if (owners.length) queueTranscripts([stored.fileKey])
-      await queueHyped(key, owners, stored, entry.liveSince).catch((error) =>
-        console.error(`[recorder] ${key}: hyped Short not queued: ${error}`),
-      )
     },
     onStatus: (status) => {
-      if (status === "live" && !entry.live) entry.liveSince = Date.now()
       entry.live = status === "live"
     },
     out,

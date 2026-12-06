@@ -43,6 +43,8 @@ export type ShortPlan = {
   facecam?: FacecamBox
   // One-clip templates: how long the Short runs, cold open included.
   lengthMs?: number
+  // Called once the video is saved, for what is made from a finished Short, such as its thumbnails.
+  onDone?: (job: ShortJob) => Promise<void>
   secondsPerEntry: number
   subtitle?: string
 }
@@ -57,7 +59,7 @@ declare global {
 const jobs = (globalThis.shortJobs ??= new Map<string, ShortJob>())
 const aborts = (globalThis.shortAborts ??= new Map<string, AbortController>())
 
-// The same gate as the recorder: rendering needs ffmpeg, a long-lived process, and a disk. A function rather than the recorder's own, since the recorder queues hyped Shorts and imports this module back.
+// The same gate as the recorder: rendering needs ffmpeg, a long-lived process, and a disk.
 export const shortsAvailable = () => recorderAvailable()
 
 // Both folders sit beside the clips folder, where `bun run short` also saves by default.
@@ -175,6 +177,7 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
   job.progress = "Starting"
   const output = shortVideo(job.id)
   const first = plan.entries[0]!
+  let done = false
   try {
     const engine = await loadEngine()
     const edits = await engineEdits(job, plan)
@@ -273,9 +276,17 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
     }
     await saveShort(job)
     finish(job, "done", null)
+    done = true
   } catch (error) {
     if (abort.signal.aborted) finish(job, "canceled", null)
     else finish(job, "failed", errorSummary(error))
+  }
+  if (done && plan.onDone) {
+    await plan
+      .onDone(job)
+      .catch((error) =>
+        console.error(`[shorts] ${job.id}: after the render: ${errorSummary(error)}`),
+      )
   }
 }
 

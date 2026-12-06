@@ -425,21 +425,38 @@ export const EDIT_LABELS = {
   voiceover: "Voiceover",
 } as const
 
-// How strongly chat went off for a hyped Short, as its badge says it.
-export const hypeLabel = (hype: { strength: number }) => `Hype ${hype.strength.toFixed(1)}`
+// A Short's title, description and tags for posting, as written for it.
+export type PostCopy = {
+  description: string
+  reason: string | null
+  source: "ai" | "basic"
+  tags: string[]
+  title: string
+}
 
-export type ShortOrder = { dir: "asc" | "desc"; sort: "createdAt" | "hype" | "title" }
+// What one run of the app's own Shorts did, as the toast says it.
+export const autoRunLine = (run: { queued: number; reason: string | null }) =>
+  run.queued
+    ? `Making ${run.queued} ${run.queued === 1 ? "Short" : "Shorts"}.${run.reason ? ` ${run.reason}` : ""}`
+    : (run.reason ?? "Nothing to make right now.")
 
-// Each order as the one value a select holds; how hard chat went off only means something for hyped Shorts.
-const SHORT_ORDERS: [string, string, ShortOrder][] = [
+// Who wrote a Short's title, description and tags for posting, as the dialog says it under them.
+export const copyNote = (
+  copy: { reason: string | null; source: "ai" | "basic" },
+  action: "posting" | "uploading",
+) =>
+  copy.source === "ai"
+    ? `Written by Claude from the clips and their chat. Check it before ${action}.`
+    : `Filled in from the clips. ${copy.reason ? copy.reason : ""}`.trim()
+
+export type ShortOrder = { dir: "asc" | "desc"; sort: "createdAt" | "title" }
+
+// Each order as the one value a select holds.
+export const SHORT_ORDERS: [string, string, ShortOrder][] = [
   ["createdAt-desc", "Newest", { dir: "desc", sort: "createdAt" }],
   ["createdAt-asc", "Oldest", { dir: "asc", sort: "createdAt" }],
-  ["hype-desc", "Most hyped", { dir: "desc", sort: "hype" }],
   ["title-asc", "Title A to Z", { dir: "asc", sort: "title" }],
 ]
-
-export const shortOrders = (hyped: boolean) =>
-  SHORT_ORDERS.filter(([, , order]) => hyped || order.sort !== "hype")
 
 export const toShortOrder = (value: string): ShortOrder =>
   (SHORT_ORDERS.find(([key]) => key === value) ?? SHORT_ORDERS[0])[2]

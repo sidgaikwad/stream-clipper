@@ -33,12 +33,12 @@ import { toast } from "@/components/ui/toast"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { apiClient, unwrap } from "@/lib/api/client"
 import { config } from "@/lib/config"
+import { KIND_LABELS } from "@/lib/edit-plans"
 import { deletedLine, deleteInBatches } from "@/lib/selection"
 import {
   deleteShortsWarning,
   EDIT_LABELS,
-  hypeLabel,
-  shortOrders,
+  SHORT_ORDERS,
   templateOf,
   toShortOrder,
 } from "@/lib/shorts"
@@ -101,7 +101,9 @@ function ShortRow({
         <ItemTitle className="flex-wrap">
           <span className="line-clamp-2">{short.title ? short.title : template.name}</span>
           <Badge variant="secondary">{template.name}</Badge>
-          {short.hype && <Badge>{hypeLabel(short.hype)}</Badge>}
+          {short.auto && short.auto.kind !== "coldOpen" && (
+            <Badge>{KIND_LABELS[short.auto.kind]}</Badge>
+          )}
           {short.edits.map((edit) => (
             <Badge key={edit} variant="outline">
               {EDIT_LABELS[edit]}
@@ -115,6 +117,9 @@ function ShortRow({
               ? `${short.progress ? short.progress : "Waiting for the render ahead of it"}.`
               : `${short.entryCount} ${short.entryCount === 1 ? "clip" : "clips"} · ${relativeTime(short.createdAt, new Date())}`}
         </ItemDescription>
+        {short.auto?.reason && (
+          <ItemDescription className="line-clamp-none">Why: {short.auto.reason}</ItemDescription>
+        )}
         <ShortUploads uploads={uploads} />
         <ShortPosts posts={posts} />
         {short.status === "done" && (
@@ -129,10 +134,11 @@ function ShortRow({
         {short.status === "done" && (
           <>
             <UploadButton
+              copy={short.copy}
               shortId={short.id}
               shortTitle={short.title ? short.title : template.name}
             />
-            <PostButton shortId={short.id} />
+            <PostButton copy={short.copy} shortId={short.id} />
           </>
         )}
         {short.status === "done" ? (
@@ -173,16 +179,16 @@ const deleteShorts = (ids: string[]) =>
     unwrap(apiClient.v1.shorts.delete.$post({ json: { ids: group } })),
   )
 
-// One list of Shorts with a player, where each was posted, the buttons to post it, and delete: the ones made in the editor, or the ones the recorder made from hyped clips. Search, order and select them, and delete one or every one that matches.
+// One list of Shorts with a player, where each was posted, the buttons to post it, and delete: the ones made in the editor, or the ones the app made on its own. Search, order and select them, and delete one or every one that matches.
 export function ShortList({
+  auto,
   empty,
-  hyped,
 }: {
+  auto: boolean
   empty: { description: string; title: string }
-  hyped: boolean
 }) {
   const queryClient = useQueryClient()
-  const orders = shortOrders(hyped)
+  const orders = SHORT_ORDERS
   const [order, setOrder] = React.useState(orders[0][0])
   const [search, setSearch] = React.useState("")
   const q = useDebouncedValue(search.trim())
@@ -190,7 +196,7 @@ export function ShortList({
   const [selectingAll, setSelectingAll] = React.useState(false)
   const selection = useSelection()
   const { dir, sort } = toShortOrder(order)
-  const listKey = [...SHORTS_KEY, "list", hyped ? "hyped" : "made", q, sort, dir]
+  const listKey = [...SHORTS_KEY, "list", auto ? "auto" : "made", q, sort, dir]
 
   // A change of filter clears the picks, so a Short no longer on screen is never deleted by surprise.
   const filterKey = listKey.join("|")
@@ -203,8 +209,8 @@ export function ShortList({
       const { data, error } = await unwrap(
         apiClient.v1.shorts.$get({
           query: {
+            auto: auto ? "true" : "false",
             dir,
-            hyped: hyped ? "true" : "false",
             page: `${pageParam}`,
             perPage: `${PER_PAGE}`,
             q: q ? q : undefined,
@@ -268,11 +274,7 @@ export function ShortList({
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <SearchInput
-          label={hyped ? "Search titles and streamers" : "Search titles"}
-          value={search}
-          onChange={setSearch}
-        />
+        <SearchInput label="Search titles" value={search} onChange={setSearch} />
         <NativeSelect
           aria-label="Sort"
           value={order}

@@ -18,13 +18,20 @@ const entries = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ clipId: `clip-${index}` }))
 
 const job = (id: string, status: ShortJob["status"], minute: number): ShortJob => ({
+  auto: { kind: "countdown", reason: "Three rage moments, worst last." },
   clipIds: ["clip-a", "clip-b"],
+  copy: {
+    description: "Chat could not believe it.",
+    reason: null,
+    source: "ai",
+    tags: ["xqc", "xqc clips"],
+    title: "xQc did not see that coming #shorts",
+  },
   createdAt: new Date(2026, 11, 4, 16, minute),
   edits: ["captions", "voiceover"],
   entryCount: 6,
   error: null,
   finishedAt: null,
-  hype: { channelName: "zackrawrr", strength: 10.4 },
   id,
   progress: null,
   status,
@@ -339,15 +346,25 @@ describe("savedShort and restoredShort", () => {
     expect(restored!.createdAt).toEqual(original.createdAt)
     expect(restored!.clipIds).toEqual(["clip-a", "clip-b"])
     expect(restored!.edits).toEqual(["captions", "voiceover"])
-    expect(restored!.hype).toEqual({ channelName: "zackrawrr", strength: 10.4 })
+    expect(restored!.auto).toEqual(original.auto)
+    expect(restored!.copy).toEqual(original.copy)
   })
 
-  test("reads a Short with no hype, or one written before hype was kept, as made by hand", () => {
-    const saved = savedShort({ ...job("a", "done", 3), hype: null })
-    expect(restoredShort(JSON.parse(JSON.stringify(saved)))?.hype).toBeNull()
-    const { hype: _hype, ...older } = saved
-    expect(restoredShort(older)?.hype).toBeNull()
-    expect(restoredShort({ ...older, hype: { channelName: 3 } })?.hype).toBeNull()
+  test("reads a Short made by hand, or one written before auto and copy were kept, as made by hand", () => {
+    const saved = savedShort({ ...job("a", "done", 3), auto: null, copy: null })
+    const back = restoredShort(JSON.parse(JSON.stringify(saved)))
+    expect(back?.auto).toBeNull()
+    expect(back?.copy).toBeNull()
+    const { auto: _auto, copy: _copy, ...older } = saved
+    expect(restoredShort(older)?.auto).toBeNull()
+    expect(restoredShort({ ...older, auto: { kind: "remix", reason: "x" } })?.auto).toBeNull()
+    expect(restoredShort({ ...older, copy: { title: "x" } })?.copy).toBeNull()
+  })
+
+  test("a Short the recorder made from a hyped clip before they were removed reads as made by hand", () => {
+    const { auto: _auto, ...saved } = savedShort(job("a", "done", 3))
+    const hyped = { ...saved, hype: { channelName: "zackrawrr", strength: 10.4 } }
+    expect(restoredShort(hyped)?.auto).toBeNull()
   })
 
   test("reads a record written before edits were kept, and drops edits it does not know", () => {
@@ -414,30 +431,30 @@ describe("savedShort and restoredShort", () => {
 
 describe("filterShorts", () => {
   const shorts = [
-    { ...job("a", "done", 1), hype: null, title: "Top 6 clutch plays" },
+    { ...job("a", "done", 1), auto: null, title: "Top 6 clutch plays" },
     { ...job("b", "done", 2), title: "Chat went crazy" },
-    { ...job("c", "done", 3), hype: { channelName: "lacy", strength: 8 }, title: "Big win" },
+    { ...job("c", "done", 3), title: "Big win" },
   ]
   const ids = (rows: typeof shorts) => rows.map((row) => row.id)
 
-  test("splits made from hyped", () => {
-    expect(ids(filterShorts(shorts, { hyped: false }))).toEqual(["a"])
-    expect(ids(filterShorts(shorts, { hyped: true }))).toEqual(["b", "c"])
+  test("splits the ones made by hand from the ones the app made", () => {
+    expect(ids(filterShorts(shorts, { auto: false }))).toEqual(["a"])
+    expect(ids(filterShorts(shorts, { auto: true }))).toEqual(["b", "c"])
     expect(ids(filterShorts(shorts, {}))).toEqual(["a", "b", "c"])
   })
 
-  test("finds every word in the title or a hyped one's streamer", () => {
+  test("finds every word in the title", () => {
     expect(ids(filterShorts(shorts, { q: "CLUTCH top" }))).toEqual(["a"])
-    expect(ids(filterShorts(shorts, { q: "lacy" }))).toEqual(["c"])
-    expect(ids(filterShorts(shorts, { q: "zackrawrr crazy" }))).toEqual(["b"])
+    expect(ids(filterShorts(shorts, { q: "crazy chat" }))).toEqual(["b"])
+    expect(ids(filterShorts(shorts, { q: "lacy" }))).toEqual([])
   })
 })
 
 describe("sortShorts", () => {
   const shorts = [
-    { ...job("a", "done", 5), hype: null, title: "Beta" },
-    { ...job("b", "done", 1), hype: { channelName: "x", strength: 4 }, title: "alpha" },
-    { ...job("c", "done", 9), hype: { channelName: "y", strength: 12 }, title: "Gamma" },
+    { ...job("a", "done", 5), auto: null, title: "Beta" },
+    { ...job("b", "done", 1), title: "alpha" },
+    { ...job("c", "done", 9), title: "Gamma" },
   ]
   const ids = (rows: typeof shorts) => rows.map((row) => row.id)
 
@@ -448,10 +465,5 @@ describe("sortShorts", () => {
 
   test("orders titles A to Z regardless of case", () => {
     expect(ids(sortShorts(shorts, "title", "asc"))).toEqual(["b", "a", "c"])
-  })
-
-  test("puts the most hyped first and a Short with no hype last either way", () => {
-    expect(ids(sortShorts(shorts, "hype", "desc"))).toEqual(["c", "b", "a"])
-    expect(ids(sortShorts(shorts, "hype", "asc"))).toEqual(["b", "c", "a"])
   })
 })

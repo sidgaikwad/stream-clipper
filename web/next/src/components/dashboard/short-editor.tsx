@@ -1221,7 +1221,7 @@ function Editor({ start }: { start: Start }) {
           Your Shorts
         </h2>
         <ShortList
-          hyped={false}
+          auto={false}
           empty={{
             description: "A Short takes a few seconds to render.",
             title: "Nothing rendered yet",
