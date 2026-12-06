@@ -269,7 +269,7 @@ Every 3 hours, for everyone recording a streamer, the app makes Shorts from the 
 - reads your 40 newest clips that none of its Shorts use yet, leaving out clips added from Viral clips (those are other people's videos to study, not to post again), and waits until there are at least 3;
 - plans from them the way [Suggestions](#edit-plans-in-the-api) does, without replacing your last plan there;
 - renders the strongest few, at most 3 a run and 9 in any 24 hours, each with every [edit](#edits) its template takes: fast cuts where they work, a cold open on a one-clip Short, captions, the suggestion's hook as hook text, and its voiceover lines (a suggestion that cannot render, such as a facecam stack for a streamer whose camera is not marked yet, gives way to the next);
-- once each renders, makes its [thumbnails](#thumbnails) and writes its title, description and tags for posting, so the YouTube and Instagram dialogs open filled in.
+- once each renders, makes its [thumbnails](#thumbnails) and writes its title, description and tags for posting, so the YouTube and Instagram dialogs open filled in. Until both are done it shows as still rendering, with a line saying which it is on, so it is listed as finished only once it is ready to post.
 
 A Short that failed or was canceled gives its clips back to the next run. The rules are `api/hono/src/lib/auto-plan.ts` and the job `api/hono/src/lib/auto-shorts.ts`.
 

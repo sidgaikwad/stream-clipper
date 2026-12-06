@@ -43,8 +43,8 @@ export type ShortPlan = {
   facecam?: FacecamBox
   // One-clip templates: how long the Short runs, cold open included.
   lengthMs?: number
-  // Called once the video is saved, for what is made from a finished Short, such as its thumbnails.
-  onDone?: (job: ShortJob) => Promise<void>
+  // Called once the video is saved, for what is made from a finished Short, such as its thumbnails. The Short stays running until it returns, and the signal says it was canceled meanwhile.
+  onDone?: (job: ShortJob, signal: AbortSignal) => Promise<void>
   secondsPerEntry: number
   subtitle?: string
 }
@@ -177,7 +177,6 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
   job.progress = "Starting"
   const output = shortVideo(job.id)
   const first = plan.entries[0]!
-  let done = false
   try {
     const engine = await loadEngine()
     const edits = await engineEdits(job, plan)
@@ -275,18 +274,23 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
       })
     }
     await saveShort(job)
+    if (plan.onDone) {
+      await plan
+        .onDone(job, abort.signal)
+        .catch((error) =>
+          console.error(`[shorts] ${job.id}: after the render: ${errorSummary(error)}`),
+        )
+    }
+    // Deleted while what comes after the render was being made, which may have written its files again.
+    if (abort.signal.aborted) {
+      await removeFiles(job.id)
+      finish(job, "canceled", null)
+      return
+    }
     finish(job, "done", null)
-    done = true
   } catch (error) {
     if (abort.signal.aborted) finish(job, "canceled", null)
     else finish(job, "failed", errorSummary(error))
-  }
-  if (done && plan.onDone) {
-    await plan
-      .onDone(job)
-      .catch((error) =>
-        console.error(`[shorts] ${job.id}: after the render: ${errorSummary(error)}`),
-      )
   }
 }
 
@@ -312,6 +316,14 @@ export const enqueueShort = (job: ShortJob, plan: ShortPlan) => {
   pump()
 }
 
+const removeFiles = async (id: string) => {
+  await rm(shortVideo(id), { force: true })
+  await rm(shortMeta(id), { force: true })
+  for (let number = 1; number <= THUMBNAIL_LAYOUTS.length; number += 1) {
+    await rm(shortThumbnail(id, number), { force: true })
+  }
+}
+
 // Stops the render if it is still working, then deletes the Short and its record. False when it is not this person's.
 export const removeShort = async (userId: string, id: string) => {
   const job = await findShort(userId, id)
@@ -319,10 +331,6 @@ export const removeShort = async (userId: string, id: string) => {
   if (isActive(job)) aborts.get(id)?.abort()
   jobs.delete(id)
   plans.delete(id)
-  await rm(shortVideo(id), { force: true })
-  await rm(shortMeta(id), { force: true })
-  for (let number = 1; number <= THUMBNAIL_LAYOUTS.length; number += 1) {
-    await rm(shortThumbnail(id, number), { force: true })
-  }
+  await removeFiles(id)
   return true
 }
