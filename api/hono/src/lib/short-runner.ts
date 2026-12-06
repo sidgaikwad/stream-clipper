@@ -284,8 +284,8 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
           console.error(`[shorts] ${job.id}: after the render: ${errorSummary(error)}`),
         )
     }
-    // Deleted while what comes after the render was being made, which may have written its files again.
-    if (abort.signal.aborted) {
+    // Deleted while what comes after the render was being made, which may have written its files again. Stopped by the server shutting down instead, it keeps its video and record.
+    if (abort.signal.aborted && !jobs.has(job.id)) {
       await removeFiles(job.id)
       finish(job, "canceled", null)
       return
