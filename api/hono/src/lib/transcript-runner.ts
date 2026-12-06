@@ -11,6 +11,7 @@ import { onShutdown } from "@/lib/shutdown"
 import {
   isMachineProblem,
   keysToQueue,
+  restoredLanguage,
   restoredTranscript,
   savedTranscript,
   transcriptPath,
@@ -54,6 +55,15 @@ export const readTranscript = async (fileKey: string): Promise<Word[] | null> =>
   const file = Bun.file(transcriptPath(video))
   if (!(await file.exists())) return null
   return restoredTranscript(await file.json().catch(() => null))
+}
+
+// The language Whisper heard in a clip, once it has been transcribed; null until then, or for a transcript from before it was kept.
+export const readTranscriptLanguage = async (fileKey: string) => {
+  const video = videoOf(fileKey)
+  if (!video) return null
+  const file = Bun.file(transcriptPath(video))
+  if (!(await file.exists())) return null
+  return restoredLanguage(await file.json().catch(() => null))
 }
 
 // Loaded by name at run time, as the render queue does: the Shorts engine needs sharp, which the bundled API must not pull in.

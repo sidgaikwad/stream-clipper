@@ -1,7 +1,13 @@
 import { mkdir } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
-import { askClaude, isRaidSpike, spikeOnset, type ClipMeta } from "@packages/clipper"
+import {
+  askClaude,
+  isRaidSpike,
+  spikeOnset,
+  writtenFromHeard,
+  type ClipMeta,
+} from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, desc, eq, inArray } from "drizzle-orm"
@@ -23,11 +29,12 @@ import {
   type PlanClip,
   type PlanExample,
 } from "@/lib/edit-plan"
+import { streamerKey, streamerLanguages } from "@/lib/languages"
 import { chatSample } from "@/lib/publish-copy"
 import { whyNoAi } from "@/lib/short-copy"
 import { listBackgrounds } from "@/lib/short-runner"
 import { SHORT_TEMPLATES } from "@/lib/shorts"
-import { transcriptsWithin } from "@/lib/transcript-runner"
+import { readTranscriptLanguage, transcriptsWithin } from "@/lib/transcript-runner"
 import { transcriptText } from "@/lib/viral"
 import { listViral } from "@/lib/viral-runner"
 
@@ -102,6 +109,12 @@ const planClips = async (userId: string, clipIds?: string[]) => {
     read.map(({ row }) => row.fileKey),
     TRANSCRIPT_WAIT_MS,
   )
+  const picked = await streamerLanguages(
+    userId,
+    read.map(({ row }) => row),
+  )
+  const heard = new Map<string, string | null>()
+  for (const { row } of read) heard.set(row.id, await readTranscriptLanguage(row.fileKey))
   const streams = streamsOf(
     read.map(({ meta, row }) => ({
       at: row.startedAt ? row.startedAt.getTime() : null,
@@ -122,6 +135,7 @@ const planClips = async (userId: string, clipIds?: string[]) => {
       chat: chatSample((meta?.chat ?? []).map((message) => String(message?.text ?? ""))),
       durationMs: row.durationMs,
       id: row.id,
+      language: picked.get(streamerKey(row)) ?? writtenFromHeard(heard.get(row.id)),
       momentSeconds: from !== null && spikeAt !== null ? ((onset ?? spikeAt) - from) / 1000 : null,
       platform: row.platform,
       reviewReason: row.reviewReason,
@@ -174,11 +188,8 @@ export const planFrom = async (userId: string, clipIds?: string[]): Promise<Edit
   if (!clips.length) return { suggestions: [], ...base, reason: null, source: "basic" }
   try {
     const prompt = planPrompt(clips, await planExamples(userId), templates)
-    const ask = () => askClaude<PlanAnswer>(prompt, planSchema(templates), { thinking: false })
-    // Asked once more when it answers in words, which haiku now and then does over a library of clips with no chat.
-    const answer = await ask().catch((error) => {
-      if (String(error).includes("answered in words")) return ask()
-      throw error
+    const answer = await askClaude<PlanAnswer>(prompt, planSchema(templates), {
+      thinking: false,
     })
     const suggestions = finishPlan(answer, clips, { backgrounds })
     if (!suggestions.length) throw new Error("claude: it suggested nothing that can be rendered")

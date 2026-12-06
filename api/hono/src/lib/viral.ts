@@ -1,4 +1,10 @@
-import type { Platform, ViralMeta, ViralStory } from "@packages/clipper"
+import {
+  drawnLanguage,
+  languageRule,
+  type Platform,
+  type ViralMeta,
+  type ViralStory,
+} from "@packages/clipper"
 
 // One streamer on one platform, the way a fetch or the list is narrowed to them.
 export type ViralChannel = { name: string; platform: Platform }
@@ -201,16 +207,23 @@ export const transcriptText = (words: { startMs: number; text: string }[], every
   return lines.join("\n")
 }
 
-export const storyPrompt = (meta: ViralMeta, transcript: string) => {
+export const storyPrompt = (
+  meta: ViralMeta,
+  transcript: string,
+  language: string | null = null,
+) => {
   const streamer = meta.channel.replace(/^@/, "")
   const seconds = meta.durationMs ? `${Math.round(meta.durationMs / 1000)} seconds long` : ""
+  const rule = languageRule(drawnLanguage(language), "every field")
+  // Said first and last: said once, haiku answered in English anyway.
   return [
+    ...(rule ? [rule, ""] : []),
     `You study short-form video. This clip went viral for the streamer ${streamer} on ${PLATFORM_NAMES[meta.platform]}: ${meta.views.toLocaleString("en-US")} views${seconds ? `, ${seconds}` : ""}, titled "${meta.title}".`,
     "",
-    "What is said in it, with timestamps:",
+    "What is said in it, with timestamps. It is a machine transcript, often rough over game sound or in a language mixed with English: go by what is clear and by the title, and never refuse because of it.",
     transcript.trim() || "(no speech was found, so go by the title alone)",
     "",
-    "Break down why it worked, so someone making Shorts from other streams can reuse the shape. Plain English, short sentences, no emoji:",
+    "Break down why it worked, so someone making Shorts from other streams can reuse the shape. Plain words, short sentences, no emoji:",
     "- hook: what grabs a viewer in the first 2 seconds (quote it if it is spoken)",
     "- setup: what builds the tension or gives the context",
     "- payoff: the moment it lands, and roughly when",
@@ -219,6 +232,9 @@ export const storyPrompt = (meta: ViralMeta, transcript: string) => {
     "- titleIdea: a title pattern under 60 characters, with [brackets] for the parts to swap",
     "",
     "Do not invent anything the title and the words do not support.",
+    "",
+    "This breakdown is for a person studying the clip, so a short, honest one from the title and what is said is useful, and a question back or a refusal is not. Write it now.",
+    ...(rule ? [rule] : []),
   ].join("\n")
 }
 
@@ -255,9 +271,11 @@ export const finishStory = (
   answer: StoryAnswer,
   transcript: string,
   by: ViralStory["by"],
+  language: string | null = null,
 ): ViralStory => ({
   by,
   hook: fit(answer.hook),
+  language,
   payoff: fit(answer.payoff),
   setup: fit(answer.setup),
   template: fit(answer.template),

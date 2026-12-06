@@ -10,16 +10,19 @@ import {
   type ViralMeta,
   type ViralRange,
   type ViralStory,
+  writtenFromHeard,
 } from "@packages/clipper"
 import { channel, clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, asc, eq, sql } from "drizzle-orm"
 
 import { clipPath } from "@/lib/clips"
+import { streamerKey, streamerLanguages } from "@/lib/languages"
 import { recorderAvailable } from "@/lib/recorder"
 import { whyNoAi } from "@/lib/short-copy"
 import { modelsDir } from "@/lib/short-runner"
 import { onShutdown } from "@/lib/shutdown"
+import { isLooped } from "@/lib/transcripts"
 import {
   basicStory,
   finishStory,
@@ -265,8 +268,8 @@ const loadEngine = async () => {
 const transcribeClip = async (video: string) => {
   const work = await mkdtemp(join(tmpdir(), "viral-story-"))
   try {
-    const { transcribe } = await loadEngine()
-    return await transcribe({ audio: video, modelsDir: modelsDir(), work })
+    const { transcribeSpeech } = await loadEngine()
+    return await transcribeSpeech({ audio: video, modelsDir: modelsDir(), work })
   } finally {
     await rm(work, { force: true, recursive: true })
   }
@@ -277,21 +280,29 @@ export const writeViralStory = async (userId: string, id: string, fresh: boolean
   const found = await findViral(userId, id)
   if (!found) return undefined
   if (found.meta.story && !fresh) return { reason: null, story: found.meta.story }
-  const words = await transcribeClip(found.video).catch(() => [])
+  const heard = await transcribeClip(found.video).catch(() => ({ language: null, words: [] }))
+  // A loop Whisper wrote over game sound or music is no speech, so the breakdown goes by the title.
+  const words = isLooped(heard.words) ? [] : heard.words
   const transcript = transcriptText(words)
+  const picked = await streamerLanguages(userId, [
+    { channelName: found.meta.channel, platform: found.meta.platform },
+  ])
+  const language =
+    picked.get(streamerKey({ channelName: found.meta.channel, platform: found.meta.platform })) ??
+    writtenFromHeard(heard.language)
   let story: ViralStory
   let reason: string | null = null
   try {
     const answer = await askClaude<StoryAnswer>(
-      storyPrompt(found.meta, transcript),
+      storyPrompt(found.meta, transcript, language),
       viralStorySchema,
       { thinking: false },
     )
-    story = finishStory(answer, transcript, "ai")
+    story = finishStory(answer, transcript, "ai", heard.language)
   } catch (error) {
     reason = whyNoAi(error)
     const spoken = words.map((word) => word.text.trim()).filter(Boolean)
-    story = finishStory(basicStory(found.meta, spoken), transcript, "basic")
+    story = finishStory(basicStory(found.meta, spoken), transcript, "basic", heard.language)
   }
   const meta: ViralMeta = { ...found.meta, story }
   await Bun.write(join(found.dir, "viral.json"), `${JSON.stringify(meta, null, 2)}\n`)

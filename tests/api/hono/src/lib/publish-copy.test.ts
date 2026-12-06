@@ -60,7 +60,7 @@ describe("clipNotes", () => {
       transcript: "[0:00] I told chat\n[0:05] I would never lose",
     }
     expect(clipNotes(quiet).filter(Boolean)).toEqual([
-      "What is said: [0:00] I told chat [0:05] I would never lose",
+      "What is said, a rough machine transcript: [0:00] I told chat [0:05] I would never lose",
     ])
   })
 
@@ -183,11 +183,19 @@ describe("copyPrompt", () => {
     expect(prompt).not.toMatch(/\n\n\n/)
   })
 
+  test("asks for the copy in the clips' language, any script, since it is not drawn", () => {
+    expect(copyPrompt("Bhai", "full", [{ ...kick, language: "hi-Latn" }])).toContain(
+      "Write the title, the description, the hashtags and most of the tags in Hinglish",
+    )
+    expect(copyPrompt("Yalla", "full", [{ ...kick, language: "ar" }])).toContain("in Arabic")
+    expect(copyPrompt("Top 2", "full", [kick])).not.toContain("Write the title, the description")
+  })
+
   test("asks for the copy last, as a draft a person checks, so words alone are enough", () => {
     const prompt = copyPrompt("Oven", "full", [
       { ...kick, chat: [], transcript: "[0:00] not on fire" },
     ])
-    expect(prompt).toContain("What is said: [0:00] not on fire")
+    expect(prompt).toContain("What is said, a rough machine transcript: [0:00] not on fire")
     expect(prompt.trimEnd()).toEndWith("Write them now.")
   })
 })

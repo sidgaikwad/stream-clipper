@@ -1,11 +1,12 @@
 import { dirname, join } from "node:path"
 
-import { askClaude } from "@packages/clipper"
+import { askClaude, writtenFromHeard } from "@packages/clipper"
 import { clip, db } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
 
 import { clipPath } from "@/lib/clips"
+import { streamerKey, streamerLanguages } from "@/lib/languages"
 import {
   basicCopy,
   chatSample,
@@ -17,7 +18,7 @@ import {
   type CopyClip,
 } from "@/lib/publish-copy"
 import type { ShortCopy, ShortJob, ShortTemplate } from "@/lib/shorts"
-import { readTranscript } from "@/lib/transcript-runner"
+import { readTranscript, readTranscriptLanguage } from "@/lib/transcript-runner"
 import { transcriptText } from "@/lib/viral"
 import { viralStoryOfClip } from "@/lib/viral-files"
 import { errorSummary } from "@/lib/vods"
@@ -47,10 +48,12 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
     .from(clip)
     .where(and(eq(clip.userId, userId), inArray(clip.id, clipIds)))
   const byId = new Map(rows.map((row) => [row.id, row]))
+  const picked = await streamerLanguages(userId, rows)
   const clips: CopyClip[] = []
   for (const id of clipIds) {
     const row = byId.get(id)
     if (!row) continue
+    const story = row.signal === "viral" ? await viralStoryOfClip(row.fileKey) : null
     const video = env.CLIPS_DIR ? clipPath(env.CLIPS_DIR, row.fileKey) : null
     const meta = video ? Bun.file(join(dirname(video), "meta.json")) : null
     const saved =
@@ -61,10 +64,13 @@ export const copyClips = async (userId: string, clipIds: string[]): Promise<Copy
     clips.push({
       channelName: row.channelName,
       chat: chatSample(chat),
+      language:
+        picked.get(streamerKey(row)) ??
+        writtenFromHeard(story ? story.language : await readTranscriptLanguage(row.fileKey)),
       platform: row.platform,
       reviewReason: row.reviewReason,
       reviewTitle: row.reviewTitle,
-      story: row.signal === "viral" ? await viralStoryOfClip(row.fileKey) : null,
+      story,
       transcript: transcriptText((await readTranscript(row.fileKey)) ?? []),
     })
   }
