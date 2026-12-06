@@ -147,9 +147,9 @@ describe("thumbnailPrompt and thumbnailSchema", () => {
     expect(thumbnailPrompt(12, "")).toContain("Read sheet.jpg in this folder, and only that file")
   })
 
-  test("asks for each pick's words in the Short's language when the font can draw it", () => {
+  test("asks for each pick's words in the Short's language", () => {
     expect(thumbnailPrompt(12, "", "hi-Latn")).toContain("Write each pick's text in Hinglish")
-    expect(thumbnailPrompt(12, "", "ko")).not.toContain("Write each pick's text")
+    expect(thumbnailPrompt(12, "", "ko")).toContain("Write each pick's text in Korean")
     expect(thumbnailPrompt(12, "")).not.toContain("Write each pick's text")
   })
 })

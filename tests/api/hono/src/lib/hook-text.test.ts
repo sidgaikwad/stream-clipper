@@ -69,13 +69,14 @@ describe("hookTextPrompt", () => {
     expect(prompt).toContain("Never write about missing notes, chat or details.")
   })
 
-  test("asks for the hook in the clips' language when the font can draw it", () => {
+  test("asks for the hook in the clips' language, Arabic included now that it can be drawn", () => {
     expect(
       hookTextPrompt("Bhai ne kar diya", "full", [clip({ language: "hi-Latn" })], []),
     ).toContain("Write the hook in Hinglish")
-    expect(hookTextPrompt("Title", "full", [clip({ language: "ar" })], [])).not.toContain(
-      "Write the hook in",
+    expect(hookTextPrompt("Title", "full", [clip({ language: "ar" })], [])).toContain(
+      "Write the hook in Arabic",
     )
+    expect(hookTextPrompt("Title", "full", [clip()], [])).not.toContain("Write the hook in")
   })
 
   test("asks for a few words from the clips' notes and chat", () => {

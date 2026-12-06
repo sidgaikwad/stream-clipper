@@ -10,11 +10,11 @@ import {
 } from "../../../../packages/clipper/src/languages"
 
 describe("drawnLanguage", () => {
-  test("keeps a language the Shorts font can draw, and falls back to English otherwise", () => {
-    expect(drawnLanguage("hi-Latn")).toBe("hi-Latn")
-    expect(drawnLanguage("de")).toBe("de")
-    expect(drawnLanguage("ar")).toBe("en")
-    expect(drawnLanguage("hi")).toBe("en")
+  test("keeps every language the Shorts fonts draw, and falls back to English otherwise", () => {
+    for (const code of ["hi-Latn", "de", "ar", "hi", "ja", "ko", "ru", "tr"]) {
+      expect(drawnLanguage(code)).toBe(code)
+    }
+    expect(drawnLanguage("sw")).toBe("en")
     expect(drawnLanguage(null)).toBe("en")
   })
 })
