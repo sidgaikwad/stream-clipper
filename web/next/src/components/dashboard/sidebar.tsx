@@ -6,11 +6,11 @@ import {
   RiBookLine,
   RiBuildingLine,
   RiFilmLine,
-  RiFireLine,
   RiHistoryLine,
   RiLineChartLine,
   RiLightbulbLine,
   RiLiveLine,
+  RiSendPlaneLine,
   RiSmartphoneLine,
   type RemixiconComponentType,
 } from "@remixicon/react"
@@ -249,7 +249,7 @@ const navItems: { icon: RemixiconComponentType; title: string; url: string }[] =
   { icon: RiHistoryLine, title: "Past streams", url: "/dashboard/vods" },
   { icon: RiLightbulbLine, title: "Suggestions", url: "/dashboard/suggestions" },
   { icon: RiSmartphoneLine, title: "Shorts", url: "/dashboard/shorts" },
-  { icon: RiFireLine, title: "Hyped clips", url: "/dashboard/hyped" },
+  { icon: RiSendPlaneLine, title: "Ready to post", url: "/dashboard/auto" },
   { icon: RiLineChartLine, title: "Viral clips", url: "/dashboard/viral" },
 ]
 

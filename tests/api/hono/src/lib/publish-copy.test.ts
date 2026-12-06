@@ -44,10 +44,23 @@ const viralCopy: CopyClip = {
 
 describe("clipNotes", () => {
   test("gives a clip's rated title, reason and chat", () => {
-    expect(clipNotes(kick)).toEqual([
+    expect(clipNotes(kick).filter(Boolean)).toEqual([
       "Rated title: xQc loses it on the final jump",
       "Why it was clipped: Chat erupts when the run ends on the last jump.",
       "Chat during it: OMEGALUL (x12) | no way",
+    ])
+  })
+
+  test("gives a clip with no notes or chat what is said in it, on one line", () => {
+    const quiet = {
+      ...kick,
+      chat: [],
+      reviewReason: null,
+      reviewTitle: null,
+      transcript: "[0:00] I told chat\n[0:05] I would never lose",
+    }
+    expect(clipNotes(quiet).filter(Boolean)).toEqual([
+      "What is said: [0:00] I told chat [0:05] I would never lose",
     ])
   })
 
@@ -168,6 +181,14 @@ describe("copyPrompt", () => {
     expect(prompt).toContain(NO_META_RULE)
     expect(prompt).toContain("- What hooks viewers: First time making fried chicken, let's go!")
     expect(prompt).not.toMatch(/\n\n\n/)
+  })
+
+  test("asks for the copy last, as a draft a person checks, so words alone are enough", () => {
+    const prompt = copyPrompt("Oven", "full", [
+      { ...kick, chat: [], transcript: "[0:00] not on fire" },
+    ])
+    expect(prompt).toContain("What is said: [0:00] not on fire")
+    expect(prompt.trimEnd()).toEndWith("Write them now.")
   })
 })
 

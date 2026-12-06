@@ -37,6 +37,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { apiClient, unwrap } from "@/lib/api/client"
+import { copyNote, type PostCopy } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 import {
   connectResult,
@@ -202,7 +203,16 @@ export function YoutubeChannels() {
 }
 
 // The Upload button on a finished Short and the dialog behind it.
-export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTitle: string }) {
+// copy, when the Short already has it written, fills the fields before anything is typed.
+export function UploadButton({
+  copy,
+  shortId,
+  shortTitle,
+}: {
+  copy?: PostCopy | null
+  shortId: string
+  shortTitle: string
+}) {
   const queryClient = useQueryClient()
   const channels = useYoutubeChannels()
   const [open, setOpen] = React.useState(false)
@@ -230,11 +240,7 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
       setTitle(suggestion.title)
       setDescription(suggestion.description)
       setTagsText(suggestion.tags.join(", "))
-      setWrittenBy(
-        suggestion.source === "ai"
-          ? "Written by Claude from the clips and their chat. Check it before uploading."
-          : `Filled in from the clips. ${suggestion.reason ? suggestion.reason : ""}`.trim(),
-      )
+      setWrittenBy(copyNote(suggestion, "uploading"))
     },
   })
 
@@ -265,11 +271,11 @@ export function UploadButton({ shortId, shortTitle }: { shortId: string; shortTi
         size="sm"
         onClick={() => {
           setChannelId(connected.length === 1 ? connected[0]!.id : "")
-          setTitle(suggestedUploadTitle(shortTitle))
-          setDescription("")
+          setTitle(copy ? copy.title : suggestedUploadTitle(shortTitle))
+          setDescription(copy ? copy.description : "")
           setPrivacy("private")
-          setTagsText("")
-          setWrittenBy(null)
+          setTagsText(copy ? copy.tags.join(", ") : "")
+          setWrittenBy(copy ? copyNote(copy, "uploading") : null)
           setOpen(true)
         }}
       >
