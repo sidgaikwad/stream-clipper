@@ -6,6 +6,7 @@ export type ShortTemplateId =
   | "facecam"
   | "float"
   | "full"
+  | "ranked"
   | "smart"
   | "split"
   | "story"
@@ -47,7 +48,7 @@ export const MAX_LENGTH_SECONDS = 180
 
 const single = { countdown: false, maxClips: 1, minClips: 1, named: false, noun: "This template" }
 
-// In the order the picker shows them: the two countdowns, the two that put clips together, then the single-clip formats.
+// In the order the picker shows them: the three countdowns, the two that put clips together, then the single-clip formats.
 export const SHORT_TEMPLATES: ShortTemplate[] = [
   {
     countdown: true,
@@ -69,6 +70,19 @@ export const SHORT_TEMPLATES: ShortTemplate[] = [
     maxClips: MAX_COUNTDOWN,
     minClips: MIN_COUNTDOWN,
     name: "Top list, under the clip",
+    named: true,
+    noun: "A countdown",
+    titled: true,
+  },
+  {
+    countdown: true,
+    cuts: false,
+    description:
+      "Each streamer's camera on top and their gameplay under it, the list down the left, a caption on the seam.",
+    id: "ranked",
+    maxClips: MAX_COUNTDOWN,
+    minClips: MIN_COUNTDOWN,
+    name: "Top list, facecam stack",
     named: true,
     noun: "A countdown",
     titled: true,
@@ -196,6 +210,61 @@ export function facecamNote({
   if (drawn)
     return `Saved for ${streamer} when you render, so their next facecam Short starts here.`
   return saved ? `Saved for ${streamer} from an earlier Short. Draw over it to change it.` : null
+}
+
+// The longest caption the API draws on the seam of the facecam top list.
+export const MAX_SEAM_CAPTION = 40
+
+// A streamer in a facecam top list: the channel they are tracked as (null when they are not), their saved camera box, and the first of their clips in the Short, to mark it on.
+export type CameraStreamer = {
+  channelId: string | null
+  clipId: string
+  facecam: FacecamBox | null
+  name: string
+}
+
+// Each streamer in the Short once, in the order their first clip is given, matched to their channel by platform and handle the way the render finds their box.
+export function cameraStreamers(
+  clips: { channelName: string; id: string; platform: string }[],
+  channels: { facecam: FacecamBox | null; id: string; name: string; platform: string }[],
+): CameraStreamer[] {
+  const seen = new Map<string, CameraStreamer>()
+  for (const clip of clips) {
+    const key = `${clip.platform}:${clip.channelName}`
+    if (seen.has(key)) continue
+    const tracked = channels.find(
+      (row) => row.platform === clip.platform && row.name === clip.channelName,
+    )
+    seen.set(key, {
+      channelId: tracked ? tracked.id : null,
+      clipId: clip.id,
+      facecam: tracked ? tracked.facecam : null,
+      name: clip.channelName.replace(/^@/, ""),
+    })
+  }
+  return [...seen.values()]
+}
+
+const nameList = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "")
+
+// What the facecam top list says about its cameras: who still needs theirs marked, and who cannot have one saved, since their clips fill the panel instead.
+export function cameraNote(streamers: CameraStreamer[]): string {
+  const unmarked = streamers.filter((row) => row.channelId && !row.facecam).map((row) => row.name)
+  const untracked = streamers.filter((row) => !row.channelId).map((row) => row.name)
+  if (!unmarked.length && !untracked.length) {
+    return "Every streamer's camera is marked, so each clip is cut into their camera over their gameplay."
+  }
+  return [
+    unmarked.length
+      ? `No camera marked yet for ${nameList(unmarked)}, so their clips fill the panel. Mark it below and it is saved for them.`
+      : "",
+    untracked.length
+      ? `${nameList(untracked)} ${untracked.length === 1 ? "is" : "are"} not one of your streamers, so their clips fill the panel.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
 }
 
 export const isFacecamBox = (box: FacecamBox) =>

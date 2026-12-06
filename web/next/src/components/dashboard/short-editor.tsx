@@ -14,6 +14,7 @@ import type { InferResponseType } from "hono/client"
 import Link from "next/link"
 import * as React from "react"
 
+import { CameraMarks } from "@/components/dashboard/camera-marks"
 import { ClipTrim } from "@/components/dashboard/clip-trim"
 import { FacecamPicker } from "@/components/dashboard/facecam-picker"
 import { InstagramAccounts } from "@/components/dashboard/instagram-post"
@@ -59,6 +60,7 @@ import {
 import {
   autoClipStretch,
   autoEntryStretch,
+  cameraStreamers,
   clipLimit,
   defaultSeconds,
   DEFAULT_VOICE,
@@ -67,6 +69,7 @@ import {
   lengthNote,
   MAX_HOOK_CHARS,
   MAX_LENGTH_SECONDS,
+  MAX_SEAM_CAPTION,
   MAX_TITLE,
   MIN_LENGTH_SECONDS,
   moveEntry,
@@ -90,6 +93,8 @@ import { relativeTime } from "@/lib/time"
 
 type Clip = InferResponseType<typeof apiClient.v1.clips.$get, 200>["data"]["clips"][number]
 type Entry = {
+  // The facecam top list only: a few words drawn where the camera meets the gameplay.
+  caption?: string
   clip: DraftClip
   // Seconds into the clip where its stretch ends; null with a start plays the template's seconds from it.
   end: number | null
@@ -167,11 +172,21 @@ function TemplateSketch({ id }: { id: ShortTemplateId }) {
           <div className="bg-foreground/15 absolute inset-x-0 bottom-0 h-5/8" />
         </>
       )}
+      {id === "ranked" && (
+        <>
+          <div className="bg-foreground/10 absolute inset-0" />
+          <div className="bg-foreground/60 absolute inset-x-2 top-1.5 h-1.5 rounded-sm" />
+          <div className="bg-foreground/45 absolute inset-x-1.5 top-4.5 h-1/3" />
+          <div className="bg-foreground/25 absolute inset-x-1.5 top-1/2 bottom-2" />
+          <div className="bg-foreground/70 absolute top-7 left-0.5 h-6 w-1 rounded-sm" />
+        </>
+      )}
     </div>
   )
 }
 
 function EntryRow({
+  captioned,
   countdown,
   entry,
   index,
@@ -185,6 +200,8 @@ function EntryRow({
   stacked,
   total,
 }: {
+  // Its caption is drawn where the camera meets the gameplay, so it can be written here.
+  captioned: boolean
   countdown: boolean
   entry: Entry
   index: number
@@ -242,6 +259,18 @@ function EntryRow({
               maxLength={40}
               value={entry.label}
               onChange={(event) => onChange({ ...entry, label: event.target.value })}
+            />
+          </Field>
+        )}
+        {captioned && (
+          <Field className="w-64">
+            <FieldLabel htmlFor={`caption-${entry.clip.id}`}>Caption (optional)</FieldLabel>
+            <Input
+              id={`caption-${entry.clip.id}`}
+              maxLength={MAX_SEAM_CAPTION}
+              placeholder="Normal day in CS"
+              value={entry.caption ?? ""}
+              onChange={(event) => onChange({ ...entry, caption: event.target.value })}
             />
           </Field>
         )}
@@ -514,9 +543,9 @@ function Editor({ start }: { start: Start }) {
     queryKey: ["clips", "short-editor"],
   })
 
-  // Only the facecam stack reads them, for the box saved for each streamer.
+  // Only the facecam stack and the facecam top list read them, for the box saved for each streamer.
   const streamers = useQuery({
-    enabled: template === "facecam",
+    enabled: template === "facecam" || template === "ranked",
     queryFn: async () => {
       const { data, error } = await unwrap(apiClient.v1.channels.$get({ query: {} }))
       if (error) throw new Error(error.message)
@@ -553,6 +582,14 @@ function Editor({ start }: { start: Start }) {
         tracked: Boolean(camChannel),
       })
     : null
+  // The facecam top list cuts each clip with its streamer's saved box, so it shows whose is marked.
+  const cameras =
+    template === "ranked" && streamers.data
+      ? cameraStreamers(
+          used.map((entry) => entry.clip),
+          streamers.data,
+        )
+      : []
   // A one-clip Short whose stretch was picked by hand: the stretch sets its length.
   const pickedOne = !ordered && used[0] !== undefined && used[0].start !== null
   const momentOf = useQueries({
@@ -630,6 +667,8 @@ function Editor({ start }: { start: Start }) {
             background: template === "split" ? background : undefined,
             facecam: template === "facecam" && facecam ? facecam : undefined,
             entries: used.map((entry) => ({
+              caption:
+                template === "ranked" && entry.caption?.trim() ? entry.caption.trim() : undefined,
               clipId: entry.clip.id,
               label: entry.label.trim() ? entry.label.trim() : undefined,
               endSeconds: entry.start !== null && entry.end !== null ? entry.end : undefined,
@@ -767,6 +806,7 @@ function Editor({ start }: { start: Start }) {
             {used.map((entry, index) => (
               <EntryRow
                 key={entry.clip.id}
+                captioned={template === "ranked"}
                 countdown={countdown}
                 entry={entry}
                 index={index}
@@ -797,6 +837,7 @@ function Editor({ start }: { start: Start }) {
             OpenCV and its face model on this machine once, about a 40 MB download.
           </p>
         )}
+        {cameras.length > 0 && <CameraMarks streamers={cameras} videoOf={clipVideo} />}
         {template === "facecam" && used[0] && (
           <Field className="mb-3">
             <FieldLabel>Where is the streamer&apos;s camera?</FieldLabel>

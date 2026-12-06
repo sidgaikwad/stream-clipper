@@ -9,6 +9,7 @@ export const SHORT_TEMPLATES = [
   "facecam",
   "float",
   "full",
+  "ranked",
   "smart",
   "split",
   "story",
@@ -79,6 +80,8 @@ export type ShortCopy = {
 }
 
 export type ShortEntry = {
+  // ranked only: a few words drawn where the camera meets the gameplay while it plays.
+  caption?: string
   clipId: string
   // With startSeconds, the exact stretch of the clip to play.
   endSeconds?: number
@@ -152,7 +155,16 @@ export const MAX_STORY_PARTS = 4
 export const MIN_LENGTH_SECONDS = 5
 export const MAX_LENGTH_SECONDS = 180
 
-export const isCountdown = (template: ShortTemplate) => template === "float" || template === "top"
+export const isCountdown = (template: ShortTemplate) =>
+  template === "float" || template === "ranked" || template === "top"
+
+// The camera box saved for a clip's streamer, matched by platform and handle the way an imported clip finds them; null when they are not tracked or have none marked.
+export const savedFacecam = (
+  channels: { facecam: FacecamBox | null; name: string; platform: string }[],
+  clip: { channelName: string; platform: string },
+) =>
+  channels.find((row) => row.platform === clip.platform && row.name === clip.channelName)
+    ?.facecam ?? null
 
 // What is wrong with a request for the template it names, in words for the person who made it. Null when it can be rendered.
 export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
@@ -187,6 +199,9 @@ export const shortProblem = (request: ShortRequest, backgrounds: string[]) => {
   }
   if (!voiced && request.edits?.voiceover?.places?.some((line) => line.trim())) {
     return "A line for each clip works on countdowns, stories and versus."
+  }
+  if (request.template !== "ranked" && request.entries.some((entry) => entry.caption?.trim())) {
+    return "A caption on each clip works on the facecam top list."
   }
   for (const entry of request.entries) {
     if (entry.endSeconds === undefined) continue

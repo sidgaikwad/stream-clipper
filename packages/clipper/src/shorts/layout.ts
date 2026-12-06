@@ -15,6 +15,9 @@ export const FULL_CLIP_Y = 620
 export const SPLIT_HEIGHT = SHORT_HEIGHT / 2
 // The facecam stack: the streamer's camera fills the band above this line and the gameplay the rest, so the gameplay keeps the larger share.
 export const FACECAM_HEIGHT = 720
+// The ranked stack: a panel narrower than the frame, over a blurred copy of the clip, with the streamer's camera in its top part and the gameplay under it, meeting at the middle of the frame.
+export const RANKED_PANEL = { camHeight: 640, playHeight: 840, width: 864, x: 108, y: 320 } as const
+export const RANKED_SEAM = RANKED_PANEL.y + RANKED_PANEL.camHeight
 
 // A box in a clip's frame, as fractions of its width and height, so it holds at any resolution.
 export type FrameBox = {
@@ -66,8 +69,8 @@ const centered = (
   return outlined(font, textPath(font, fitted.text, fitted.size, x, y).svg, fill)
 }
 
-// A title of one or two lines, its last baseline at `bottom`.
-const titleBlock = (font: Font, title: string, size: number, bottom: number) => {
+// A title of one or two lines, its last baseline at `bottom`; a second line is drawn in `second`.
+const titleBlock = (font: Font, title: string, size: number, bottom: number, second = "#fff") => {
   const lines = wrapText(font, title.toUpperCase(), size, SHORT_WIDTH - MARGIN * 2, 2)
   return lines
     .map((line, index) =>
@@ -77,6 +80,7 @@ const titleBlock = (font: Font, title: string, size: number, bottom: number) => 
         size,
         bottom - (lines.length - 1 - index) * size * 1.12,
         SHORT_WIDTH - MARGIN * 2,
+        index > 0 ? second : "#fff",
       ),
     )
     .join("")
@@ -124,24 +128,89 @@ const FLOAT_WIDTH = 470
 // The bottom of the list: low on the left, stopping short of the band where the Shorts app draws the channel name and caption.
 const FLOAT_BOTTOM = 1480
 
-// The other countdown: the clip fills the frame and the list floats over its lower left as white outlined text, with no panel behind it, kept out of the middle so it never covers the action. It stays on screen for the whole Short; the place being played is larger and in the accent color, and a place not reached yet shows only its number.
+// A row of a list floating over the clip as white outlined text: the place being played larger and in the accent color, and a place not reached yet only its number.
+const floatingRow = (
+  font: Font,
+  {
+    current,
+    label,
+    place,
+    x,
+    y,
+  }: { current: number; label: string; place: number; x: number; y: number },
+) => {
+  const active = place === current
+  const text = place >= current ? `${place + 1}. ${label}` : `${place + 1}.`
+  const fitted = fitText(font, text, active ? 58 : 44, FLOAT_WIDTH)
+  return outlined(
+    font,
+    textPath(font, fitted.text, fitted.size, x, y).svg,
+    active ? ACCENT : "#fff",
+  )
+}
+
+// The other countdown: the clip fills the frame and the list floats over its lower left as white outlined text, with no panel behind it, kept out of the middle so it never covers the action. It stays on screen for the whole Short.
 export const floatingOverlay = ({ current, font, labels, title }: TopOverlay) => {
   const top = FLOAT_BOTTOM - labels.length * FLOAT_ROW
   const rows = labels
-    .map((label, index) => {
-      const active = index === current
-      const size = active ? 58 : 44
-      const text = index >= current ? `${index + 1}. ${label}` : `${index + 1}.`
-      const fitted = fitText(font, text, size, FLOAT_WIDTH)
-      const y = top + index * FLOAT_ROW + FLOAT_ROW * 0.72
-      return outlined(
-        font,
-        textPath(font, fitted.text, fitted.size, MARGIN, y).svg,
-        active ? ACCENT : "#fff",
-      )
-    })
+    .map((label, place) =>
+      floatingRow(font, {
+        current,
+        label,
+        place,
+        x: MARGIN,
+        y: top + place * FLOAT_ROW + FLOAT_ROW * 0.72,
+      }),
+    )
     .join("")
   return svg(`${titleBlock(font, title, 84, 400)}${rows}`)
+}
+
+export type RankedOverlay = TopOverlay & {
+  // A few words for the clip being played, drawn where the camera meets the gameplay.
+  caption?: string
+}
+
+const RANKED_TITLE_BOTTOM = 268
+const RANKED_LIST_X = 44
+// The lowest baseline of the list over the seam and the highest under it, so the seam stays clear for the caption.
+const RANKED_ABOVE = RANKED_SEAM - 64
+const RANKED_BELOW = RANKED_SEAM + 112
+const RANKED_ROW_GAP = 160
+// How far the rows over the seam may reach up the camera.
+const RANKED_REACH = 320
+const SEAM_CAPTION_SIZE = 64
+
+// Where the ranked list's rows sit, first place first: the first half over the seam and the rest under it, closer together the more places there are.
+export const rankedRows = (count: number) => {
+  const above = Math.ceil(count / 2)
+  const gap = Math.min(RANKED_ROW_GAP, RANKED_REACH / Math.max(1, above - 1))
+  return Array.from({ length: count }, (_, place) =>
+    place < above
+      ? Math.round(RANKED_ABOVE - (above - 1 - place) * gap)
+      : Math.round(RANKED_BELOW + (place - above) * gap),
+  )
+}
+
+// The countdown on a facecam stack: the title on top with its second line in the accent color, the list down the left edge over the panel, and the caption of the clip being played across the seam in the accent color.
+export const rankedOverlay = ({ caption, current, font, labels, title }: RankedOverlay) => {
+  const rows = rankedRows(labels.length)
+    .map((y, place) =>
+      floatingRow(font, { current, label: labels[place] ?? "", place, x: RANKED_LIST_X, y }),
+    )
+    .join("")
+  const text = caption?.trim().toUpperCase()
+  const seam = text
+    ? centered(
+        font,
+        text,
+        SEAM_CAPTION_SIZE,
+        RANKED_SEAM + (SEAM_CAPTION_SIZE * CAP_HEIGHT) / 2,
+        RANKED_PANEL.width - 48,
+        ACCENT,
+      )
+    : ""
+  return svg(`${titleBlock(font, title, 84, RANKED_TITLE_BOTTOM, ACCENT)}${rows}${seam}`)
 }
 
 export type TitleOverlay = {
@@ -304,12 +373,13 @@ export const versusOverlay = ({ font, names, title }: VersusOverlay) => {
   return svg(`${heading}${seam}${badge}${label}${top}${bottom}`)
 }
 
-// Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list. Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
+// Captions are drawn on a band the width of the frame, at a height that suits each template: under the clip where there is room, otherwise over its lower part, clear of the title and the list (under the list on the ranked stack). Facecams tend to sit in a lower corner, which is why a template with room keeps them off the clip.
 export const CAPTION_HEIGHT = 240
 export const CAPTION_TOP = {
   facecam: 1000,
   float: 780,
   full: 1340,
+  ranked: 1400,
   smart: 1000,
   split: 640,
   story: 1000,
@@ -364,6 +434,7 @@ export const HOOK_TOP = {
   facecam: 330,
   float: 440,
   full: 760,
+  ranked: 310,
   smart: 480,
   split: 290,
   story: 480,

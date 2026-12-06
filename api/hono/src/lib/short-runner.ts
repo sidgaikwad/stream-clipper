@@ -31,7 +31,15 @@ export type ShortPlan = {
     // The lines are fetched when the render starts, since writing them can take Claude a while.
     voiceover: { lines: () => Promise<VoiceoverLines>; voice: VoiceId } | null
   }
-  entries: { endMs?: number; file: string; label: string; startMs?: number }[]
+  // On the ranked stack, each with its caption and its streamer's camera box, when they have them.
+  entries: {
+    caption?: string
+    endMs?: number
+    facecam?: FacecamBox
+    file: string
+    label: string
+    startMs?: number
+  }[]
   facecam?: FacecamBox
   // One-clip templates: how long the Short runs, cold open included.
   lengthMs?: number
@@ -261,7 +269,8 @@ const run = async (job: ShortJob, plan: ShortPlan) => {
         output,
         secondsPerEntry: plan.secondsPerEntry,
         signal: abort.signal,
-        style: job.template === "float" ? "floating" : "below",
+        style:
+          job.template === "float" ? "floating" : job.template === "ranked" ? "stack" : "below",
         title: job.title,
       })
     }

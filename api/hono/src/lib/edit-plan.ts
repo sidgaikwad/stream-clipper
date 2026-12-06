@@ -35,6 +35,11 @@ export const TEMPLATE_GUIDE: Record<ShortTemplate, { max: number; min: number; t
     min: 1,
     text: "one clip played whole with a title above it, good for a rant or a cold open",
   },
+  ranked: {
+    max: MAX_ENTRIES,
+    min: 2,
+    text: `a countdown of 2 to ${MAX_ENTRIES} clips on a facecam stack: each streamer's camera cut out on top and their gameplay under it in a panel, the ranked list down its left edge, for gameplay moments whose reactions sell them; a streamer with no camera marked has their clip fill the panel. Clips are given first place first`,
+  },
   smart: {
     max: 1,
     min: 1,

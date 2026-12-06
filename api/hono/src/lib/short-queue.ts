@@ -16,6 +16,7 @@ import {
   MAX_ENTRIES,
   MAX_LENGTH_SECONDS,
   MIN_LENGTH_SECONDS,
+  savedFacecam,
   SHORT_TEMPLATES,
   shortProblem,
   type ShortAuto,
@@ -58,6 +59,8 @@ export const shortRequestSchema = z.object({
   entries: z
     .array(
       z.object({
+        // ranked only: a few words drawn where the camera meets the gameplay while the clip plays.
+        caption: z.string().trim().max(40).optional(),
         clipId: z.string().min(1).max(64),
         endSeconds: z.number().min(0).max(3600).optional(),
         label: z.string().trim().max(40).optional(),
@@ -121,6 +124,22 @@ export const queueShort = async (
         )
     : []
   const facecam = request.facecam ?? streamer?.facecam ?? undefined
+  // A ranked stack cuts each clip's camera out with the box saved for its streamer.
+  const camBoxes =
+    request.template === "ranked" && rows.length
+      ? await db
+          .select({ facecam: channel.facecam, name: channel.name, platform: channel.platform })
+          .from(channel)
+          .where(
+            and(
+              eq(channel.userId, userId),
+              inArray(
+                channel.name,
+                rows.map((row) => row.channelName),
+              ),
+            ),
+          )
+      : []
   const problem = shortProblem({ ...request, facecam }, await listBackgrounds())
   if (problem) throw new ApiError(400, "VALIDATION_ERROR", problem)
 
@@ -132,7 +151,9 @@ export const queueShort = async (
       throw new ApiError(400, "VALIDATION_ERROR", "One of the clips is not in your library.")
     }
     entries.push({
+      caption: entry.caption ? entry.caption : undefined,
       endMs: entry.endSeconds === undefined ? undefined : entry.endSeconds * 1000,
+      facecam: savedFacecam(camBoxes, row) ?? undefined,
       file,
       label: entry.label ? entry.label : row.channelName.replace(/^@/, ""),
       startMs: entry.startSeconds === undefined ? undefined : entry.startSeconds * 1000,

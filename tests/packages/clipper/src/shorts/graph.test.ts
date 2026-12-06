@@ -11,6 +11,7 @@ import {
   framedArgs,
   gameplayX,
   mixArgs,
+  rankedArgs,
   smartArgs,
   splitArgs,
   versusArgs,
@@ -39,7 +40,7 @@ describe("framedArgs", () => {
     ])
     const graph = args[args.indexOf("-filter_complex") + 1]!
     expect(graph).toContain("[bg][fg]overlay=0:340[framed]")
-    expect(graph).toContain("[framed][1:v]overlay=0:0[v]")
+    expect(graph).toContain("[framed][1:v]overlay=0:0,setparams=")
     expect(args.at(-1)).toBe("out.mp4")
   })
 
@@ -57,6 +58,18 @@ describe("coverArgs", () => {
     expect(graph).toContain(
       "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[cover]",
     )
+  })
+})
+
+describe("segments joined into a countdown or a story", () => {
+  test("are all tagged with the same color, whatever their clips were tagged with", () => {
+    const tag = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[v]"
+    const graphs = [
+      framedArgs({ ...cut, clipY: 340 }),
+      coverArgs(cut),
+      rankedArgs({ ...cut, facecam: null }),
+    ].map((args) => args[args.indexOf("-filter_complex") + 1]!)
+    for (const graph of graphs) expect(graph.endsWith(tag)).toBe(true)
   })
 })
 
@@ -87,6 +100,37 @@ describe("facecamArgs", () => {
     expect(gameplayX(facecam)).toBe("max(0\\,min((iw-1080)/2\\,iw*0.7200-1080))")
     expect(gameplayX({ ...facecam, x: 0.03 })).toBe("min(iw-1080\\,max((iw-1080)/2\\,iw*0.2800))")
     expect(gameplayX({ ...facecam, x: 0.4 })).toBe("(iw-1080)/2")
+    expect(gameplayX(facecam, 864)).toBe("max(0\\,min((iw-864)/2\\,iw*0.7200-864))")
+  })
+})
+
+describe("rankedArgs", () => {
+  const facecam = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+
+  test("seeks into the clip and lays the panel over a blurred copy of it, the overlay on top", () => {
+    const args = rankedArgs({ ...cut, facecam })
+    expect(args.slice(0, 6)).toEqual(["-ss", "24.00", "-t", "8.00", "-i", "clip.mp4"])
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("gblur=sigma=9,scale=1080:1920")
+    expect(graph).toContain("[bg][panel]overlay=108:320[framed]")
+    expect(graph).toContain("[framed][1:v]overlay=0:0,setparams=")
+    expect(args).toContain("0:a")
+  })
+
+  test("cuts the camera out over the gameplay, the gameplay cropped clear of the camera", () => {
+    const args = rankedArgs({ ...cut, facecam })
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("crop=w=iw*0.2500:h=ih*0.3000:x=iw*0.7200:y=ih*0.6500")
+    expect(graph).toContain("crop=864:640[top]")
+    expect(graph).toContain(`crop=w=864:h=840:x=${gameplayX(facecam, 864)}`)
+    expect(graph).toContain("[top][bottom]vstack=inputs=2[panel]")
+  })
+
+  test("fills the whole panel with the clip when no camera was marked", () => {
+    const args = rankedArgs({ ...cut, facecam: null })
+    const graph = args[args.indexOf("-filter_complex") + 1]!
+    expect(graph).toContain("crop=864:1480[panel]")
+    expect(graph).not.toContain("vstack")
   })
 })
 

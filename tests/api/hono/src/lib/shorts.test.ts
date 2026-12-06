@@ -7,6 +7,7 @@ import {
   nextShort,
   restoredShort,
   restoredThumbnails,
+  savedFacecam,
   savedShort,
   shortProblem,
   sortShorts,
@@ -187,6 +188,35 @@ describe("shortProblem with edits", () => {
     )
   })
 
+  test("takes a facecam top list as a countdown with a title, needing no camera box", () => {
+    expect(shortProblem({ entries: entries(3), template: "ranked", title: "Top 3" }, [])).toBeNull()
+    expect(shortProblem({ entries: entries(1), template: "ranked", title: "Top" }, [])).toBe(
+      "A countdown needs at least 2 clips.",
+    )
+    expect(shortProblem({ entries: entries(11), template: "ranked", title: "Top" }, [])).toBe(
+      "A countdown takes at most 10 clips.",
+    )
+    expect(shortProblem({ entries: entries(3), template: "ranked" }, [])).toBe(
+      "Give the Short a title.",
+    )
+    expect(
+      shortProblem(
+        { edits: { cuts: true }, entries: entries(3), template: "ranked", title: "Top 3" },
+        [],
+      ),
+    ).toBe("Fast cuts do not work on a countdown.")
+  })
+
+  test("takes a caption on each clip only on the facecam top list", () => {
+    const captioned = entries(3).map((entry) => ({ ...entry, caption: "Normal day" }))
+    expect(shortProblem({ entries: captioned, template: "ranked", title: "Top 3" }, [])).toBeNull()
+    expect(shortProblem({ entries: captioned, template: "float", title: "Top 3" }, [])).toBe(
+      "A caption on each clip works on the facecam top list.",
+    )
+    const blank = entries(3).map((entry) => ({ ...entry, caption: "  " }))
+    expect(shortProblem({ entries: blank, template: "float", title: "Top 3" }, [])).toBeNull()
+  })
+
   test("keeps fast cuts off a countdown", () => {
     const cuts = { cuts: true }
     expect(
@@ -261,6 +291,24 @@ describe("editNames", () => {
     expect(editNames({ coldOpen: true, cuts: true })).toEqual(["coldOpen", "cuts"])
     expect(editNames({ captions: true, hookText: { text: "" } })).toEqual(["captions", "hookText"])
     expect(editNames({})).toEqual([])
+  })
+})
+
+describe("savedFacecam", () => {
+  const box = { height: 0.3, width: 0.25, x: 0.72, y: 0.65 }
+  const channels = [
+    { facecam: box, name: "xqc", platform: "kick" },
+    { facecam: null, name: "speed", platform: "youtube" },
+  ]
+
+  test("finds the box saved for a clip's streamer by platform and handle", () => {
+    expect(savedFacecam(channels, { channelName: "xqc", platform: "kick" })).toEqual(box)
+  })
+
+  test("is null for a streamer with no box, on another platform, or not tracked", () => {
+    expect(savedFacecam(channels, { channelName: "speed", platform: "youtube" })).toBeNull()
+    expect(savedFacecam(channels, { channelName: "xqc", platform: "twitch" })).toBeNull()
+    expect(savedFacecam(channels, { channelName: "kai", platform: "kick" })).toBeNull()
   })
 })
 
