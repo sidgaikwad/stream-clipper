@@ -1,5 +1,5 @@
-import { DEFAULT_VOICE, VOICES, type VoiceId } from "@packages/clipper"
-import { channel, clip, db } from "@packages/db"
+import { DEFAULT_VOICE, VOICE_LANGUAGES, VOICES, type VoiceId } from "@packages/clipper"
+import { channel, clip, db, STREAM_LANGUAGES } from "@packages/db"
 import { env } from "@packages/env/api-hono"
 import { and, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
@@ -38,6 +38,8 @@ export const shortRequestSchema = z.object({
   background: z.string().trim().max(200).optional(),
   edits: z
     .object({
+      // What the captions and hook text are written in; left out, the Short's own language (its first clip's streamer's, or what was heard).
+      captionLanguage: z.enum(STREAM_LANGUAGES).optional(),
       captions: z.boolean().default(false),
       coldOpen: z.boolean().default(false),
       cuts: z.boolean().default(false),
@@ -52,6 +54,8 @@ export const shortRequestSchema = z.object({
             .array(lineSchema)
             .max(MAX_ENTRIES - 1)
             .default([]),
+          // What the voice speaks: English, or a language Kokoro speaks (hi-Latn is Hinglish, read by a Hindi voice); left out, the Short's own when the voice speaks it.
+          language: z.enum(VOICE_LANGUAGES).optional(),
           voice: z.enum(VOICE_IDS).default(DEFAULT_VOICE),
         })
         .optional(),
@@ -193,12 +197,14 @@ export const queueShort = async (
   const hookText = request.edits?.hookText
   const voiceover = request.edits?.voiceover
   // The streamer's pick, or on auto what their clips were heard in, so a Hindi creator's voice and captions come out as Hinglish.
-  const language = shortLanguage(await copyClips(userId, clipIds))
+  const language = shortLanguage(await copyClips(userId, clipIds)) ?? undefined
+  const captionLanguage = request.edits?.captionLanguage ?? language
+  const voiceLanguage = voiceover?.language ?? language
   enqueueShort(job, {
     background: request.background,
     edits: request.edits && {
+      captionLanguage,
       captions: request.edits.captions,
-      language: language ?? undefined,
       coldOpen: request.edits.coldOpen,
       cuts: request.edits.cuts,
       hookText: hookText
@@ -206,15 +212,18 @@ export const queueShort = async (
             text: async () =>
               hookText.text
                 ? hookText.text
-                : (await writeHookText(userId, clipIds, title, request.template)).text,
+                : (await writeHookText(userId, clipIds, title, request.template, captionLanguage))
+                    .text,
           }
         : null,
+      language,
       voiceover: voiceover
         ? {
+            language: voiceLanguage,
             lines: async () =>
               voiceover.intro || voiceover.outro || voiceover.places.some(Boolean)
                 ? voiceover
-                : writeVoiceover(userId, clipIds, title, request.template),
+                : writeVoiceover(userId, clipIds, title, request.template, voiceLanguage),
             voice: voiceover.voice,
           }
         : null,

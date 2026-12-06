@@ -90,7 +90,7 @@ const plainWords = (text: string) =>
   text
     .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ")
     .replace(/https?:\/\/\S+|#\S+|@/g, " ")
-    .replace(/[^\p{L}\p{N}\s.,!?'’-]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s.,!?'’-]/gu, " ")
     .split(/\s+/)
     .map((word) => word.replace(/^['’]+|['’]+$/g, ""))
     .filter((word) => /[\p{L}\p{N}]/u.test(word))

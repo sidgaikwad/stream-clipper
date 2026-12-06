@@ -134,7 +134,7 @@ const STOCK_TEXT = ["NO WAY", "WAIT FOR IT", "CHAT LOST IT"]
 export const basicTexts = (title: string) => {
   const words = title
     .replace(/#\S+/g, " ")
-    .replace(/[^\p{L}\p{N}'?! ]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}'?! ]/gu, " ")
     .split(/\s+/)
     .filter(Boolean)
   const own = words.length >= 1 && words.length <= 4 ? [words.join(" ").toUpperCase()] : []

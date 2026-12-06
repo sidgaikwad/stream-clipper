@@ -7,7 +7,7 @@ import {
   hookTextPrompt,
   hookTextSchema,
 } from "@/lib/hook-text"
-import { copyClips, whyNoAi } from "@/lib/short-copy"
+import { copyClips, inLanguage, whyNoAi } from "@/lib/short-copy"
 import { listViral } from "@/lib/viral-runner"
 
 export type WrittenHookText = {
@@ -22,8 +22,10 @@ export const writeHookText = async (
   clipIds: string[],
   title: string,
   template: string,
+  // Written in this rather than the clips' own language, when it was picked for what is on screen.
+  language?: string,
 ): Promise<WrittenHookText> => {
-  const clips = await copyClips(userId, clipIds)
+  const clips = inLanguage(await copyClips(userId, clipIds), language)
   try {
     const examples = hookExamples(await listViral(userId).catch(() => []))
     const answer = await askClaude<{ text: string }>(

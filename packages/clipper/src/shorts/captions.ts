@@ -119,7 +119,7 @@ export type GroupOptions = {
 
 export const defaultGroupOptions: GroupOptions = { maxGapMs: 700, maxLetters: 20, maxWords: 3 }
 
-const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "")
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}']/gu, "")
 
 // How many letters must change to turn one word into the other.
 const distance = (a: string, b: string) => {
@@ -154,8 +154,8 @@ export const respell = (words: Word[], lines: { endMs: number; startMs: number; 
     const match = known.find((candidate) => distance(candidate, heard) <= 1)
     if (!match) return word
     const original = line.text.split(/\s+/).find((item) => bare(item) === match)!
-    const spelled = original.replace(/[^\p{L}\p{N}']/gu, "")
-    return { ...word, text: word.text.replace(/[\p{L}\p{N}']+/u, spelled) }
+    const spelled = original.replace(/[^\p{L}\p{M}\p{N}']/gu, "")
+    return { ...word, text: word.text.replace(/[\p{L}\p{M}\p{N}']+/u, spelled) }
   })
 
 // Words gathered into short captions, broken at a pause, at the end of a sentence, or when one fills up.

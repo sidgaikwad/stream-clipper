@@ -154,7 +154,7 @@ const MAX_WORDS = 4
 // The words as they can be printed: letters, numbers and a little punctuation, at most four words.
 export const cleanText = (text: string) =>
   text
-    .replace(/[^\p{L}\p{N}'?!. ]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}'?!. ]/gu, " ")
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, MAX_WORDS)

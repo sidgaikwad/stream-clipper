@@ -23,6 +23,8 @@ import type { VoiceoverLines } from "@/lib/voiceover"
 export type ShortPlan = {
   background?: string
   edits?: {
+    // What the captions are written in, when it is not the Short's language.
+    captionLanguage?: string
     captions: boolean
     coldOpen: boolean
     cuts: boolean
@@ -31,7 +33,12 @@ export type ShortPlan = {
     // What the Short is written in, from its first clip's streamer; left out, the engine finds it from the speech.
     language?: string
     // The lines are fetched when the render starts, since writing them can take Claude a while.
-    voiceover: { lines: () => Promise<VoiceoverLines>; voice: VoiceId } | null
+    voiceover: {
+      // What the voice speaks, when it is not the Short's language.
+      language?: string
+      lines: () => Promise<VoiceoverLines>
+      voice: VoiceId
+    } | null
   }
   // On the ranked stack, each with its caption and its streamer's camera box, when they have them.
   entries: {
@@ -138,7 +145,7 @@ const finish = (job: ShortJob, status: "canceled" | "done" | "failed", error: st
 // The edits for the engine, with the hook text and the voiceover's lines written now if they were left to be.
 const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | undefined> => {
   if (!plan.edits) return undefined
-  const { captions, coldOpen, cuts, hookText, language, voiceover } = plan.edits
+  const { captionLanguage, captions, coldOpen, cuts, hookText, language, voiceover } = plan.edits
   let hook = ""
   if (hookText) {
     job.progress = "Writing the hook"
@@ -150,6 +157,7 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
     lines = await voiceover.lines()
   }
   return {
+    captionLanguage,
     captions,
     coldOpen,
     cuts,
@@ -160,6 +168,7 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
       voiceover && lines && (lines.intro || lines.outro || lines.places.some(Boolean))
         ? {
             intro: lines.intro,
+            language: voiceover.language,
             outro: lines.outro,
             places: lines.places,
             voice: voiceover.voice,
