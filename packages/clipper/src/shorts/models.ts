@@ -22,11 +22,12 @@ export const MODELS = {
     sha256: "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
     url: "https://huggingface.co/fastrtc/kokoro-onnx/resolve/main/voices-v1.0.bin",
   },
+  // The multilingual base model, so Hindi, Arabic and the rest are heard as they are said rather than forced into English.
   whisper: {
-    bytes: 147_964_211,
-    file: "ggml-base.en.bin",
-    sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+    bytes: 147_951_465,
+    file: "ggml-base.bin",
+    sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
   },
   // YuNet, OpenCV's face detector (MIT), for the crop that follows the streamer's face.
   yunet: {

@@ -9,8 +9,11 @@ import {
   groupWords,
   imageList,
   respell,
-  transcribe,
+  romanizes,
+  romanizeWords,
+  transcribeSpeech,
   type Word,
+  whisperLanguage,
 } from "@/shorts/captions"
 import { coldOpenLengthMs, planColdOpen } from "@/shorts/cold-open"
 import {
@@ -72,6 +75,8 @@ export type Edits = {
   cuts?: boolean
   // Big text over the first seconds, a few words that make a scroller stay.
   hookText?: string
+  // What the Short is written in, a BCP 47 code (hi-Latn is Hinglish); captions are heard in its spoken language and, for Hinglish, spelled in Roman letters. Left out, the spoken language is found, and Hindi is spelled as Hinglish.
+  language?: string
   // Where the voice and caption models are kept; they are downloaded there the first time.
   modelsDir?: string
   // Narration read by an AI voice, with the clip's own sound ducked under it: a hook over the start, on a countdown or a story a line as each clip starts, on a versus a line for each side, and, optionally, a line to close on.
@@ -614,7 +619,18 @@ const finish = async ({
   let captions: string | undefined
   if (edits.captions) {
     log?.("Writing captions")
-    const words = await transcribe({ audio: audio ?? input, log, modelsDir, signal, work })
+    const heard = await transcribeSpeech({
+      audio: audio ?? input,
+      hinglish: romanizes(edits.language, "hi"),
+      language: whisperLanguage(edits.language),
+      log,
+      modelsDir,
+      signal,
+      work,
+    })
+    const words = romanizes(edits.language, heard.language)
+      ? await romanizeWords(heard.words, signal)
+      : heard.words
     captions = await captionTrack(respell(words, spoken), durationMs, work)
   }
   const hookText = edits.hookText?.trim()

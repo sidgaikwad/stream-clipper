@@ -8,15 +8,29 @@ export const TRANSCRIPT_FILE = "transcript.json"
 // What is kept on disk: Whisper's words, times in milliseconds from the start of the clip. An empty list is a clip with no speech, kept so it is not transcribed again.
 export type SavedTranscript = {
   createdAt: string
+  // The language Whisper heard, as its two-letter code; null when it did not say, or for a file written before it was kept.
+  language: string | null
   words: Word[]
 }
 
 export const transcriptPath = (video: string) => join(dirname(video), TRANSCRIPT_FILE)
 
-export const savedTranscript = (words: Word[], now = new Date()): SavedTranscript => ({
+export const savedTranscript = (
+  words: Word[],
+  language: string | null = null,
+  now = new Date(),
+): SavedTranscript => ({
   createdAt: now.toISOString(),
+  language,
   words: words.map(({ endMs, startMs, text }) => ({ endMs, startMs, text })),
 })
+
+// The language a saved transcript was heard in, or null for none or a file written before it was kept.
+export const restoredLanguage = (value: unknown): string | null => {
+  if (typeof value !== "object" || value === null) return null
+  const language = (value as Partial<SavedTranscript>).language
+  return typeof language === "string" && /^[a-z]{2,3}$/.test(language) ? language : null
+}
 
 const isWord = (value: unknown): value is Word => {
   if (typeof value !== "object" || value === null) return false

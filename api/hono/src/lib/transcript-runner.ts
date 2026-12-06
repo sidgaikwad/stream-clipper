@@ -68,9 +68,13 @@ const transcribeOne = async (fileKey: string, signal: AbortSignal) => {
   if (await Bun.file(transcriptPath(video)).exists()) return
   const work = await mkdtemp(join(tmpdir(), "clip-transcript-"))
   try {
-    const { transcribe } = await loadEngine()
-    const words = await transcribe({ audio: video, modelsDir: modelsDir(), signal, work })
-    await Bun.write(transcriptPath(video), `${JSON.stringify(savedTranscript(words), null, 2)}\n`)
+    const { transcribeSpeech } = await loadEngine()
+    // Hindi comes out as Whisper's English, which reads more clearly to Claude than its rough Hinglish; the language heard is kept so what is written can still be Hinglish.
+    const heard = await transcribeSpeech({ audio: video, modelsDir: modelsDir(), signal, work })
+    await Bun.write(
+      transcriptPath(video),
+      `${JSON.stringify(savedTranscript(heard.words, heard.language), null, 2)}\n`,
+    )
   } finally {
     await rm(work, { force: true, recursive: true })
   }

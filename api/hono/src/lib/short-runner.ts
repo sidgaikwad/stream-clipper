@@ -28,6 +28,8 @@ export type ShortPlan = {
     cuts: boolean
     // Written when the render starts when it was left empty, like the voiceover.
     hookText: { text: () => Promise<string> } | null
+    // What the Short is written in, from its first clip's streamer; left out, the engine finds it from the speech.
+    language?: string
     // The lines are fetched when the render starts, since writing them can take Claude a while.
     voiceover: { lines: () => Promise<VoiceoverLines>; voice: VoiceId } | null
   }
@@ -136,7 +138,7 @@ const finish = (job: ShortJob, status: "canceled" | "done" | "failed", error: st
 // The edits for the engine, with the hook text and the voiceover's lines written now if they were left to be.
 const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | undefined> => {
   if (!plan.edits) return undefined
-  const { captions, coldOpen, cuts, hookText, voiceover } = plan.edits
+  const { captions, coldOpen, cuts, hookText, language, voiceover } = plan.edits
   let hook = ""
   if (hookText) {
     job.progress = "Writing the hook"
@@ -152,6 +154,7 @@ const engineEdits = async (job: ShortJob, plan: ShortPlan): Promise<Edits | unde
     coldOpen,
     cuts,
     hookText: hook ? hook : undefined,
+    language,
     modelsDir: modelsDir(),
     voiceover:
       voiceover && lines && (lines.intro || lines.outro || lines.places.some(Boolean))
