@@ -33,3 +33,25 @@ export const languageRule = (language: string | null | undefined, what = "every 
   !language || language === "en" || !LANGUAGE_NAMES[language]
     ? ""
     : `Write ${what} in ${LANGUAGE_NAMES[language]}: it is the language this streamer and their viewers speak.`
+
+// The languages the voice can speak besides English, each with Kokoro's code and a female and a male voice. Hinglish is spoken as Hindi, from Devanagari, since Kokoro reads Roman Hindi as broken English. Japanese is left out: Kokoro reads kanji as the names of languages.
+export const SPOKEN: Record<string, { female: string; lang: string; male: string }> = {
+  es: { female: "ef_dora", lang: "es", male: "em_alex" },
+  fr: { female: "ff_siwis", lang: "fr-fr", male: "ff_siwis" },
+  hi: { female: "hf_alpha", lang: "hi", male: "hm_omega" },
+  "hi-Latn": { female: "hf_alpha", lang: "hi", male: "hm_omega" },
+  it: { female: "if_sara", lang: "it", male: "im_nicola" },
+  pt: { female: "pf_dora", lang: "pt-br", male: "pm_alex" },
+}
+
+// The language voice lines are written in: the one asked for when the voice can speak it, otherwise English.
+export const spokenLanguage = (language: string | null | undefined) =>
+  language && SPOKEN[language] ? language : "en"
+
+// The voice and Kokoro language a line is read with: for a language the voice speaks, its voice of the same kind (female or male) as the English one picked; otherwise the English voice picked, British for a British voice.
+export const voiceFor = (language: string | null | undefined, voice: string) => {
+  const spoken = language ? SPOKEN[language] : undefined
+  const male = voice[1] === "m"
+  if (spoken) return { lang: spoken.lang, voice: male ? spoken.male : spoken.female }
+  return { lang: voice.startsWith("b") ? "en-gb" : "en-us", voice }
+}

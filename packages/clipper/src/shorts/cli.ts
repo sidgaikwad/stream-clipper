@@ -31,6 +31,7 @@ const { positionals, values } = parseArgs({
     facecam: { type: "string" },
     hook: { type: "string" },
     labels: { type: "string" },
+    language: { type: "string" },
     models: { type: "string" },
     out: { type: "string" },
     outro: { type: "string" },
@@ -106,6 +107,10 @@ Edits (each is off unless given):
   --voice <id>          the voice: ${VOICES.map((voice) => voice.id).join(", ")} (default: ${DEFAULT_VOICE})
   --hook <text>         big text over the first two seconds, a few words that make a scroller stay
   --captions            burn in word-by-word captions of what is heard (Whisper, run locally)
+  --language <code>     what the Short is in: hi-Latn (Hinglish), es, fr, de and so on; captions are
+                        heard in it (Hindi spelled as Hinglish), and the voice speaks it when it can
+                        (Hinglish, Hindi, Spanish, French, Italian, Portuguese); left out, the spoken
+                        language is found and the voice is English
   --models <dir>        where the voice, caption and face models are kept, downloaded once
                         (default: ./models)`
 
@@ -175,6 +180,7 @@ const edits: Edits = {
   coldOpen: values["cold-open"],
   cuts: values.cuts,
   hookText: values.hook,
+  language: values.language,
   modelsDir: resolve(cwd, values.models ?? "models"),
   voiceover:
     values.voiceover || values.outro || values.place?.length

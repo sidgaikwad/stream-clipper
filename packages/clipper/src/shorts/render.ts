@@ -2,12 +2,14 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
+import { voiceFor } from "@/languages"
 import { measureLoudness, type LoudnessSample } from "@/loudness"
 import type { ClipMeta } from "@/output"
 import {
   captionStates,
   groupWords,
   imageList,
+  latinWords,
   respell,
   romanizes,
   romanizeWords,
@@ -63,7 +65,7 @@ import {
 } from "@/shorts/layout"
 import { run } from "@/shorts/run"
 import { loadFont } from "@/shorts/text"
-import { speak, type VoiceId } from "@/shorts/voice"
+import { DEFAULT_VOICE, devanagari, speak, type VoiceId } from "@/shorts/voice"
 
 // What makes a Short more than a template: each is off unless asked for.
 export type Edits = {
@@ -487,13 +489,15 @@ const speakLine = async (
 ) => {
   const line = text?.trim()
   if (!line) return null
+  const { lang, voice } = voiceFor(edits.language, edits.voiceover?.voice ?? DEFAULT_VOICE)
   const file = await speak({
+    lang,
     log,
     modelsDir,
     output: join(work, `${name}.wav`),
     signal,
-    text: line,
-    voice: edits.voiceover?.voice,
+    text: edits.language === "hi-Latn" ? await devanagari(line, signal) : line,
+    voice,
   })
   return { file, lengthMs: await probeDurationMs(file) }
 }
@@ -629,7 +633,7 @@ const finish = async ({
       work,
     })
     const words = romanizes(edits.language, heard.language)
-      ? await romanizeWords(heard.words, signal)
+      ? latinWords(await romanizeWords(heard.words, signal))
       : heard.words
     captions = await captionTrack(respell(words, spoken), durationMs, work)
   }

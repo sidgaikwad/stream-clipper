@@ -52,11 +52,10 @@ const romanizeSchema = {
   type: "object",
 }
 
-// Words written in another script, spelled in Roman letters the way Indian viewers type Hinglish, one for one; English and Roman words are left as they are. Without Claude, or when its answer does not line up word for word, the words are kept as heard.
-export const romanizeWords = async (words: Word[], signal?: AbortSignal): Promise<Word[]> => {
-  const indexes = words.flatMap((word, index) => (NOT_LATIN.test(word.text) ? [index] : []))
-  if (!indexes.length) return words
-  const heard = indexes.map((index) => words[index]!.text)
+// How many words go to Claude at once: a whole clip's worth came back with a word missing or extra too often to line up.
+const ROMANIZE_BATCH = 40
+
+const romanizeBatch = async (heard: string[], signal?: AbortSignal) => {
   try {
     const answer = await askClaude<{ words: string[] }>(
       [
@@ -68,17 +67,34 @@ export const romanizeWords = async (words: Word[], signal?: AbortSignal): Promis
       romanizeSchema,
       { signal, thinking: false },
     )
-    if (!Array.isArray(answer.words) || answer.words.length !== heard.length) return words
-    const spelled = words.slice()
-    for (const [position, index] of indexes.entries()) {
-      const text = String(answer.words[position] ?? "").trim()
-      if (text && !NOT_LATIN.test(text)) spelled[index] = { ...words[index]!, text }
-    }
-    return spelled
+    return Array.isArray(answer.words) && answer.words.length === heard.length ? answer.words : null
   } catch {
-    return words
+    return null
   }
 }
+
+// Words written in another script, spelled in Roman letters the way Indian viewers type Hinglish, one for one, a batch at a time; English and Roman words are left as they are. A batch Claude cannot spell, or whose answer does not line up word for word, keeps its words as heard.
+export const romanizeWords = async (words: Word[], signal?: AbortSignal): Promise<Word[]> => {
+  const indexes = words.flatMap((word, index) => (NOT_LATIN.test(word.text) ? [index] : []))
+  if (!indexes.length) return words
+  const spelled = words.slice()
+  for (let from = 0; from < indexes.length; from += ROMANIZE_BATCH) {
+    const batch = indexes.slice(from, from + ROMANIZE_BATCH)
+    const answer = await romanizeBatch(
+      batch.map((index) => words[index]!.text),
+      signal,
+    )
+    if (!answer) continue
+    for (const [position, index] of batch.entries()) {
+      const text = String(answer[position] ?? "").trim()
+      if (text && !NOT_LATIN.test(text)) spelled[index] = { ...words[index]!, text }
+    }
+  }
+  return spelled
+}
+
+// The words a Roman-letter caption can show: one still in another script is left out rather than drawn as boxes.
+export const latinWords = (words: Word[]) => words.filter((word) => !NOT_LATIN.test(word.text))
 
 // Sound effects and music Whisper writes in brackets or between asterisks, and its own markers such as [BLANK_AUDIO], are not speech.
 const NOT_SPEECH = /^[[(*♪]|[\])*♪]$/

@@ -9,8 +9,8 @@ import { ApiError } from "@/lib/error"
 import { facecamSchema } from "@/lib/facecam"
 import { MAX_HOOK_CHARS } from "@/lib/hook-text"
 import { writeHookText } from "@/lib/hook-writer"
-import { streamerLanguage } from "@/lib/languages"
-import { writeVoiceover } from "@/lib/short-copy"
+import { shortLanguage } from "@/lib/languages"
+import { copyClips, writeVoiceover } from "@/lib/short-copy"
 import { enqueueShort, listBackgrounds, shortsAvailable } from "@/lib/short-runner"
 import {
   editNames,
@@ -192,8 +192,8 @@ export const queueShort = async (
   }
   const hookText = request.edits?.hookText
   const voiceover = request.edits?.voiceover
-  const firstRow = byId.get(request.entries[0]?.clipId ?? "")
-  const language = firstRow ? await streamerLanguage(userId, firstRow) : null
+  // The streamer's pick, or on auto what their clips were heard in, so a Hindi creator's voice and captions come out as Hinglish.
+  const language = shortLanguage(await copyClips(userId, clipIds))
   enqueueShort(job, {
     background: request.background,
     edits: request.edits && {

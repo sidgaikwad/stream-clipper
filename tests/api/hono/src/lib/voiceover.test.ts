@@ -201,6 +201,18 @@ describe("versus voiceover", () => {
 })
 
 describe("voiceoverPrompt", () => {
+  test("asks for the lines in Hinglish first and last, and in English for a language the voice cannot speak", () => {
+    const hinglish = voiceoverPrompt("Bhai", "full", [
+      clip("TotalGaming093", { language: "hi-Latn" }),
+    ])
+    expect(hinglish.startsWith("Write every line in Hinglish")).toBe(true)
+    expect(hinglish.trimEnd().split("\n").at(-1)).toStartWith("Write every line in Hinglish")
+    expect(hinglish).not.toContain("casual spoken English")
+    const arabic = voiceoverPrompt("Yalla", "full", [clip("someone", { language: "ar" })])
+    expect(arabic).not.toContain("Write every line in")
+    expect(arabic).toContain("casual spoken English")
+  })
+
   test("gives Claude the clips' notes and chat and asks for two short lines", () => {
     const prompt = voiceoverPrompt("He did not see that coming", "full", [
       clip("xqc", { chat: ["OMEGALUL (x12)"], reviewReason: "He fell off his chair" }),
