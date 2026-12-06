@@ -89,7 +89,8 @@ describe("LANGUAGE_CHOICES", () => {
   test("offers auto first, then every language it names, by name", () => {
     expect(LANGUAGE_CHOICES[0]).toEqual(["", "Language: auto"])
     const rest = LANGUAGE_CHOICES.slice(1)
-    expect(rest.map(([code]) => code).toSorted()).toEqual(Object.keys(LANGUAGE_LABELS).toSorted())
+    const codes: string[] = rest.map(([code]) => code)
+    expect(codes.toSorted()).toEqual(Object.keys(LANGUAGE_LABELS).toSorted())
     const names = rest.map(([, name]) => name)
     expect(names).toEqual(names.toSorted((a, b) => a.localeCompare(b)))
     expect(LANGUAGE_LABELS["hi-Latn"]).toBe("Hinglish")
