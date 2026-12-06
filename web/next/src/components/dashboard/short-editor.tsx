@@ -375,8 +375,9 @@ function StartNote({ start }: { start: Start }) {
             </>
           ) : (
             <p>
-              Break it down on Viral clips first, and Edit in Shorts starts the title, hook text,
-              voiceover and captions from its breakdown.
+              It starts with the clip&apos;s own title, so it renders as it is. Break it down on
+              Viral clips first, and Edit in Shorts starts the title, hook text, voiceover and
+              captions from its breakdown.
             </p>
           )}
         </AlertDescription>

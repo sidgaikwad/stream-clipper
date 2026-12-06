@@ -105,7 +105,7 @@ describe("clipDraft", () => {
     reviewTitle: "she was right all along",
   }
 
-  test("plays the one clip whole and leaves the title and every edit to the person", () => {
+  test("plays the one clip whole under its own title and leaves every edit to the person", () => {
     expect(clipDraft(clip)).toEqual({
       captions: false,
       cuts: false,
@@ -115,9 +115,21 @@ describe("clipDraft", () => {
       outro: "",
       places: [],
       template: "full",
-      title: "",
+      title: "she was right all along",
       voiceover: false,
     })
+  })
+
+  test("starts a clip not broken down from its own title, so it can render as it is", () => {
+    expect(
+      clipDraft({
+        ...clip,
+        reviewTitle: "EASY 999 IQ MOMENT | GARENA FREE FIRE #shorts #youtubeshorts",
+      }).title,
+    ).toBe("EASY 999 IQ MOMENT | GARENA FREE FIRE")
+    expect(clipDraft({ ...clip, reviewTitle: "#shorts #fyp" }).title).toBe("Clip from Valkyrae")
+    expect(clipDraft({ ...clip, reviewTitle: null }).title).toBe("Clip from Valkyrae")
+    expect(clipDraft({ ...clip, reviewTitle: "y".repeat(100) }).title).toHaveLength(80)
   })
 
   test("starts from the title it was opened with, cut to what the API takes", () => {
@@ -125,7 +137,7 @@ describe("clipDraft", () => {
       "[Streamer] can't believe [what happened]",
     )
     expect(clipDraft(clip, { title: "x".repeat(100) }).title).toHaveLength(80)
-    expect(clipDraft(clip, { title: "   " }).title).toBe("")
+    expect(clipDraft(clip, { title: "   " }).title).toBe("she was right all along")
   })
 
   test("starts hook text from the spoken line its breakdown's hook quotes, and only that", () => {

@@ -2,7 +2,7 @@ import type { InferResponseType } from "hono/client"
 
 import type { apiClient } from "@/lib/api/client"
 import { formatDuration } from "@/lib/clips"
-import { MAX_TITLE, suggestedTitle, templateOf, type ShortTemplateId } from "@/lib/shorts"
+import { MAX_TITLE, templateOf, type ShortTemplateId } from "@/lib/shorts"
 import { relativeTime } from "@/lib/time"
 import { spokenHook, voiceLine } from "@/lib/viral"
 
@@ -125,7 +125,20 @@ export function draftFrom(suggestion: EditSuggestion): ShortDraft {
   }
 }
 
-// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or none, hook text when the breakdown's hook quotes a line that fits, a voiceover from its setup over the start and its payoff to close on as far as they fit, captions when the breakdown heard speech, and every other edit left for the person to make their own.
+// A clip's own title, made a Short's starting one: hashtags dropped, so a viral clip's "#shorts #fyp" never lands on screen, and cut to what the API takes.
+export function ownTitle(clip: Pick<DraftClip, "channelName" | "reviewTitle">): string {
+  const tidy = (text: string) =>
+    text
+      .replace(/#[\p{L}\p{N}_]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .replace(/[\s|,;:/-]+$/, "")
+      .trim()
+      .slice(0, MAX_TITLE)
+      .trimEnd()
+  return tidy(clip.reviewTitle ?? "") || tidy(`Clip from ${clip.channelName.replace(/^@/, "")}`)
+}
+
+// What the editor starts with when one clip is opened in it, as Edit in Shorts on Viral clips does: that clip played whole, the title it was opened with (a viral breakdown's title idea) or else the clip's own, so it can render straight away, hook text when the breakdown's hook quotes a line that fits, a voiceover from its setup over the start and its payoff to close on as far as they fit, captions when the breakdown heard speech, and every other edit left for the person to make their own.
 export function clipDraft(
   clip: DraftClip,
   { captions = false, hook = "", payoff = "", setup = "", title = "" }: ClipStart = {},
@@ -142,7 +155,7 @@ export function clipDraft(
     outro,
     places: [],
     template,
-    title: title.trim() ? title.trim().slice(0, MAX_TITLE) : suggestedTitle(template, 1),
+    title: title.trim() ? title.trim().slice(0, MAX_TITLE) : ownTitle(clip),
     voiceover: Boolean(intro || outro),
   }
 }
