@@ -1,3 +1,7 @@
+import type { InferResponseType } from "hono/client"
+
+import type { apiClient } from "@/lib/api/client"
+
 export type RecordingStatus = "live" | "offline" | "paused" | "unavailable"
 
 // The short word on the badge and the sentence under the name, so a status never reads differently in two places.
@@ -53,3 +57,33 @@ export function untrackedSuggestions(tracked: Suggestion[]): Suggestion[] {
   const seen = new Set(tracked.map(key))
   return SUGGESTED_STREAMERS.filter((suggestion) => !seen.has(key(suggestion)))
 }
+
+export type StreamLanguage = NonNullable<
+  InferResponseType<typeof apiClient.v1.channels.$get, 200>["data"]["channels"][number]["language"]
+>
+
+// How each language a streamer's Shorts can be written in is named in the picker, A to Z by code; Hinglish is Hindi and English mixed in Roman letters.
+export const LANGUAGE_LABELS: Record<StreamLanguage, string> = {
+  ar: "Arabic",
+  de: "German",
+  en: "English",
+  es: "Spanish",
+  fr: "French",
+  hi: "Hindi",
+  "hi-Latn": "Hinglish",
+  id: "Indonesian",
+  it: "Italian",
+  ja: "Japanese",
+  ko: "Korean",
+  pt: "Portuguese",
+  ru: "Russian",
+  tr: "Turkish",
+}
+
+// The picker's choices, by name, with finding it from what they say first.
+export const LANGUAGE_CHOICES: [StreamLanguage | "", string][] = [
+  ["", "Language: auto"],
+  ...(Object.entries(LANGUAGE_LABELS) as [StreamLanguage, string][])
+    .toSorted(([, a], [, b]) => a.localeCompare(b))
+    .map(([code, name]): [StreamLanguage, string] => [code, name]),
+]

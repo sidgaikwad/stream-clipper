@@ -64,6 +64,13 @@
       "when": 1796453755875,
       "tag": "0008_channel_facecam",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796558211952,
+      "tag": "0009_channel_language",
+      "breakpoints": true
     }
   ]
 }
