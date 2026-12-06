@@ -54,6 +54,9 @@ export const clipEditorHref = (clipId: string, start: ClipStart = {}) => {
 export const startLabel = (startSeconds: number | null) =>
   startSeconds === null ? "Auto" : formatDuration(startSeconds * 1000)
 
+// The clips cut since a plan was made, as the line over a new one says it.
+export const newClipsLabel = (count: number) => `${count} new ${count === 1 ? "clip" : "clips"}`
+
 // What the plan was made from and by whom, in one line under the header.
 export function planSummary(plan: EditPlan, now: Date): string {
   const clips = `${plan.clipCount} ${plan.clipCount === 1 ? "clip" : "clips"}`

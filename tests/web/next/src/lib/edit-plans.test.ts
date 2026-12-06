@@ -6,6 +6,7 @@ import {
   draftFrom,
   editorHref,
   KIND_LABELS,
+  newClipsLabel,
   planSummary,
   startLabel,
   type EditPlan,
@@ -49,6 +50,7 @@ const plan = (extra: Partial<EditPlan> = {}): EditPlan => ({
   suggestions: [suggestion()],
   clipCount: 7,
   createdAt: "2026-12-05T10:00:00.000Z",
+  newClips: 0,
   reason: null,
   source: "ai",
   transcribed: 7,
@@ -167,6 +169,13 @@ describe("startLabel", () => {
 describe("KIND_LABELS", () => {
   test("names every kind", () => {
     expect(Object.keys(KIND_LABELS).sort()).toEqual(["coldOpen", "countdown", "crossover", "story"])
+  })
+})
+
+describe("newClipsLabel", () => {
+  test("counts new clips in words", () => {
+    expect(newClipsLabel(1)).toBe("1 new clip")
+    expect(newClipsLabel(4)).toBe("4 new clips")
   })
 })
 

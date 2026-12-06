@@ -7,6 +7,7 @@ import {
   MAX_HOOK_WORDS,
   MAX_SUGGESTIONS,
   MIN_SUGGESTIONS,
+  newClipCount,
   planPrompt,
   planSchema,
   restoredPlan,
@@ -34,6 +35,7 @@ const clip = (id: string, extra: Partial<PlanClip> = {}): PlanClip => ({
   reviewReason: null,
   reviewScore: null,
   reviewTitle: null,
+  signal: "chat",
   stream: { key: `live:${id}`, label: "pixelpete live, 2026-12-05" },
   transcript: "",
   ...extra,
@@ -118,6 +120,25 @@ describe("planPrompt", () => {
     expect(prompt).toContain("Chat: KEKW (x3)")
     expect(prompt).toContain("c2: pixelpete")
     expect(prompt).toContain("Said: (no transcript)")
+  })
+
+  test("says why a clip has no chat, and asks for suggestions last so words alone are enough", () => {
+    const prompt = planPrompt(
+      [
+        clip("a", { signal: "audio", transcript: "[0:00] I could buy a house" }),
+        clip("b", { signal: "viral" }),
+        clip("c"),
+      ],
+      [],
+      ["full"],
+    )
+    expect(prompt).toContain("Chat: none saved, it was cut where the stream got loud.")
+    expect(prompt).toContain("Chat: none, it is a clip that went viral on its own.")
+    expect(prompt).toContain("Chat: (none)")
+    expect(prompt).toContain("that is enough to plan from")
+    expect(prompt.trimEnd()).toEndWith(
+      `Give ${MIN_SUGGESTIONS} to ${MAX_SUGGESTIONS} suggestions now.`,
+    )
   })
 
   test("lists only the templates offered, and viral stories when there are some", () => {
@@ -441,6 +462,19 @@ describe("basicPlan", () => {
     expect(crossover.clips.map((entry) => entry.channelName)).toEqual(["pixelpete", "novaqueen"])
   })
 
+  test("a library of unrated clips still gets enough to choose from", () => {
+    const unrated = Array.from({ length: 12 }, (_, index) =>
+      clip(`u${index}`, {
+        at: T0 + index * HOUR,
+        signal: "audio",
+        stream: { key: `s${index}`, label: "x" },
+      }),
+    )
+    const plan = basicPlan(unrated, { backgrounds: false })
+    expect(plan.length).toBe(MIN_SUGGESTIONS)
+    expect(new Set(plan.map((item) => item.id)).size).toBe(MIN_SUGGESTIONS)
+  })
+
   test("a lone clip still gets a cold open", () => {
     const plan = basicPlan([clip("solo", { reviewTitle: "He did it" })], { backgrounds: false })
     expect(plan).toHaveLength(1)
@@ -478,6 +512,7 @@ describe("restoredPlan and withClips", () => {
     }),
     clipCount: 2,
     createdAt: "2026-12-05T10:00:00.000Z",
+    read: ["a", "b"],
     reason: null,
     source: "basic",
     transcribed: 1,
@@ -494,11 +529,29 @@ describe("restoredPlan and withClips", () => {
     expect(restoredPlan(old)!.suggestions).toEqual([])
   })
 
+  test("a plan saved before it kept what it read reads back with nothing read", () => {
+    const { read: _read, ...saved } = plan
+    expect(restoredPlan(saved)!.read).toEqual([])
+    expect(restoredPlan({ ...plan, read: ["a", 7, null] })!.read).toEqual(["a"])
+  })
+
   test("a deleted clip takes its suggestions with it", () => {
     const kept = withClips(plan, new Set(["a"]))
     expect(
       kept.suggestions.every((item) => item.clips.every((entry) => entry.clipId === "a")),
     ).toBe(true)
     expect(kept.suggestions.length).toBeLessThan(plan.suggestions.length)
+  })
+})
+
+describe("newClipCount", () => {
+  test("counts the newest clips a plan did not read", () => {
+    expect(newClipCount(["d", "c", "b", "a"], { read: ["b", "a"] })).toBe(2)
+    expect(newClipCount(["b", "a"], { read: ["b", "a", "gone"] })).toBe(0)
+    expect(newClipCount([], { read: [] })).toBe(0)
+  })
+
+  test("a plan that kept nothing it read counts every clip as new", () => {
+    expect(newClipCount(["b", "a"], { read: [] })).toBe(2)
   })
 })
